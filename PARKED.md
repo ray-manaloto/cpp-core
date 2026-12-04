@@ -160,7 +160,7 @@ can be done offline.
 
 ## Not Started — Next Steps When Lane Reopens
 
-When the build lane reopens, see [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the ordered plan:
+See [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the ordered plan. Step 0 comes first: Linux vcpkg triplets and host-selected presets, so a test can run in the guest.
 
 1. Fix the level-filtering defect (DEF-1) + test
 2. Add `"fmt"` to `vcpkg.json` (already installed, manifest change only)
