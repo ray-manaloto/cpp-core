@@ -56,7 +56,8 @@ pins is the copy at the `install_path` that `mise ls --current --json <tool>` pr
 whatever `$PATH` finds: your shell's PATH can name an older install. `.mise.toml` is the list
 of pinned tools, and the formatters and linters `hk.pkl` runs are among them. Any other tool
 is checked in the guest with `command -v`. Report the version of each tool you use. If lcov/genhtml are
-missing, the coverage report comes from llvm-cov's own HTML output.
+missing, the clang-p2996 coverage report comes from llvm-cov's own HTML output; llvm-cov
+cannot render GCC's gcov data, so report the GCC HTML report as unavailable instead.
 
 Rules:
 
