@@ -25,12 +25,8 @@ container guest on the remote Linux host `pc`, never on the Mac, and heavy build
 time. An open item that a compile or a run settles is settled by running it, and the result is
 recorded against the item's ID. `PARKED.md` has the ordered plan.
 
-Run `cmake --workflow --preset ...` to show that your tooling works - but only on a preset that
-builds on Linux. The checked-in presets still select macOS vcpkg triplets (`arm64-osx-*`), and
-the overlay triplets in `triplets/` target Darwin, so in the guest they fail while configuring
-the dependencies, before your tooling runs. Until a Linux triplet and preset exist, report the
-workflow run as missing, name the preset it needs, and do not count a configure failure as a
-tooling result.
+Run `cmake --workflow --preset ...` to show that your tooling works. Whether the presets
+configure on Linux yet is stated in the lane section of `AGENTS.md`.
 
 The repository's own rules - both compilers, the module interface, the
 privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
@@ -55,10 +51,10 @@ The repository already has:
 
 The tools are the ones installed in the project's container guest on `pc`, where every build
 runs - not the Mac's Homebrew LLVM. Check them there before you rely on one. A tool `.mise.toml`
-pins (`clang-format` among them) is the copy at the `install_path` that
-`mise ls --current --json <tool>` prints, not whatever `$PATH` finds: your shell's PATH can name
-an older install. For the unpinned tools use `command -v clang-tidy cmake-format llvm-cov
-llvm-profdata gcov lcov genhtml`. Report the version of each tool you use. If lcov/genhtml are
+pins is the copy at the `install_path` that `mise ls --current --json <tool>` prints, not
+whatever `$PATH` finds: your shell's PATH can name an older install. `.mise.toml` is the list
+of pinned tools, and the formatters and linters `hk.pkl` runs are among them. Any other tool
+is checked in the guest with `command -v`. Report the version of each tool you use. If lcov/genhtml are
 missing, the coverage report comes from llvm-cov's own HTML output.
 
 Rules:

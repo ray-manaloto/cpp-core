@@ -279,7 +279,8 @@ graph TD
 
 | Step | Action | Needs | Blocked By |
 |------|--------|-------|------------|
-| 1 | Fix the level-filtering defect (DEF-1) + test | Nothing | — |
+| 0 | Linux vcpkg triplets and host-selected presets, so a test runs in the guest | Nothing | — |
+| 1 | Fix the level-filtering defect (DEF-1) + test | Step 0 (to run the test) | — |
 | 2 | Add `"fmt"` to `vcpkg.json` | Nothing (already installed) | — |
 | 3 | Mark `format.hpp` functions `constexpr` (15 functions) | Nothing — compiler is test | — |
 | 4 | Add `static_assert` formatter tests | Step 3 | — |

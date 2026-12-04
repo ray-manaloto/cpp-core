@@ -38,7 +38,7 @@ audit's open items are already listed, in machine-readable form, at
 prints the ones a run would settle.
 
 The project is built with CMake presets. The compilers are `g++-16` (GCC 16.2, libstdc++) and
-`clang++-p2996` (libc++). The tests are run with `ctest --preset <name>` from the repository root.
+`clang++-p2996` (libc++). The tests are run with `ctest --preset <name>` from the repository root (the presets configure only on macOS until the Linux triplets land; see the lane section of `AGENTS.md`).
 
 Your job for the coverage task is:
 

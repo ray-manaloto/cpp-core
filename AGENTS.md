@@ -106,6 +106,10 @@ research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#
   `pc`, never on the Mac; heavy builds run one at a time there
 - An open item that a compile or a run settles is settled by running it, and the result is
   recorded against the item's ID
+- The checked-in presets still select macOS vcpkg triplets (`arm64-osx-*`, with the overlay
+  triplets in `triplets/`), so in the Linux guest they fail while configuring the dependencies.
+  Linux triplets and presets that pick their triplet from the host are the next pull request;
+  that pull request removes this line
 
 `PARKED.md` keeps the research record and the ordered plan for the reopened lane.
 
