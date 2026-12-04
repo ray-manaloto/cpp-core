@@ -166,7 +166,7 @@ pie title "70 Open Items by Category"
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#36454f', 'secondaryColor': '#708090' }}}%%
 pie title "Resolution Status"
-    "Open (need lane reopen)" : 70
+    "Open (settled by a compile or a run)" : 70
     "Answered (decisions recorded)" : 19
     "Contingent (on BUILD-5)" : 1
 ```

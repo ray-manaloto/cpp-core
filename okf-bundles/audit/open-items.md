@@ -36,7 +36,7 @@ Canonical list of 70 open items + 19 answered + 1 contingent.
 
 | Status | Count |
 |--------|-------|
-| Open (need lane reopen) | 70 |
+| Open (settled by a compile or a run) | 70 |
 | Answered (decisions recorded) | 19 |
 | Contingent (on BUILD-5) | 1 |
 
@@ -187,6 +187,6 @@ The following items carry an ID and are answered or contingent (section 13 per t
 
 | Status | Count |
 |--------|-------|
-| Open (need lane reopen) | 70 |
+| Open (settled by a compile or a run) | 70 |
 | Answered (decisions recorded) | 19 |
 | Contingent (on BUILD-5) | 1 |

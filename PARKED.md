@@ -125,7 +125,7 @@ See [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md) for full rati
 
 ## The Research Lane — Complete
 
-The research for all three parts is complete and written down. What remains is the implementation, which is parked.
+The research for all three parts is complete and written down. What remains is the implementation, which starts now that the lane has reopened (2026-12-04).
 
 `docs/cxx26-features-audit/`:
 
@@ -177,7 +177,7 @@ When the build lane reopens, see [Audit Bundle → Decisions](./okf-bundles/audi
 
 | Status | Count |
 |--------|-------|
-| Open (need lane reopen) | 70 |
+| Open (settled by a compile or a run) | 70 |
 | Answered (decisions recorded) | 19 |
 | Contingent (on BUILD-5) | 1 |
 

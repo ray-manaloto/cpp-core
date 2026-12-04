@@ -147,7 +147,7 @@ pie title "70 Open Items by Category"
 | **MAC-2** | Catalog `nm` scan still find symbols if calls written macro-free? | run | = FMT-11 |
 | **MAC-3** | `std::format_string<Args...>` accept project's format strings? | compile | = REFL-4 |
 
-### COV — Coverage To-Dos (10) — Need Test + Lane Reopen
+### COV — Coverage To-Dos (10) — Need Test + Run
 
 | ID | Gap | Location |
 |----|-----|----------|
@@ -175,7 +175,7 @@ pie title "70 Open Items by Category"
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#36454f', 'secondaryColor': '#708090' }}}%%
 pie title "Resolution Status"
-    "Open (need lane reopen)" : 70
+    "Open (settled by a compile or a run)" : 70
     "Answered (decisions recorded)" : 19
     "Contingent (on BUILD-5)" : 1
 ```
