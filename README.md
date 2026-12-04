@@ -83,6 +83,8 @@ cmake --list-presets                       # all presets
 The presets pick their vcpkg triplet from the host: `x64-linux` or `arm64-linux` in a Linux
 container, `arm64-osx` on the Mac. The lane section of [AGENTS.md](AGENTS.md) says how the
 project's container guest finds clang-p2996.
+A build tree configured before the presets picked their triplet from the host keeps its old
+toolchain and triplet in its cache; configure it again once with `cmake --fresh --preset <name>`.
 
 | Compiler | debug | release | asan | tsan | iwyu |
 |---|---|---|---|---|---|

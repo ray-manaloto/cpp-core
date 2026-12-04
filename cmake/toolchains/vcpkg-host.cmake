@@ -45,7 +45,24 @@ if(NOT DEFINED VCPKG_TARGET_TRIPLET)
   set(VCPKG_TARGET_TRIPLET "${_cpp_core_triplet}" CACHE STRING "vcpkg target triplet")
 endif()
 
-if(NOT DEFINED ENV{VCPKG_ROOT} OR "$ENV{VCPKG_ROOT}" STREQUAL "")
-  message(FATAL_ERROR "VCPKG_ROOT is not set; it must name a vcpkg root with scripts/buildsystems")
+# Resolve vcpkg's toolchain once and cache it, so a regeneration or a try_compile project that runs
+# without VCPKG_ROOT in its environment still loads the same vcpkg installation.
+if(NOT CPP_CORE_VCPKG_TOOLCHAIN)
+  if(NOT DEFINED ENV{VCPKG_ROOT} OR "$ENV{VCPKG_ROOT}" STREQUAL "")
+    message(
+      FATAL_ERROR
+      "VCPKG_ROOT is not set; it must name a vcpkg root with scripts/buildsystems"
+    )
+  endif()
+  set(
+    CPP_CORE_VCPKG_TOOLCHAIN
+    "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+    CACHE FILEPATH
+    "vcpkg's toolchain file, resolved from VCPKG_ROOT at the first configure"
+  )
 endif()
-include("$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+if(NOT EXISTS "${CPP_CORE_VCPKG_TOOLCHAIN}")
+  message(FATAL_ERROR "vcpkg toolchain not found: ${CPP_CORE_VCPKG_TOOLCHAIN}")
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CPP_CORE_VCPKG_TOOLCHAIN)
+include("${CPP_CORE_VCPKG_TOOLCHAIN}")
