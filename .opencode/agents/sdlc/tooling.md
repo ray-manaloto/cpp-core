@@ -23,8 +23,16 @@ research-only park of 2026-11-12. Builds, CMake and preset runs, tests, sanitize
 are in scope again, and so are the source files. Every compile and run happens in the project's
 container guest on the remote Linux host `pc`, never on the Mac, and heavy builds run one at a
 time. An open item that a compile or a run settles is settled by running it, and the result is
-recorded against the item's ID. `PARKED.md` has the ordered plan. Run `cmake --workflow --preset ...` to show
-that your tooling works. The repository's own rules - both compilers, the module interface, the
+recorded against the item's ID. `PARKED.md` has the ordered plan.
+
+Run `cmake --workflow --preset ...` to show that your tooling works - but only on a preset that
+builds on Linux. The checked-in presets still select macOS vcpkg triplets (`arm64-osx-*`), and
+the overlay triplets in `triplets/` target Darwin, so in the guest they fail while configuring
+the dependencies, before your tooling runs. Until a Linux triplet and preset exist, report the
+workflow run as missing, name the preset it needs, and do not count a configure failure as a
+tooling result.
+
+The repository's own rules - both compilers, the module interface, the
 privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
 short.
 
@@ -46,9 +54,11 @@ The repository already has:
 - `CMakePresets.json` at the root that includes `cmake/presets/cpp-core.json`.
 
 The tools are the ones installed in the project's container guest on `pc`, where every build
-runs - not the Mac's Homebrew LLVM. Check them there before you rely on one: `mise ls --current`
-for the pinned tools, and `command -v clang-format clang-tidy cmake-format llvm-cov llvm-profdata
-gcov lcov genhtml` for the rest. Report the version of each tool you use. If lcov/genhtml are
+runs - not the Mac's Homebrew LLVM. Check them there before you rely on one. A tool `.mise.toml`
+pins (`clang-format` among them) is the copy at the `install_path` that
+`mise ls --current --json <tool>` prints, not whatever `$PATH` finds: your shell's PATH can name
+an older install. For the unpinned tools use `command -v clang-tidy cmake-format llvm-cov
+llvm-profdata gcov lcov genhtml`. Report the version of each tool you use. If lcov/genhtml are
 missing, the coverage report comes from llvm-cov's own HTML output.
 
 Rules:
