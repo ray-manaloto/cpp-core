@@ -207,18 +207,8 @@ graph TD
 
 ### First 10 Steps When Lane Reopens
 
-| Step | Action | Needs | Blocked By |
-|------|--------|-------|------------|
-| 1 | Fix DEF-1 (level filter) + test | Nothing | — |
-| 2 | Add `"fmt"` to `vcpkg.json` | Nothing (already installed) | — |
-| 3 | Mark `format.hpp` functions `constexpr` | Nothing — compiler is test | — |
-| 4 | Add `static_assert` formatter tests | Step 3 | — |
-| 5 | Replace `snprintf` with fmt in `format_double` | Nothing — fixes DEF-2, DEF-4 | — |
-| 6 | `fmt::format` for cib tag string | Nothing | — |
-| 7 | Move formatting out of module interface | **FMT-14(c)**, **QUIL-1** must succeed | QUIL-1 |
-| 8 | Wire formatting + checks into CMake | **TOOL-13**, **TOOL-14** | — |
-| 9 | Coverage gate at 100% | Nothing (separate track) | — |
-| 10 | `import std;` decision | Nothing — keep status quo | — |
+The ordered plan is kept in one place, [Audit Bundle → Decisions → First 10 Steps](../audit/decisions.md#first-10-steps-when-lane-reopens). It starts at step 0, the Linux vcpkg triplets
+and host-selected presets, so a test can run in the project's container guest.
 
 ### Related Documentation
 
