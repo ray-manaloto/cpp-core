@@ -5,10 +5,10 @@
     {
       "name": "cc-base",
       "hidden": true,
-      "description": "cpp-core base: Ninja, vcpkg manifest mode chain-loading cmake/toolchains/cpp-core.cmake",
+      "description": "cpp-core base: Ninja, vcpkg manifest mode with the triplet picked from the host (cmake/toolchains/vcpkg-host.cmake), chain-loading cmake/toolchains/cpp-core.cmake",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/vcpkg-host.cmake",
       "cacheVariables": {
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/cpp-core.cmake",
         "CMAKE_PROJECT_INCLUDE": "${sourceDir}/cmake/cpp-core-check.cmake",
@@ -21,16 +21,14 @@
       "name": "cc-gcc16",
       "hidden": true,
       "cacheVariables": {
-        "CPP_CORE_COMPILER": "gcc16",
-        "VCPKG_TARGET_TRIPLET": "arm64-osx-gcc16"
+        "CPP_CORE_COMPILER": "gcc16"
       }
     },
     {
       "name": "cc-p2996",
       "hidden": true,
       "cacheVariables": {
-        "CPP_CORE_COMPILER": "p2996",
-        "VCPKG_TARGET_TRIPLET": "arm64-osx-p2996"
+        "CPP_CORE_COMPILER": "p2996"
       }
     },
     {
@@ -82,10 +80,7 @@
     {
       "name": "gcc16-asan",
       "displayName": "GCC 16.2 asan",
-      "inherits": ["cc-gcc16", "cc-asan", "cc-base"],
-      "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "arm64-osx-gcc16-asan"
-      }
+      "inherits": ["cc-gcc16", "cc-asan", "cc-base"]
     },
     {
       "name": "p2996-debug",
@@ -100,18 +95,12 @@
     {
       "name": "p2996-asan",
       "displayName": "clang-p2996 asan",
-      "inherits": ["cc-p2996", "cc-asan", "cc-base"],
-      "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "arm64-osx-p2996-asan"
-      }
+      "inherits": ["cc-p2996", "cc-asan", "cc-base"]
     },
     {
       "name": "p2996-tsan",
       "displayName": "clang-p2996 tsan",
-      "inherits": ["cc-p2996", "cc-tsan", "cc-base"],
-      "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "arm64-osx-p2996-tsan"
-      }
+      "inherits": ["cc-p2996", "cc-tsan", "cc-base"]
     },
     {
       "name": "p2996-iwyu",

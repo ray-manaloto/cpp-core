@@ -80,8 +80,9 @@ cmake --workflow --preset p2996-debug
 cmake --list-presets                       # all presets
 ```
 
-Whether these presets configure in the project's Linux container guest yet: see the lane section
-of [AGENTS.md](AGENTS.md).
+The presets pick their vcpkg triplet from the host: `x64-linux` or `arm64-linux` in a Linux
+container, `arm64-osx` on the Mac. The lane section of [AGENTS.md](AGENTS.md) says how the
+project's container guest finds clang-p2996.
 
 | Compiler | debug | release | asan | tsan | iwyu |
 |---|---|---|---|---|---|

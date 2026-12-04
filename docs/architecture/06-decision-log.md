@@ -202,7 +202,7 @@
 
 **Reasoning**: **STRONG** — No remote = CI cannot run. A workflow with no remote rots. Gates are useful locally either way. Revisit when remote exists; design doesn't change, only where it runs.
 
-**Superseded in part (2026-11-15)**: the repository now has a public GitHub remote and a workflow, `.github/workflows/ci.yml`, for the compiler-free checks (`hk check --all`, the audit checker, the lock check). The owner ruled the same day that cpp-core uses no paid services, so the workflow is advisory, not a required check, and the gate stays local: `hk check --all` before each merge. The coverage gate and the clang-tidy check still need a compiler. The build lane reopened on 2026-12-04; they still have to be built (steps 8 and 9 of the [ordered plan](../../okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens)), and they need a preset that configures in the project's container guest first (see the lane section of `AGENTS.md`).
+**Superseded in part (2026-11-15)**: the repository now has a public GitHub remote and a workflow, `.github/workflows/ci.yml`, for the compiler-free checks (`hk check --all`, the audit checker, the lock check). The owner ruled the same day that cpp-core uses no paid services, so the workflow is advisory, not a required check, and the gate stays local: `hk check --all` before each merge. The coverage gate and the clang-tidy check still need a compiler. The build lane reopened on 2026-12-04; they still have to be built (steps 8 and 9 of the [ordered plan](../../okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens)), and they run in the project's container guest (see the lane section of `AGENTS.md`).
 
 ---
 

@@ -106,10 +106,12 @@ research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#
   `pc`, never on the Mac; heavy builds run one at a time there
 - An open item that a compile or a run settles is settled by running it, and the result is
   recorded against the item's ID
-- The checked-in presets still select macOS vcpkg triplets (`arm64-osx-*`, with the overlay
-  triplets in `triplets/`), so in the Linux guest they fail while configuring the dependencies.
-  Linux triplets and presets that pick their triplet from the host are the next pull request;
-  that pull request removes this line
+- The presets pick their vcpkg triplet from the host (`cmake/toolchains/vcpkg-host.cmake`):
+  `x64-linux-*` in the `pc` container guest, `arm64-linux-*` in a Linux container on Apple
+  silicon, `arm64-osx-*` on the Mac. In the guest, clang-p2996 is the mise tool
+  `packslip:github.com/ray-manaloto/toolchains/clang-p2996`, not on PATH: point `CPP_CORE_CXX` and
+  `CPP_CORE_CC` at the `clang++` and `clang` in the `.mise-bins` directory under its
+  `mise where` path for a p2996 preset
 
 `PARKED.md` keeps the research record and the ordered plan for the reopened lane.
 
