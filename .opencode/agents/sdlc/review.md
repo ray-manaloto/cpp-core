@@ -47,7 +47,7 @@ The repository's rules, which you check against:
 - Both compilers must keep working: `gcc16` (GCC 16.2, libstdc++) and `p2996` (clang-p2996,
   libc++). The full preset matrix is `gcc16-debug`, `gcc16-release`, `gcc16-asan`, `p2996-debug`,
   `p2996-release`, `p2996-asan`, `p2996-tsan`, `p2996-iwyu`; each is run with
-  `cmake --workflow --preset <name>` from the repository root (the presets configure only on macOS until the Linux triplets land; see the lane section of `AGENTS.md`).
+  `cmake --workflow --preset <name>` from the repository root (whether they configure in the Linux guest yet: see the lane section of `AGENTS.md`).
 - The logging module's interface must stay free of the C++ standard library: a module's global
   module fragment is copied into every importing translation unit and two copies of a standard
   header collide.

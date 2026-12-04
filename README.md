@@ -80,8 +80,8 @@ cmake --workflow --preset p2996-debug
 cmake --list-presets                       # all presets
 ```
 
-The presets still select macOS vcpkg triplets. Linux triplets, for the project's container guest,
-are the next pull request; see the lane section of [AGENTS.md](AGENTS.md).
+Whether these presets configure in the project's Linux container guest yet: see the lane section
+of [AGENTS.md](AGENTS.md).
 
 | Compiler | debug | release | asan | tsan | iwyu |
 |---|---|---|---|---|---|

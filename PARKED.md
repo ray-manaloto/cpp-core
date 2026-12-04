@@ -238,4 +238,4 @@ See [Audit Bundle → Open Items](./okf-bundles/audit/open-items.md) for all 70 
 
 See [Audit Bundle → Decisions → First 10 Steps](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the exact ordered plan.
 
-The lane reopened on 2026-12-04: the research is complete, and the implementation starts from step 1.
+The lane reopened on 2026-12-04: the research is complete, and the implementation starts from step 0.
