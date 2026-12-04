@@ -45,10 +45,11 @@ The repository already has:
   `cc-debug`, `cc-release`, `cc-asan`, `cc-tsan`) and the public per-compiler presets.
 - `CMakePresets.json` at the root that includes `cmake/presets/cpp-core.json`.
 
-The tools available on this machine: `clang-format` 23.1.5 and `clang-tidy` 23.1.5 (Homebrew LLVM,
-in /opt/homebrew/opt/llvm/bin), `cmake-format`/`cmake-lint` (via mise; the version is
-`pipx:cmakelang@0.6.13~uv~ebf25d09f858a795`), `llvm-cov`/`llvm-profdata` 23.1.5, `gcov`.
-There is no lcov/genhtml, so the coverage report must come from llvm-cov's own HTML output.
+The tools are the ones installed in the project's container guest on `pc`, where every build
+runs - not the Mac's Homebrew LLVM. Check them there before you rely on one: `mise ls --current`
+for the pinned tools, and `command -v clang-format clang-tidy cmake-format llvm-cov llvm-profdata
+gcov lcov genhtml` for the rest. Report the version of each tool you use. If lcov/genhtml are
+missing, the coverage report comes from llvm-cov's own HTML output.
 
 Rules:
 

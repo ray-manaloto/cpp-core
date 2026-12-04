@@ -259,7 +259,7 @@ graph TD
     DEF1[DEF-1: level filter] --> COV2[COV-2: filter test]
     DEF7[DEF-7: catalog level map] --> COV7[COV-7: catalog path test]
 
-    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen]
+    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen: met 2026-12-04]
 
     QUIL1 -.->|If YES| STEP7
     QUIL1 -.->|If NO| FMT14ab[Fallback: FMT-14(a) or (b)]

@@ -134,7 +134,7 @@ pie title "70 Open Items by Category"
 
 ---
 
-## 🟠 COV — Coverage To-Dos (10) — Need Test + Lane Reopen
+## 🟠 COV — Coverage To-Dos (10) — Need Test + Run
 
 | ID | Gap | Location |
 |----|-----|----------|
@@ -166,7 +166,7 @@ pie title "70 Open Items by Category"
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#36454f', 'secondaryColor': '#708090' }}}%%
 pie title "Resolution Status"
-    "Open (settled by a compile or a run)" : 70
+    "Open" : 70
     "Answered (decisions recorded)" : 19
     "Contingent (on BUILD-5)" : 1
 ```
@@ -192,7 +192,7 @@ graph TD
     DEF1[DEF-1: level filter] --> COV2[COV-2: filter test]
     DEF7[DEF-7: catalog level map] --> COV7[COV-7: catalog path test]
 
-    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen]
+    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen: met 2026-12-04]
 
     QUIL1 -.->|If YES| STEP7
     QUIL1 -.->|If NO| FMT14ab[Fallback: FMT-14(a) or (b)]

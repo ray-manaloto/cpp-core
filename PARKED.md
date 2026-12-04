@@ -177,7 +177,7 @@ When the build lane reopens, see [Audit Bundle → Decisions](./okf-bundles/audi
 
 | Status | Count |
 |--------|-------|
-| Open (settled by a compile or a run) | 70 |
+| Open | 70 |
 | Answered (decisions recorded) | 19 |
 | Contingent (on BUILD-5) | 1 |
 
