@@ -80,6 +80,9 @@ cmake --workflow --preset p2996-debug
 cmake --list-presets                       # all presets
 ```
 
+Whether these presets configure in the project's Linux container guest yet: see the lane section
+of [AGENTS.md](AGENTS.md).
+
 | Compiler | debug | release | asan | tsan | iwyu |
 |---|---|---|---|---|---|
 | GCC 16.2 (`-freflection`) | `gcc16-debug` | `gcc16-release` | `gcc16-asan` | none on macOS | none |

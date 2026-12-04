@@ -1,7 +1,7 @@
 # The task runner's configuration for this repository.
 #
-# The tasks here are the project's verbs. The build lane is parked - there is deliberately no
-# build, test or coverage task - so every task below runs without a compiler.
+# The tasks here are the project's verbs. The build lane reopened on 2026-12-04, but no build,
+# test or coverage task has been added yet, so every task below still runs without a compiler.
 #
 # Modular task files organized by category:
 # - mise/audit/tasks.toml    - Audit verification (C++26 features audit)

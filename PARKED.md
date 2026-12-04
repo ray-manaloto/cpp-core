@@ -40,13 +40,13 @@ sources:
 
 ## Status
 
-**The build lane is parked.** As of 2026-11-12 the owner's decision is that this repository is research-only:
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-04-the-build-lane-reopens)):
 
-- No builds, no compiler or toolchain installs or configuration, no CMake or preset build runs, no test, sanitizer or coverage runs
-- **Source files are out of scope** — the documentation is in scope
-- Anything that would need a compile is written down as an open item instead of guessed at
+- Builds, CMake and preset runs, tests, sanitizers and coverage are in scope again, and so are the source files
+- Every compile, build and test runs in the project's container guest on the remote Linux host `pc`, never on the Mac
+- An open item that a compile or a run settles is settled by running it, and the result is recorded against the item's ID
 
-`PARKED.md` records what is parked and what the plan is when the lane reopens. Do not "just try it" with a compiler.
+This file keeps the research record from the parked period and the ordered plan for the reopened lane. The sections below were written while the lane was parked; read "when the lane reopens" as "now".
 
 ## Research Complete — Documentation Migrated to OKF Bundles
 
@@ -125,7 +125,7 @@ See [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md) for full rati
 
 ## The Research Lane — Complete
 
-The research for all three parts is complete and written down. What remains is the implementation, which is parked.
+The research for all three parts is complete and written down. What remains is the implementation, which starts now that the lane has reopened (2026-12-04).
 
 `docs/cxx26-features-audit/`:
 
@@ -160,7 +160,7 @@ can be done offline.
 
 ## Not Started — Next Steps When Lane Reopens
 
-When the build lane reopens, see [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the ordered plan:
+See [Audit Bundle → Decisions](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the ordered plan. Step 0 comes first: Linux vcpkg triplets and host-selected presets, so a test can run in the guest.
 
 1. Fix the level-filtering defect (DEF-1) + test
 2. Add `"fmt"` to `vcpkg.json` (already installed, manifest change only)
@@ -177,7 +177,7 @@ When the build lane reopens, see [Audit Bundle → Decisions](./okf-bundles/audi
 
 | Status | Count |
 |--------|-------|
-| Open (need lane reopen) | 70 |
+| Open | 70 |
 | Answered (decisions recorded) | 19 |
 | Contingent (on BUILD-5) | 1 |
 
@@ -238,4 +238,4 @@ See [Audit Bundle → Open Items](./okf-bundles/audit/open-items.md) for all 70 
 
 See [Audit Bundle → Decisions → First 10 Steps](./okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens) for the exact ordered plan.
 
-**Do not "just try it" with a compiler.** The lane is parked for a reason — the research is complete, the implementation is not.
+The lane reopened on 2026-12-04: the research is complete, and the implementation starts from step 0.

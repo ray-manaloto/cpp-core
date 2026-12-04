@@ -270,7 +270,7 @@ def main() -> int:
 
     print("\nTHE RULES - are they where a subagent will actually see them")
     agents = sorted((REPO_ROOT / ".opencode" / "agents" / "sdlc").glob("*.md"))
-    lane = ("the build lane is parked",)
+    lane = ("the build lane is open",)
     privacy = ("privacy",)
     with_lane = sum(1 for path in agents if count_mentions(path, lane))
     with_privacy = sum(1 for path in agents if count_mentions(path, privacy))
@@ -306,7 +306,7 @@ def main() -> int:
 
     print("\nWHAT THIS DOES NOT IMPROVE")
     print(
-        "  the library: DEF-1 to DEF-6 are all still there, and the build lane is still parked"
+        "  the library: DEF-1 to DEF-6 are all still there, and no build has fixed one yet"
     )
     print("  the decisions: the four owner decisions still gate the implementation")
     print("  the coverage: the gate is still a run away")
