@@ -26,10 +26,13 @@ changed state. You report, with file paths and line numbers.
 
 ## The lane - read this first
 
-**The build lane is parked.** The owner's decision, as of 2026-11-12, is that this repository is
-research-only: **no builds, no compiler or toolchain installs or configuration, no CMake or preset
-runs, no test, sanitizer or coverage runs**, and **source files are out of scope** - the
-documentation is in scope. `PARKED.md` records what is parked. The repository's own rules - both
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the
+research-only park of 2026-11-12. Builds, CMake and preset runs, tests, sanitizers and coverage
+are in scope again, and so are the source files. Every compile and run happens in the project's
+container guest on the remote Linux host `pc`, never on the Mac, and heavy builds run one at a
+time. An open item that a compile or a run settles is settled by running it, and the result is
+recorded against the item's ID. Your own job is still to read
+and report, not to edit. `PARKED.md` has the ordered plan. The repository's own rules - both
 compilers, the module interface, the privacy rules, the audit's conventions - are in `AGENTS.md` at
 the repository root; read it, it is short.
 

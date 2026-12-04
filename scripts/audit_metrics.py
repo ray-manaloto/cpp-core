@@ -270,7 +270,7 @@ def main() -> int:
 
     print("\nTHE RULES - are they where a subagent will actually see them")
     agents = sorted((REPO_ROOT / ".opencode" / "agents" / "sdlc").glob("*.md"))
-    lane = ("the build lane is parked",)
+    lane = ("the build lane is open",)
     privacy = ("privacy",)
     with_lane = sum(1 for path in agents if count_mentions(path, lane))
     with_privacy = sum(1 for path in agents if count_mentions(path, privacy))

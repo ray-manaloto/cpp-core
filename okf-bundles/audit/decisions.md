@@ -238,6 +238,18 @@ Full decision arguments for all 14 architectural decisions.
 
 ---
 
+### Owner ruling 2026-12-04: the build lane reopens
+
+This ruling is about the repository, not an audit item, so it carries no item ID.
+
+- **Ruling:** the owner reopened cpp-core builds on 2026-12-04, reversing the 2026-11-12 decision that the repository is research-only.
+- **Sources:** two owner rulings of 2026-12-04, recorded in the dotfiles-v2 project: "owner: no park" (`.planning/2026-12-04-ap-guest-bootstrap/task_plan.md`, line 76), and the owner's answer "Reopen cpp-core builds" to the coordinating agent's question.
+- **Where builds run:** every compile, build and test runs in the project's container guest on the remote Linux host `pc` (owner directive, 2026-12-04), never on the Mac.
+- **What changes:** builds, CMake and preset runs, tests, sanitizers, coverage and source files are in scope again. The ordered plan is [First 10 Steps When Lane Reopens](#first-10-steps-when-lane-reopens). An open item that a compile or a run settles is now settled by running it.
+- **What does not change:** both compilers keep working, the module interface stays free of the standard library, the audit's IDs and conventions hold, and the privacy rules hold.
+
+---
+
 ### Decision Matrix
 
 ```mermaid
