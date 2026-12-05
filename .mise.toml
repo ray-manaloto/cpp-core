@@ -1,7 +1,7 @@
 # The task runner's configuration for this repository.
 #
-# The tasks here are the project's verbs. The build lane is parked - there is deliberately no
-# build, test or coverage task - so every task below runs without a compiler.
+# The tasks here are the project's verbs. The build lane reopened on 2026-12-04, but no build,
+# test or coverage task has been added yet, so every task below still runs without a compiler.
 #
 # Modular task files organized by category:
 # - mise/audit/tasks.toml    - Audit verification (C++26 features audit)
@@ -48,7 +48,10 @@ description = "No project-level [tools], no root mise.lock, and slim pyproject.t
 run = '''
 python3 -I -c 'import glob, os, sys, tomllib
 from pathlib import Path
-for f in ["mise.toml", ".mise.toml", *glob.glob("mise/**/*.toml", recursive=True)]:
+project = ["mise.toml", ".mise.toml", *glob.glob("mise.*.toml"), *glob.glob(".mise.*.toml"),
+    *glob.glob("mise/**/*.toml", recursive=True), *glob.glob(".mise/**/*.toml", recursive=True),
+    ".config/mise.toml", *glob.glob(".config/mise/**/*.toml", recursive=True)]
+for f in project:
     if Path(f).is_file() and {"tools", "tool_alias"}.intersection(tomllib.loads(Path(f).read_text())):
         print(f"{f}: declares project tools"); sys.exit(1)
 for bad in ("mise.lock", ".mise/locks", ".tool-versions", "package.json"):
@@ -62,28 +65,21 @@ hint = "Declare developer tools in global ~/.config/mise/config.toml (dotfiles-v
 timeout = "5s"
 
 [doctor.checks.hk-pin-match]
-description = "hk.pkl pins one hk version consistently and matches global mise hk where set"
+description = "hk.pkl pins one hk version consistently and matches the hk mise resolves"
 run = '''
-python3 -I -c 'import os, re, sys, tomllib
+python3 -I -c 'import json, re, subprocess, sys
 pkl = open("hk.pkl", encoding="utf-8").read()
 urls = re.findall(r"releases/download/v([^/]+)/hk@([^#]+)#", pkl)
 vs = {v for pair in urls for v in pair}
 if len(urls) != 2 or len(vs) != 1 or f"min_hk_version = \"{next(iter(vs))}\"" not in pkl:
     sys.exit(1)
 pin = next(iter(vs))
-cfg = (
-    os.environ.get("MISE_GLOBAL_CONFIG_FILE")
-    or os.environ.get("MISE_CONFIG_FILE")
-    or (os.path.join(os.environ["MISE_CONFIG_DIR"], "config.toml") if os.environ.get("MISE_CONFIG_DIR") else None)
-    or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mise", "config.toml")
-)
-if os.path.exists(cfg):
-    with open(cfg, "rb") as stream:
-        hk = tomllib.load(stream).get("tools", {}).get("hk")
-    if isinstance(hk, dict):
-        hk = hk.get("version")
-    if hk is not None and hk != pin:
-        sys.exit(1)'
+# The hk mise resolves here, after every global, override and conf.d file.
+out = subprocess.run(["mise", "ls", "--current", "--json", "hk"], capture_output=True, text=True, check=False)
+rows = json.loads(out.stdout or "[]") if out.returncode == 0 else []
+hk = (rows[0].get("requested_version") or rows[0].get("version")) if rows else None
+if hk is not None and hk != pin:
+    print(f"hk.pkl pins {pin}; mise resolves hk {hk}"); sys.exit(1)'
 '''
 hint = "Align hk.pkl's two package URLs, min_hk_version, and the global mise hk pin."
 timeout = "5s"
