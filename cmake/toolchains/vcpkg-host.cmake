@@ -20,7 +20,11 @@ if(NOT DEFINED VCPKG_TARGET_TRIPLET)
     message(FATAL_ERROR "cpp-core has no vcpkg triplet for host system '${CMAKE_HOST_SYSTEM_NAME}'")
   endif()
 
-  if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
+  # macOS means Apple silicon: the only macOS triplets are arm64-osx-*, and CMake running under
+  # Rosetta reports x86_64 even though the compilers target arm64.
+  if(_cpp_core_os STREQUAL "osx")
+    set(_cpp_core_arch arm64)
+  elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
     set(_cpp_core_arch arm64)
   elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
     set(_cpp_core_arch x64)
