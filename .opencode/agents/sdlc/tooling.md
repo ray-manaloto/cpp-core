@@ -25,9 +25,9 @@ container guest on the remote Linux host `pc`, never on the Mac, and heavy build
 time. An open item that a compile or a run settles is settled by running it, and the result is
 recorded against the item's ID. `PARKED.md` has the ordered plan.
 
-Run `cmake --workflow --preset ...` to show that your tooling works, on a preset that configures
-in the guest; the lane section of `AGENTS.md` says whether one does yet. If none does, report the
-run as blocked on that, not as a tooling failure.
+Run `cmake --workflow --preset ...` in the guest to show that your tooling works. The presets pick
+their vcpkg triplet from the host, and the lane section of `AGENTS.md` says how the guest finds
+clang-p2996.
 
 The repository's own rules - both compilers, the module interface, the
 privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
