@@ -40,4 +40,8 @@ zizmor = "1.32.0"
 lockfile = true
 lockfile_mode = "merge"
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+# Hold back versions published in the last 24 hours whenever mise resolves a version itself (a
+# fuzzy or "latest" request in `mise lock`). An exact pin skips the filter; the pins here move
+# through Renovate's per-tool PRs, which wait one hour (the ray-manaloto/renovate-config v1.2.0
+# release age; its jdx and ray-manaloto packages wait none). The per-tool "0s" entries opt out.
 minimum_release_age = "24h"

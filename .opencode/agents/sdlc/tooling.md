@@ -51,11 +51,11 @@ The repository already has:
 - `CMakePresets.json` at the root that includes `cmake/presets/cpp-core.json`.
 
 The tools are the ones installed in the project's container guest on `pc`, where every build
-runs - not the Mac's Homebrew LLVM. Check them there before you rely on one. A tool `.mise.toml`
-pins is the copy at the `install_path` that `mise ls --current --json <tool>` prints, not
-whatever `$PATH` finds: your shell's PATH can name an older install. `.mise.toml` is the list
-of pinned tools, and the formatters and linters `hk.pkl` runs are among them. Any other tool
-is checked in the guest with `command -v`. Report the version of each tool you use. If lcov/genhtml are
+runs - not the Mac's Homebrew LLVM. Check them there before you rely on one. `clang-format`, `cpplint`
+and `gersemi` are pinned in `pyproject.toml` + `uv.lock`: run them with `uv run --locked <tool>`,
+as `hk.pkl` does. The other formatters and linters `hk.pkl` runs come from the guest's global
+mise: find the copy with `mise which <tool>`, not whatever `$PATH` finds, since your shell's PATH
+can name an older install. Any other tool is checked in the guest with `command -v`. Report the version of each tool you use. If lcov/genhtml are
 missing, the clang-p2996 coverage report comes from llvm-cov's own HTML output; llvm-cov
 cannot render GCC's gcov data, so report the GCC HTML report as unavailable instead.
 
