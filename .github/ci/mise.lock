@@ -143,6 +143,9 @@ specifiers = ["44.239.1"]
 [tools."npm:renovate".options]
 trust_policy_excludes = '["@yarnpkg/libzip@3.2.2"]'
 
+[tools."npm:renovate".provenance]
+repository = "github.com/renovatebot/renovate"
+
 [[tools.osv-scanner]]
 version = "2.7.1"
 backend = "aqua:google/osv-scanner"
