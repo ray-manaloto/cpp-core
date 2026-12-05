@@ -18,23 +18,23 @@ coordinator reviews and commits.
 
 ## The lane - read this first
 
-**The build lane is parked.** The owner's decision, as of 2026-11-12, is that this repository is
-research-only:
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the
+research-only park of 2026-11-12. Builds, CMake and preset runs, tests, sanitizers and coverage
+are in scope again, and so are the source files. Every compile and run happens in the project's
+container guest on the remote Linux host `pc`, never on the Mac, and heavy builds run one at a
+time. An open item that a compile or a run settles is settled by running it, and the result is
+recorded against the item's ID. `PARKED.md` has the ordered plan.
 
-- **no builds, no compiler or toolchain installs or configuration, no CMake or preset runs, no
-  test, sanitizer or coverage runs**;
-- **source files are out of scope** - the documentation is in scope;
-- anything that would need a compile or a run is written down as an open item instead of guessed
-  at.
+Run `cmake --workflow --preset ...` in the guest to show that your tooling works. The presets pick
+their vcpkg triplet from the host, and the lane section of `AGENTS.md` says how the guest finds
+clang-p2996.
 
-`PARKED.md` records what is parked and what the plan is when the lane reopens. Do not "just try
-it" with a compiler - in particular, **do not run `cmake --workflow --preset ...` to see whether
-your tooling works**. The repository's own rules - both compilers, the module interface, the
+The repository's own rules - both compilers, the module interface, the
 privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
 short.
 
-While the lane is parked, your job is to write the tooling **and state exactly what it would
-need to run**: the command, the preset, the tool version, and what it would prove. The tooling
+Your job is to write the tooling, run it, **and state exactly what it ran**: the command, the
+preset, the tool version, and what it proved. The tooling
 design is already written up in `docs/cxx26-features-audit/tooling-design.md`, and the decisions
 that are the owner's - the `.cmake-format.yaml` versus `.json` question, and whether a one-shot
 `cmake-format -i` sweep is acceptable - are `TOOL-13` and `TOOL-14` in
@@ -50,10 +50,14 @@ The repository already has:
   `cc-debug`, `cc-release`, `cc-asan`, `cc-tsan`) and the public per-compiler presets.
 - `CMakePresets.json` at the root that includes `cmake/presets/cpp-core.json`.
 
-The tools available on this machine: `clang-format` 23.1.5 and `clang-tidy` 23.1.5 (Homebrew LLVM,
-in /opt/homebrew/opt/llvm/bin), `cmake-format`/`cmake-lint` (via mise; the version is
-`pipx:cmakelang@0.6.13~uv~ebf25d09f858a795`), `llvm-cov`/`llvm-profdata` 23.1.5, `gcov`.
-There is no lcov/genhtml, so the coverage report must come from llvm-cov's own HTML output.
+The tools are the ones installed in the project's container guest on `pc`, where every build
+runs - not the Mac's Homebrew LLVM. Check them there before you rely on one. A tool `.mise.toml`
+pins is the copy at the `install_path` that `mise ls --current --json <tool>` prints, not
+whatever `$PATH` finds: your shell's PATH can name an older install. `.mise.toml` is the list
+of pinned tools, and the formatters and linters `hk.pkl` runs are among them. Any other tool
+is checked in the guest with `command -v`. Report the version of each tool you use. If lcov/genhtml are
+missing, the clang-p2996 coverage report comes from llvm-cov's own HTML output; llvm-cov
+cannot render GCC's gcov data, so report the GCC HTML report as unavailable instead.
 
 Rules:
 
@@ -68,5 +72,4 @@ Rules:
 
 Deliver: the files you created or changed, the exact commands to run each check, and the output
 you got when you ran them. If a check reports findings in the existing code, report them - do not
-silently reformat or "fix" the sources unless the task says so. If the lane is parked and you could
-not run a check, say so plainly and say what running it would have shown.
+silently reformat or "fix" the sources unless the task says so. If you could not run a check, say so plainly and say what running it would have shown.

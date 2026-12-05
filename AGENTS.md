@@ -61,7 +61,7 @@ and it is deliberately conservative about what enters the module interface.
   `uv sync --locked` on Python 3.14 for prebuilt `gersemi` wheels and run via `uv run --locked`),
   and advisory CI mirrors those mise pins in `.github/ci/mise.toml` + `.github/ci/mise.lock`
   (loaded in CI via `MISE_GLOBAL_CONFIG_FILE`).
-  Renovate (`renovate.json`) opens update PRs against `.github/ci/mise.toml`, `pyproject.toml`,
+  Renovate, with the `ray-manaloto/renovate-config` preset (`v1.2.0`) in `renovate.json`, opens update PRs against `.github/ci/mise.toml`, `pyproject.toml`,
   and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because CI is
   advisory, so an agent checks the PR out in a worktree, runs `hk check --all` and has the Codex
   reviewer approve it before merging. To update advisory CI pins by hand: `mise run tools:outdated`,
@@ -104,16 +104,23 @@ and it is deliberately conservative about what enters the module interface.
 
 ### The Lane
 
-**The build lane is parked.** As of 2026-11-12 the owner's decision is that this repository is
-research-only:
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the
+research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-04-the-build-lane-reopens)):
 
-- No builds, no compiler or toolchain installs or configuration, no CMake or preset runs, no test,
-  sanitizer or coverage runs
-- **Source files are out of scope** — the documentation is in scope
-- Anything that would need a compile is written down as an open item instead of guessed at
+- Builds, CMake and preset runs, tests, sanitizers and coverage are in scope again, and so are the
+  source files
+- Every compile, build and test runs in the project's container guest on the remote Linux host
+  `pc`, never on the Mac; heavy builds run one at a time there
+- An open item that a compile or a run settles is settled by running it, and the result is
+  recorded against the item's ID
+- The presets pick their vcpkg triplet from the host (`cmake/toolchains/vcpkg-host.cmake`):
+  `x64-linux-*` in the `pc` container guest, `arm64-linux-*` in a Linux container on Apple
+  silicon, `arm64-osx-*` on the Mac. In the guest, clang-p2996 is the mise tool
+  `packslip:github.com/ray-manaloto/toolchains/clang-p2996`, not on PATH: point `CPP_CORE_CXX` and
+  `CPP_CORE_CC` at the `clang++` and `clang` in the `.mise-bins` directory under its
+  `mise where` path for a p2996 preset
 
-`PARKED.md` records what is parked and what the plan is when the lane reopens. Do not "just try
-it" with a compiler.
+`PARKED.md` keeps the research record and the ordered plan for the reopened lane.
 
 ### The Rules
 

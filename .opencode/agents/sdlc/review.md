@@ -26,21 +26,16 @@ with a file path and a line number, and say what the problem would cause.
 
 ## The lane - read this first
 
-**The build lane is parked.** The owner's decision, as of 2026-11-12, is that this repository is
-research-only:
-
-- **no builds, no compiler or toolchain installs or configuration, no CMake or preset runs, no
-  test, sanitizer or coverage runs**;
-- **source files are out of scope** - the documentation is in scope;
-- anything that would need a compile or a run is written down as an open item instead of guessed
-  at.
-
-`PARKED.md` records what is parked and what the plan is when the lane reopens. Do not "just try
-it" with a compiler. The repository's own rules - both compilers, the module interface, the
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the
+research-only park of 2026-11-12. Builds, CMake and preset runs, tests, sanitizers and coverage
+are in scope again, and so are the source files. Every compile and run happens in the project's
+container guest on the remote Linux host `pc`, never on the Mac, and heavy builds run one at a
+time. An open item that a compile or a run settles is settled by running it, and the result is
+recorded against the item's ID. `PARKED.md` has the ordered plan. The repository's own rules - both compilers, the module interface, the
 privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
 short.
 
-So a change under review is expected to be **documentation**. Check it against the audit's own
+A change under review may be code or documentation. Check documentation against the audit's own
 conventions: every item carries an ID, an ID is never renumbered, a retired item keeps its ID and
 moves to `open-items.md` section 13, every item says what settles it, the parts tables in
 `docs/cxx26-features-audit/README.md` and `PARKED.md` agree, and the counts the prose claims
@@ -52,7 +47,7 @@ The repository's rules, which you check against:
 - Both compilers must keep working: `gcc16` (GCC 16.2, libstdc++) and `p2996` (clang-p2996,
   libc++). The full preset matrix is `gcc16-debug`, `gcc16-release`, `gcc16-asan`, `p2996-debug`,
   `p2996-release`, `p2996-asan`, `p2996-tsan`, `p2996-iwyu`; each is run with
-  `cmake --workflow --preset <name>` from the repository root.
+  `cmake --workflow --preset <name>` from the repository root (the presets pick their vcpkg triplet from the host; the lane section of `AGENTS.md` says how the guest finds clang-p2996).
 - The logging module's interface must stay free of the C++ standard library: a module's global
   module fragment is copied into every importing translation unit and two copies of a standard
   header collide.

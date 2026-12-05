@@ -1,10 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>risu729/renovate-config#3.23.3"],
+  "extends": ["github>ray-manaloto/renovate-config#v1.2.0"],
   "automerge": false,
   "lockFileMaintenance": {
-    "automerge": false,
-    "minimumReleaseAge": null
+    "automerge": false
   },
   "packageRules": [
     {

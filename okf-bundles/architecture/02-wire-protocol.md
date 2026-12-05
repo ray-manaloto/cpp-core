@@ -303,7 +303,7 @@ All Quill internals read from installed headers:
   backend/BackendWorker.h       (backend formatting, sink write)
 ```
 
-**No build, no compiler, no CMake** — read from installed headers only. The lane is parked.
+**No build, no compiler, no CMake** — read from installed headers only, while the lane was parked (2026-11-12 to 2026-12-04).
 
 ### Related Documentation
 
