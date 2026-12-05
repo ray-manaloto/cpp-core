@@ -15,7 +15,7 @@
 
 #:schema https://mise.jdx.dev/schema/mise.json
 
-min_version = "2026.10.9"
+min_version = "2026.12.3"
 
 # Every tool an hk step runs on this repository, pinned at its latest version and locked in
 # mise.lock, which is the record of what the checks were run with. Renovate (renovate.json) opens
