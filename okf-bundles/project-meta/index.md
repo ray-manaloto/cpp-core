@@ -66,7 +66,7 @@ Per the **2026-11-24 owner ruling** (overturning 2026-11-15), `.mise.toml` decla
 | `mise/doctor/tasks.toml` | mise/hk doctor diagnostics (6) |
 | `mise/setup/tasks.toml` | Tool installation, hooks, validation (6) |
 | `mise/render/tasks.toml` | Render tasks (placeholder) |
-| `hk.pkl` | hk git hooks config (`hk@2.14.0`, check, fix, pre-commit, pre-push, commit-msg) |
+| `hk.pkl` | hk git hooks config (`hk@2.15.0`, check, fix, pre-commit, pre-push, commit-msg) |
 | `.clang-format` | clang-format config (LLVM style, 120 cols) |
 | `.rumdl.toml` | rumdl config (MD013, MD041, MD052, MD033 disabled) |
 | `.cpplint` | cpplint config (line length 120, specific disables) |
