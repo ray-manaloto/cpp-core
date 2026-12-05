@@ -238,6 +238,18 @@ Full decision arguments for all 14 architectural decisions.
 
 ---
 
+### D102 (2026-11-24): developer tools leave the project's mise config
+
+This decision is about the repository, not an audit item, so it carries no audit item ID. D102 is the dotfiles-v2 decision ID. It reverses the 2026-11-15 owner ruling that cpp-core pins every tool its hk steps run in `.mise.toml` and commits `mise.lock`.
+
+- **Decision:** cpp-core declares no `[tools]` in `.mise.toml` and commits no root `mise.lock`. Developer tools live at user/global mise scope, managed by dotfiles-v2.
+- **Basis (verbatim):** "Keep developer tools user-global under ~/.config/mise/config.toml unless a tool is strictly project-specific." This is the owner's standing rule. D102 is derived from that standing rule; there is no separate owner quote.
+- **Reference:** ray-manaloto/dotfiles-v2 issue #16, opened 2026-11-24 by the owner: "Migrate active sibling repos (cpp-core, renovate-config) off project-level [tools] and hk 2.12.0".
+- **What stays in the repository:** the strictly project-specific tools. `clang-format`, `cpplint` and `gersemi` are pinned in `pyproject.toml` + `uv.lock` and run with `uv run --locked`. The advisory CI's tools are pinned in `.github/ci/mise.toml` + `.github/ci/mise.lock`. Renovate updates both.
+- **How it is checked:** the `no-project-tools` doctor check in `.mise.toml` fails on a project-level `[tools]` or a root `mise.lock`. `hk check --all` and `mise -C /workspace run cpp:ready --preset gcc16-debug` pass with every other tool resolved from the global mise.
+
+---
+
 ### Owner ruling 2026-12-04: the build lane reopens
 
 This ruling is about the repository, not an audit item, so it carries no item ID.
