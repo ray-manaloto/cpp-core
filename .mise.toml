@@ -50,7 +50,8 @@ python3 -I -c 'import glob, os, sys, tomllib
 from pathlib import Path
 project = ["mise.toml", ".mise.toml", *glob.glob("mise.*.toml"), *glob.glob(".mise.*.toml"),
     *glob.glob("mise/**/*.toml", recursive=True), *glob.glob(".mise/**/*.toml", recursive=True),
-    ".config/mise.toml", *glob.glob(".config/mise/**/*.toml", recursive=True)]
+    ".config/mise.toml", *glob.glob(".config/mise.*.toml"),
+    *glob.glob(".config/mise/**/*.toml", recursive=True)]
 for f in project:
     if Path(f).is_file() and {"tools", "tool_alias"}.intersection(tomllib.loads(Path(f).read_text())):
         print(f"{f}: declares project tools"); sys.exit(1)
@@ -65,7 +66,7 @@ hint = "Declare developer tools in global ~/.config/mise/config.toml (dotfiles-v
 timeout = "5s"
 
 [doctor.checks.hk-pin-match]
-description = "hk.pkl pins one hk version consistently and matches the hk mise resolves"
+description = "hk.pkl pins one hk version consistently and it is the hk version mise resolves"
 run = '''
 python3 -I -c 'import json, re, subprocess, sys
 pkl = open("hk.pkl", encoding="utf-8").read()
@@ -76,9 +77,13 @@ if len(urls) != 2 or len(vs) != 1 or f"min_hk_version = \"{next(iter(vs))}\"" no
 pin = next(iter(vs))
 # The hk mise resolves here, after every global, override and conf.d file.
 out = subprocess.run(["mise", "ls", "--current", "--json", "hk"], capture_output=True, text=True, check=False)
-rows = json.loads(out.stdout or "[]") if out.returncode == 0 else []
-hk = (rows[0].get("requested_version") or rows[0].get("version")) if rows else None
-if hk is not None and hk != pin:
+if out.returncode != 0:
+    print(f"mise ls --current hk failed: {out.stderr.strip()}"); sys.exit(1)
+rows = json.loads(out.stdout or "[]")
+if not rows or not rows[0].get("version"):
+    print("mise resolves no hk; the global mise config must provide it"); sys.exit(1)
+hk = rows[0]["version"]
+if hk != pin:
     print(f"hk.pkl pins {pin}; mise resolves hk {hk}"); sys.exit(1)'
 '''
 hint = "Align hk.pkl's two package URLs, min_hk_version, and the global mise hk pin."
