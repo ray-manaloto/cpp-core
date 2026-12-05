@@ -46,12 +46,21 @@ includes = [
 [doctor.checks.no-project-tools]
 description = "No project-level [tools], no root mise.lock, and slim pyproject.toml (dotfiles-v2)"
 run = '''
-python3 -I -c 'import glob, os, sys, tomllib
+python3 -I -c 'import os, re, sys, tomllib
 from pathlib import Path
-project = ["mise.toml", ".mise.toml", *glob.glob("mise.*.toml"), *glob.glob(".mise.*.toml"),
-    *glob.glob("mise/**/*.toml", recursive=True), *glob.glob(".mise/**/*.toml", recursive=True),
-    ".config/mise.toml", *glob.glob(".config/mise.*.toml"),
-    *glob.glob(".config/mise/**/*.toml", recursive=True)]
+# Every mise config location in the worktree, at any depth, ignored files included; the
+# advisory CI config is the one exemption.
+name = re.compile(r"\.?mise(\.[^/]+)?\.toml")
+skip = {".git", ".venv", "node_modules", "build", "vcpkg_installed"}
+project = []
+for d, dirs, files in os.walk("."):
+    dirs[:] = [x for x in dirs if x not in skip]
+    parts = Path(d).parts
+    for fn in files:
+        f = os.path.normpath(os.path.join(d, fn))
+        inside = any(x in ("mise", ".mise") for x in parts) or ".config/mise" in Path(d).as_posix()
+        if f != os.path.normpath(".github/ci/mise.toml") and (name.fullmatch(fn) or (inside and fn.endswith(".toml"))):
+            project.append(f)
 for f in project:
     if Path(f).is_file() and {"tools", "tool_alias"}.intersection(tomllib.loads(Path(f).read_text())):
         print(f"{f}: declares project tools"); sys.exit(1)
@@ -83,6 +92,8 @@ rows = json.loads(out.stdout or "[]")
 if not rows or not rows[0].get("version"):
     print("mise resolves no hk; the global mise config must provide it"); sys.exit(1)
 hk = rows[0]["version"]
+if not rows[0].get("installed"):
+    print(f"mise resolves hk {hk}, but it is not installed; run mise install hk"); sys.exit(1)
 if hk != pin:
     print(f"hk.pkl pins {pin}; mise resolves hk {hk}"); sys.exit(1)'
 '''
