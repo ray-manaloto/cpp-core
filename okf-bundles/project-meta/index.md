@@ -43,7 +43,7 @@ Reference for cpp-core project metadata, tool versions, and configuration files.
 
 ### Tooling Scope (`dotfiles-v2`, `uv.lock`, `.github/ci/mise.toml`)
 
-Per the **2026-11-24 owner ruling** (overturning 2026-11-15), `.mise.toml` declares zero `[tools]` and commits no root `mise.lock`:
+Per **D102** (2026-11-24, derived from the owner's user-global tools rule; overturns 2026-11-15), `.mise.toml` declares zero `[tools]` and commits no root `mise.lock`:
 
 - **Developer workstation tools (`dotfiles-v2`):** `hk` (`2.14.0`), `betterleaks`, `hadolint`, `jactionlint`, `kingfisher`, `lychee`, `node`, `osv-scanner`, `pkl`, `prettier`, `npm:renovate`, `ruff`, `rumdl`, `shellcheck`, `shfmt`, `tombi`, `ty`, `typos`, `uv`, `zizmor` come from global `~/.config/mise/config.toml`.
 - **Python-packaged C++/CMake tools (`pyproject.toml` + `uv.lock`):** `clang-format==23.1.5`, `cpplint==2.0.2`, and `gersemi==0.29.2` install via `mise deps uv` (`uv sync --locked`) into `.venv/` and run via `uv run --locked`.

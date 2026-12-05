@@ -17,7 +17,8 @@
 
 min_version = "2026.11.13"
 
-# Per the 2026-11-24 owner ruling (overturning 2026-11-15), developer tools live at user/global
+# Per D102 (2026-11-24, derived from the user-global tools rule; overturns 2026-11-15), developer
+# tools live at user/global
 # scope (dotfiles-v2), Python-packaged C++/CMake tools live in pyproject.toml + uv.lock, and
 # advisory CI tool pins live in .github/ci/mise.toml + .github/ci/mise.lock.
 

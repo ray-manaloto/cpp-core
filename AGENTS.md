@@ -51,8 +51,9 @@ and it is deliberately conservative about what enters the module interface.
   the prose claims, Markdown table shape, fence balance, relative links, the parts tables, the
   privacy scan, the vendored upstream copies, and the citation anchor. It is fast, needs only Python, and must pass before each commit. The hk `audit-verify` step runs it in check, fix, pre-commit and pre-push, so `git commit` enforces it. No CI check gates a merge: the owner ruled on 2026-11-15 that cpp-core uses no paid services. `.github/workflows/ci.yml` runs on GitHub Actions, which is free on this public repository, as an advisory check; `ci` is not a required check, so a red run reports a problem but blocks nothing. The gate is local: `hk check --all` in the worktree and the Codex reviewer's approval.
 
-- **Tools:** Per the **2026-11-24 owner ruling** (overturning the 2026-11-15 project-lockfile
-  ruling), cpp-core declares zero `[tools]` in `.mise.toml` and commits no root `mise.lock`:
+- **Tools:** Per **D102** (2026-11-24, derived from the owner's standing rule to keep developer
+  tools user-global; see [the decision](./okf-bundles/audit/decisions.md#d102-2026-11-24-developer-tools-leave-the-projects-mise-config);
+  it overturns the 2026-11-15 project-lockfile ruling), cpp-core declares zero `[tools]` in `.mise.toml` and commits no root `mise.lock`:
   developer tools live at user/global scope (`dotfiles-v2`, including `hk`, `betterleaks`,
   `hadolint`, `jactionlint`, `kingfisher`, `lychee`, `node`, `osv-scanner`, `pkl`, `prettier`,
   `npm:renovate`, `ruff`, `rumdl`, `shellcheck`, `shfmt`, `tombi`, `ty`, `typos`, `uv`, `zizmor`),
