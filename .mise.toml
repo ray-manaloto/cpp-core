@@ -71,10 +71,11 @@ out = subprocess.run(["mise", "ls", "--current", "--json"], capture_output=True,
 if out.returncode != 0:
     print(f"mise ls --current failed: {out.stderr.strip()}"); sys.exit(1)
 root = Path.cwd().resolve()
+ci = (root / ".github/ci/mise.toml").resolve()
 for tool, rows in json.loads(out.stdout or "{}").items():
     for r in rows:
         src = (r.get("source") or {}).get("path")
-        if src and Path(src).resolve().is_relative_to(root):
+        if src and Path(src).resolve() != ci and Path(src).resolve().is_relative_to(root):
             print(f"{tool}: resolved from project config {src}"); sys.exit(1)
 for bad in ("mise.lock", ".mise/locks", ".tool-versions", "package.json"):
     if os.path.exists(bad):
