@@ -54,9 +54,17 @@ if(NOT CPP_CORE_VCPKG_TOOLCHAIN)
       "VCPKG_ROOT is not set; it must name a vcpkg root with scripts/buildsystems"
     )
   endif()
+  # A relative VCPKG_ROOT is taken from the source directory and stored absolute, so a later
+  # regeneration from the build directory still finds it.
+  get_filename_component(
+    _cpp_core_vcpkg_root
+    "$ENV{VCPKG_ROOT}"
+    ABSOLUTE
+    BASE_DIR "${CMAKE_SOURCE_DIR}"
+  )
   set(
     CPP_CORE_VCPKG_TOOLCHAIN
-    "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+    "${_cpp_core_vcpkg_root}/scripts/buildsystems/vcpkg.cmake"
     CACHE FILEPATH
     "vcpkg's toolchain file, resolved from VCPKG_ROOT at the first configure"
   )
