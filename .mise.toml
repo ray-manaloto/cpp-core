@@ -46,11 +46,11 @@ includes = [
 [doctor.checks.no-project-tools]
 description = "No project-level [tools], no root mise.lock, and slim pyproject.toml (dotfiles-v2)"
 run = '''
-python3 -I -c 'import os, re, sys, tomllib
+python3 -I -c 'import json, os, re, subprocess, sys, tomllib
 from pathlib import Path
 # Every mise config location in the worktree, at any depth, ignored files included; the
 # advisory CI config is the one exemption.
-name = re.compile(r"\.?mise(\.[^/]+)?\.toml")
+name = re.compile(r"\.?mise(\.[^/]+)?\.toml|\.tool-versions")
 skip = {".git", ".venv", "node_modules", "build", "vcpkg_installed"}
 project = []
 for d, dirs, files in os.walk("."):
@@ -62,8 +62,20 @@ for d, dirs, files in os.walk("."):
         if f != os.path.normpath(".github/ci/mise.toml") and (name.fullmatch(fn) or (inside and fn.endswith(".toml"))):
             project.append(f)
 for f in project:
+    if f.endswith(".tool-versions"):
+        print(f"{f}: declares project tools"); sys.exit(1)
     if Path(f).is_file() and {"tools", "tool_alias"}.intersection(tomllib.loads(Path(f).read_text())):
         print(f"{f}: declares project tools"); sys.exit(1)
+# What mise itself resolves here, includes and all: no tool may come from inside the worktree.
+out = subprocess.run(["mise", "ls", "--current", "--json"], capture_output=True, text=True, check=False)
+if out.returncode != 0:
+    print(f"mise ls --current failed: {out.stderr.strip()}"); sys.exit(1)
+root = Path.cwd().resolve()
+for tool, rows in json.loads(out.stdout or "{}").items():
+    for r in rows:
+        src = (r.get("source") or {}).get("path")
+        if src and Path(src).resolve().is_relative_to(root):
+            print(f"{tool}: resolved from project config {src}"); sys.exit(1)
 for bad in ("mise.lock", ".mise/locks", ".tool-versions", "package.json"):
     if os.path.exists(bad):
         print(f"forbidden root file: {bad}"); sys.exit(1)
@@ -77,23 +89,18 @@ timeout = "5s"
 [doctor.checks.hk-pin-match]
 description = "hk.pkl pins one hk version consistently and it is the hk version mise resolves"
 run = '''
-python3 -I -c 'import json, re, subprocess, sys
+python3 -I -c 'import re, subprocess, sys
 pkl = open("hk.pkl", encoding="utf-8").read()
 urls = re.findall(r"releases/download/v([^/]+)/hk@([^#]+)#", pkl)
 vs = {v for pair in urls for v in pair}
 if len(urls) != 2 or len(vs) != 1 or f"min_hk_version = \"{next(iter(vs))}\"" not in pkl:
     sys.exit(1)
 pin = next(iter(vs))
-# The hk mise resolves here, after every global, override and conf.d file.
-out = subprocess.run(["mise", "ls", "--current", "--json", "hk"], capture_output=True, text=True, check=False)
-if out.returncode != 0:
-    print(f"mise ls --current hk failed: {out.stderr.strip()}"); sys.exit(1)
-rows = json.loads(out.stdout or "[]")
-if not rows or not rows[0].get("version"):
-    print("mise resolves no hk; the global mise config must provide it"); sys.exit(1)
-hk = rows[0]["version"]
-if not rows[0].get("installed"):
-    print(f"mise resolves hk {hk}, but it is not installed; run mise install hk"); sys.exit(1)
+# The hk executable mise selects here, after every global, override and conf.d file.
+out = subprocess.run(["mise", "which", "--version", "hk"], capture_output=True, text=True, check=False)
+hk = out.stdout.strip()
+if out.returncode != 0 or not hk:
+    print(f"mise selects no installed hk: {out.stderr.strip()}"); sys.exit(1)
 if hk != pin:
     print(f"hk.pkl pins {pin}; mise resolves hk {hk}"); sys.exit(1)'
 '''
