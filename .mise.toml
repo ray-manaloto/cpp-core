@@ -66,15 +66,13 @@ for f in project:
         print(f"{f}: declares project tools"); sys.exit(1)
     if not Path(f).is_file():
         continue
-    text = Path(f).read_text()
-    try:
-        keys = set(tomllib.loads(text))
-    except tomllib.TOMLDecodeError:
-        # mise accepts TOML 1.1 that this Python may not: fall back to the top-level table names.
-        keys = set(re.findall(r"^\s*\[+\s*\"?([A-Za-z_]+)", text, re.M))
-        keys |= set(re.findall(r"^([A-Za-z_]+)\s*=", text, re.M))
-    if {"tools", "tool_alias"} & keys:
-        print(f"{f}: declares project tools"); sys.exit(1)
+    # mise parses its own TOML (1.1, which Python 3.14 tomllib rejects), so ask it for the key.
+    for key in ("tools", "tool_alias"):
+        got = subprocess.run(["mise", "config", "get", "-f", f, key], capture_output=True, text=True, check=False)
+        if got.returncode == 0:
+            print(f"{f}: declares project {key}"); sys.exit(1)
+        if "Key not found" not in got.stderr:
+            print(f"{f}: mise cannot read it: {got.stderr.strip()}"); sys.exit(1)
 # What mise itself resolves here, includes and all: no tool may come from inside the worktree.
 out = subprocess.run(["mise", "ls", "--current", "--json"], capture_output=True, text=True, check=False)
 if out.returncode != 0:
