@@ -97,7 +97,9 @@ jobs:
         run: mise deps uv
       - run: mise doctor project
       - run: hk validate --deny-warnings
-      - run: hk check --all
+      # --github-annotations (hk 2.15.0+) turns findings into inline PR annotations and appends a
+      # job summary. Only CI passes it; the local `hk check --all` gate prints plain output.
+      - run: hk check --all --github-annotations
 
   ci:
     name: ci
