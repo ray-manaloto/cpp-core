@@ -95,22 +95,28 @@ hint = "Declare developer tools in global ~/.config/mise/config.toml (dotfiles-v
 timeout = "5s"
 
 [doctor.checks.hk-pin-match]
-description = "hk.pkl pins one hk version consistently and it is the hk version mise resolves"
+description = "hk.pkl loads hk's schema through hk: modules and the hk mise resolves meets its min_hk_version"
 run = '''
 python3 -I -c 'import re, subprocess, sys
 pkl = open("hk.pkl", encoding="utf-8").read()
-urls = re.findall(r"releases/download/v([^/]+)/hk@([^#]+)#", pkl)
-vs = {v for pair in urls for v in pair}
-if len(urls) != 2 or len(vs) != 1 or f"min_hk_version = \"{next(iter(vs))}\"" not in pkl:
-    sys.exit(1)
-pin = next(iter(vs))
+# hk 2.15.0 serves Config.pkl and Builtins.pkl from its own binary, so hk.pkl carries no hk version.
+# A leftover package:// import would load a second copy of the schema and mix two Config types.
+if "package://github.com/jdx/hk/" in pkl:
+    print("hk.pkl still imports a package://github.com/jdx/hk/ URL; use hk:/Config.pkl and hk:/Builtins.pkl"); sys.exit(1)
+if "amends \"hk:/Config.pkl\"" not in pkl:
+    print("hk.pkl does not amend hk:/Config.pkl"); sys.exit(1)
+m = re.search(r"^min_hk_version = \"([0-9.]+)\"$", pkl, re.M)
+if not m:
+    print("hk.pkl sets no min_hk_version"); sys.exit(1)
+ver = lambda s: tuple(int(p) for p in re.findall(r"\d+", s)[:3])
+floor = m.group(1)
 # The hk executable mise selects here, after every global, override and conf.d file.
 out = subprocess.run(["mise", "which", "--version", "hk"], capture_output=True, text=True, check=False)
 hk = out.stdout.strip()
 if out.returncode != 0 or not hk:
     print(f"mise selects no installed hk: {out.stderr.strip()}"); sys.exit(1)
-if hk != pin:
-    print(f"hk.pkl pins {pin}; mise resolves hk {hk}"); sys.exit(1)'
+if ver(hk) < ver(floor):
+    print(f"hk.pkl needs hk >= {floor}; mise resolves hk {hk}"); sys.exit(1)'
 '''
-hint = "Align hk.pkl's two package URLs, min_hk_version, and the global mise hk pin."
+hint = "Import hk:/Config.pkl and hk:/Builtins.pkl in hk.pkl, and keep the global mise hk pin at or above min_hk_version."
 timeout = "5s"
