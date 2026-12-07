@@ -114,3 +114,11 @@ if hk != pin:
 '''
 hint = "Align hk.pkl's two package URLs, min_hk_version, and the global mise hk pin."
 timeout = "5s"
+
+# Config validity is a doctor check so the pre-push `mise doctor project` that dotfiles-v2's global
+# git config runs in every repo enforces it too (shared validate contract, same gate everywhere).
+[doctor.checks.hk-validate]
+description = "hk.pkl evaluates cleanly with zero warnings"
+run = "hk validate --deny-warnings"
+hint = "Run `hk validate --deny-warnings` to see the errors or warnings."
+timeout = "60s"
