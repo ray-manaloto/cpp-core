@@ -16,11 +16,11 @@ run = "mise run hk_check ::: verify ::: doctor"
 # The shared validate contract (same gate in all six repos): CI runs this task, and on the owner's
 # hosts the global pre-push hooks run the same two halves (`hk run pre-push`, which carries the
 # check steps, and `mise doctor project`). DOTFILES_DOCTOR_SCOPE=repo skips live-host doctor checks
-# from the global config, so the gate depends only on the branch.
+# from the global config, so the gate depends only on the branch. It is set on the doctor
+# command only, so it never leaks into the tests hk runs.
 [validate]
 description = "Repo validity gate: hk check --all, then mise doctor project"
-env = { DOTFILES_DOCTOR_SCOPE = "repo" }
-run = ["hk check --all", "mise doctor project"]
+run = ["hk check --all", "DOTFILES_DOCTOR_SCOPE=repo mise doctor project"]
 
 # Lint via hk
 [lint]
