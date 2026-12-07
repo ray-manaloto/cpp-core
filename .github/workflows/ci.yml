@@ -95,9 +95,9 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Sync uv lint environment
         run: mise deps uv
-      - run: mise doctor project
-      - run: hk validate --deny-warnings
-      - run: hk check --all
+      # The shared validate contract: hk check --all, then mise doctor project, whose hk-validate
+      # check runs `hk validate --deny-warnings`.
+      - run: mise run validate
 
   ci:
     name: ci
