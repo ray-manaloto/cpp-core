@@ -6,9 +6,9 @@
 // The top-level `steps` make hk's implicit `check`, `fix` and `pre-commit` hooks: `check` only
 // checks, `fix` fixes without staging, and `pre-commit` fixes, stages the result and stashes
 // unstaged work. `pre-push` and `commit-msg` are declared below.
-amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+amends "hk:/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+import "hk:/Builtins.pkl"
 
 min_hk_version = "2.15.0"
 
