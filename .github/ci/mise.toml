@@ -9,7 +9,7 @@ min_version = "2026.11.13"
 [tools]
 betterleaks = "1.10.1"
 hk = "2.15.0"
-jactionlint = "2.6.0"
+jactionlint = "v2.7.1"
 kingfisher = "2.18.1"
 lychee = "0.24.2"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.
