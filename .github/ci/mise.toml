@@ -27,7 +27,7 @@ osv-scanner = "2.7.1"
 pkl = "0.33.1"
 prettier = "3.10.1"
 ruff = { version = "0.17.5", minimum_release_age = "0s" }
-rumdl = { version = "0.3.4", minimum_release_age = "0s" }
+rumdl = { version = "v0.4.2", minimum_release_age = "0s" }
 shellcheck = { version = "0.11.0", minimum_release_age = "0s" }
 shfmt = { version = "3.14.1", minimum_release_age = "0s" }
 tombi = "1.11.2"
