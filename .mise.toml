@@ -15,7 +15,7 @@
 
 #:schema https://mise.jdx.dev/schema/mise.json
 
-min_version = "2026.11.13"
+min_version = "2026.12.7"
 
 # Per D102 (2026-11-24, derived from the user-global tools rule; overturns 2026-11-15), developer
 # tools live at user/global
