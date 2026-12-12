@@ -136,7 +136,7 @@ url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.gz"
 
 [[tools."npm:renovate"]]
 version = "44.239.1"
-aube = { path = ".mise/locks/npm-renovate/44.239.1~aa673d8d", digest = "sha256:f52551d88d83e6f5b4b58b33fc0afa15ee06e95772075bcb0bc8c0ed1b66078b" }
+aube = { path = ".mise/locks/npm-renovate/44.239.1~aa673d8d", digest = "sha256:7fe559feb91131c474c2fecbfed9351b34eefca3848925a54929f36a1b3c1f3e" }
 backend = "npm:renovate"
 specifiers = ["44.239.1"]
 
