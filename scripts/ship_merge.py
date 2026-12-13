@@ -5,22 +5,17 @@ The gates, in order:
 
 1. The pull request is open and targets `main`.
 2. Its head commit is checked out, clean, in a worktree of this repository.
-3. That worktree's `user.email` is the noreply address of the account `gh` is logged in as.
-4. The pinned Codex reviewer approved the pull request, its whole diff and its title and body, at
-   that head (`repotools pr-approved`); this one review is the pull request's only approval. The body is GitHub's copy with CodeRabbit's bounded summary block
-   removed; any other text added after the approval fails the gate.
-5. `hk check --all` passes in that worktree.
+3. That worktree's `user.email` is the `users.noreply.github.com` address of a GitHub user
+   account: `<id>+<login>`, with the id that `users/<login>` reports.
+4. `hk check --all` passes in that worktree.
 
 Before merging it checks again that the worktree is still clean at the head and that the pull
-request's head, base, title and body have not changed, then merges with
+request's head and base have not changed, then merges with
 `--merge --match-head-commit <head> --author-email <user.email>` and checks that GitHub authored
 the merge commit with that email. `--dry-run` checks the gates and stops.
 
-Limits. The approval gate reads the reviewer pane's session log, a plain file the author's own
-tools can reach: it catches a stale, edited or unreviewed head, not a forged approval. That the
-review read the whole diff rests on the brief given to the reviewer; the gate cannot see it. The
-final check and the merge are not atomic; `--match-head-commit`
-covers the head, not a title or body edited in between. The advisory CI run is looked at by hand.
+Limits. No gate here reviews the change. The final check and the merge are not atomic;
+`--match-head-commit` covers the head. The advisory CI run is looked at by hand.
 
 Exit status is 0 when the gates pass (and the merge, unless `--dry-run`, succeeded), 1 otherwise.
 """
@@ -29,20 +24,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-PR_FIELDS = "state,baseRefName,headRefOid,title,body"
-# CodeRabbit inserts its summary into the body after the author opens the pull request.
-CODERABBIT_START = (
-    "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->"
-)
-CODERABBIT_END = (
-    "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
-)
+PR_FIELDS = "state,baseRefName,headRefOid"
+NOREPLY = re.compile(r"([0-9]+)\+([A-Za-z0-9-]+)@users\.noreply\.github\.com")
 
 
 class GateError(Exception):
@@ -58,21 +47,6 @@ def run(
             f"`{' '.join(args)}` failed:\n{result.stdout}{result.stderr}".rstrip()
         )
     return result
-
-
-def author_body(body: str) -> str:
-    """GitHub's body without CodeRabbit's block, when that block is the whole tail.
-
-    Text outside the block, before or after it, is kept, so an edit made after the approval
-    still fails the approval check.
-    """
-    before, start, rest = body.partition(CODERABBIT_START)
-    if not start:
-        return body
-    _, end, after = rest.partition(CODERABBIT_END)
-    if not end or after.strip():
-        return body
-    return before.rstrip("\n") + "\n"
 
 
 def view(number: int) -> dict[str, str]:
@@ -101,9 +75,19 @@ def check_tree(tree: Path, sha: str) -> None:
         raise GateError(f"the worktree {tree.name} is not clean:\n{dirty}".rstrip())
 
 
-def account_noreply() -> str:
-    user = json.loads(run(["gh", "api", "user"], REPO_ROOT).stdout)
-    return f"{user['id']}+{user['login']}@users.noreply.github.com"
+def check_author_email(email: str) -> None:
+    """Fail unless `email` is the noreply address of a GitHub user account.
+
+    An App installation token may read `users/<login>` but not `gh api user`.
+    """
+    match = NOREPLY.fullmatch(email)
+    if not match:
+        raise GateError(
+            "user.email is not an <id>+<login>@users.noreply.github.com address"
+        )
+    account = json.loads(run(["gh", "api", f"users/{match[2]}"], REPO_ROOT).stdout)
+    if account["type"] != "User" or account["id"] != int(match[1]):
+        raise GateError("user.email does not name a user account's own id and login")
 
 
 def gates(number: int) -> tuple[dict[str, str], str, Path]:
@@ -120,18 +104,8 @@ def gates(number: int) -> tuple[dict[str, str], str, Path]:
     print(f"ok    worktree {tree.name} is clean at the head")
 
     email = run(["git", "config", "user.email"], tree).stdout.strip()
-    if email != account_noreply():
-        raise GateError(
-            f"user.email in {tree.name} is not the noreply address of the account gh uses"
-        )
-    print("ok    user.email is the merging account's noreply address")
-
-    with tempfile.TemporaryDirectory() as scratch:
-        body_file = Path(scratch) / "body.md"
-        body_file.write_text(author_body(pr["body"]), encoding="utf-8")
-        args = ["repotools", "pr-approved", "--title", pr["title"]]
-        run([*args, "--body-file", str(body_file)], tree)
-    print("ok    the reviewer approved the pull request text at the head")
+    check_author_email(email)
+    print("ok    user.email is a user account's noreply address")
 
     hk = run(["hk", "check", "--all"], tree, check=False)
     if hk.returncode != 0:
