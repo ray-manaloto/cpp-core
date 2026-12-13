@@ -51,9 +51,9 @@ and it is deliberately conservative about what enters the module interface.
   the prose claims, Markdown table shape, fence balance, relative links, the parts tables, the
   privacy scan, the vendored upstream copies, and the citation anchor. It is fast, needs only Python, and must pass before each commit. The hk `audit-verify` step runs it in check, fix, pre-commit and pre-push, so `git commit` enforces it. `.github/workflows/ci.yml` runs on GitHub Actions, which is free on this public repository; the owner ruled on 2026-11-15 that cpp-core uses no paid services, and on 2026-12-13 made the automatic review the exception. `shipkit pr ship` waits for its `ci` job before it reports READY (`.shipkit.toml`); the `main` ruleset does not require the check yet. The local gate is `hk check --all` in the worktree.
 
-- **Tools:** Per **D102** (2026-11-24, derived from the owner's standing rule to keep developer
+- **Tools:** Per cpp-core's **D102** (2026-11-24, derived from the owner's standing rule to keep developer
   tools user-global; see [the decision](./okf-bundles/audit/decisions.md#d102-2026-11-24-developer-tools-leave-the-projects-mise-config);
-  it overturns the 2026-11-15 project-lockfile ruling), cpp-core declares zero `[tools]` in `.mise.toml` and commits no root `mise.lock`:
+  it overturns the 2026-11-15 project-lockfile ruling; the owner restated the rule on 2026-12-09, "all mise tools should be managed by the dotfiles-v2 project at user/global scope / so if you need something added request it from that session / else, scrub project scope mise tools/dependencides", [dotfiles-v2 #871](https://github.com/ray-manaloto/dotfiles-v2/issues/871)), cpp-core declares zero `[tools]` in `.mise.toml` and commits no root `mise.lock`:
   developer tools live at user/global scope (`dotfiles-v2`, including `hk`, `betterleaks`,
   `hadolint`, `jactionlint`, `kingfisher`, `lychee`, `node`, `osv-scanner`, `pkl`, `prettier`,
   `npm:renovate`, `ruff`, `rumdl`, `shellcheck`, `shfmt`, `tombi`, `ty`, `typos`, `uv`, `zizmor`),

@@ -240,7 +240,7 @@ Full decision arguments for all 14 architectural decisions.
 
 ### D102 (2026-11-24): developer tools leave the project's mise config
 
-This decision is about the repository, not an audit item, so it carries no audit item ID. D102 is the dotfiles-v2 decision ID. It reverses the 2026-11-15 owner ruling that cpp-core pins every tool its hk steps run in `.mise.toml` and commits `mise.lock`.
+This decision is about the repository, not an audit item, so it carries no audit item ID. D102 is this repository's own number for it. The owner restated the rule on 2026-12-09 (verbatim, tracked in [dotfiles-v2 #871](https://github.com/ray-manaloto/dotfiles-v2/issues/871)): "all mise tools should be managed by the dotfiles-v2 project at user/global scope / so if you need something added request it from that session / else, scrub project scope mise tools/dependencides". It reverses the 2026-11-15 owner ruling that cpp-core pins every tool its hk steps run in `.mise.toml` and commits `mise.lock`.
 
 - **Decision:** cpp-core declares no `[tools]` in `.mise.toml` and commits no root `mise.lock`. Developer tools live at user/global mise scope, managed by dotfiles-v2.
 - **Basis (verbatim):** "Keep developer tools user-global under ~/.config/mise/config.toml unless a tool is strictly project-specific." This is the owner's standing rule. D102 is derived from that standing rule; there is no separate owner quote.
