@@ -40,7 +40,6 @@ includes = [
   "mise/doctor/tasks.toml",
   "mise/setup/tasks.toml",
   "mise/render/tasks.toml",
-  "mise/ship/tasks.toml",
 ]
 
 [doctor.checks.no-project-tools]
