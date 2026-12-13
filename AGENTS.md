@@ -63,8 +63,8 @@ and it is deliberately conservative about what enters the module interface.
   and advisory CI mirrors those mise pins in `.github/ci/mise.toml` + `.github/ci/mise.lock`
   (loaded in CI via `MISE_GLOBAL_CONFIG_FILE`).
   Renovate, with the `ray-manaloto/renovate-config` preset (`v1.2.0`) in `renovate.json`, opens update PRs against `.github/ci/mise.toml`, `pyproject.toml`,
-  and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because CI is
-  advisory, so an agent checks the PR out in a worktree and runs `hk check --all`, and the lead
+  and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because the
+  `main` ruleset requires no check, so an agent checks the PR out in a worktree and runs `hk check --all`, and the lead
   merges it. To update advisory CI pins by hand: `mise run tools:outdated`,
   edit `.github/ci/mise.toml`, re-lock `.github/ci/mise.lock` with
   `MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/.github/ci/mise.toml" mise lock --global`,

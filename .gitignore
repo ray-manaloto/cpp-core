@@ -37,3 +37,6 @@ __pycache__/
 
 # Agent skills that mise syncs from installed tools (settings.skills.auto_sync)
 .agents/
+
+# Per-worktree planning files and review reports (planning-with-files, shipkit worktree new)
+.planning/
