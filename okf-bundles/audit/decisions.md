@@ -262,6 +262,17 @@ This ruling is about the repository, not an audit item, so it carries no item ID
 
 ---
 
+### Owner ruling 2026-12-13: one pull request workflow
+
+This ruling is about the repository, not an audit item, so it carries no item ID. It is recorded from [issue #49](https://github.com/ray-manaloto/cpp-core/issues/49), comment "Owner selections, 2026-12-13".
+
+- **Owner's words (typed, verbatim):** "all active projects should have a uninform pr workflow".
+- **Review, selected option:** "Uniform: cpp-core gets the automatic review too". The lead wrote the label and the owner selected it. It replaces the 2026-11-15 ruling that cpp-core uses no paid review service. cpp-core will call the shared reusable workflow from shipkit once it is published.
+- **Interim gate, selected option:** "Yes, CI plus lead review in the interim". The lead wrote the label and the owner selected it. Until that workflow exists, the ship-path pull request and the one-line C++26 test merge on required CI plus the lead's reading of the diff.
+- **Who merges:** task agents stop at READY and the lead merges, as in dotfiles-v2.
+
+---
+
 ### Decision Matrix
 
 ```mermaid

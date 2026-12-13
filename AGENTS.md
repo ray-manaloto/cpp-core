@@ -88,7 +88,7 @@ and it is deliberately conservative about what enters the module interface.
   [open-items.md](./okf-bundles/audit/open-items.md); the owner's decisions are in
   [decisions.md](./okf-bundles/audit/decisions.md); `PARKED.md` is the map of the whole effort.
 
-- **Review:** The owner ruled on 2026-12-13 (issue #49) that cpp-core gets the same automatic OpenAI
+- **Review:** The owner ruled on 2026-12-13 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow)) that cpp-core gets the same automatic OpenAI
   review as the other active projects, which replaces the 2026-11-15 no-paid-services ruling for
   review. It is not wired yet: cpp-core will call the shared workflow that shipkit publishes. In the
   interim the owner allowed two pull requests, the ship-path change and a one-line C++26 test, to
