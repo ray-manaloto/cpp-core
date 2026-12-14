@@ -40,3 +40,4 @@ __pycache__/
 
 # Per-worktree planning files and review reports (planning-with-files, shipkit worktree new)
 .planning/
+mise.local.toml

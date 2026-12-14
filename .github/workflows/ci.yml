@@ -3,7 +3,8 @@ name: ci
 # The checks run here are the same ones the hk hooks run locally. The checking jobs run in an
 # ubuntu:26.10 container pinned by digest, because GitHub's hosted runners stop at 26.04.
 # Actions costs nothing on this public repository (the owner ruled on 2026-11-15 that cpp-core
-# uses no paid services, and on 2026-12-13 made the automatic review the exception). `shipkit pr ship` waits for the `ci` job before it reports READY
+# uses no paid services, and on 2026-12-13 made the automatic review the exception).
+# `shipkit pr ship` waits for the `ci` job before it reports READY
 # (.shipkit.toml). The `main` ruleset does not require it yet. A pull request that changes only
 # Markdown skips the `hk` job, and the `audit` job, which checks the Markdown itself, still runs.
 # Require `ci`, never another job: a job skipped by its `if` reports success, so `ci` is the job

@@ -64,8 +64,9 @@ and it is deliberately conservative about what enters the module interface.
   (loaded in CI via `MISE_GLOBAL_CONFIG_FILE`).
   Renovate, with the `ray-manaloto/renovate-config` preset (`v1.2.0`) in `renovate.json`, opens update PRs against `.github/ci/mise.toml`, `pyproject.toml`,
   and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because the
-  `main` ruleset requires no check, so an agent checks the PR out in a worktree and runs `hk check --all`, and the lead
-  merges it. To update advisory CI pins by hand: `mise run tools:outdated`,
+  `main` ruleset requires no check, so an agent checks the PR out in a worktree and runs `hk check --all`, and only
+  the lead merges it. `pr:ship` takes only `wt/*` branches, so it does not run on a Renovate branch,
+  and the interim gate under **Review** does not cover these PRs (open on issue #49). To update advisory CI pins by hand: `mise run tools:outdated`,
   edit `.github/ci/mise.toml`, re-lock `.github/ci/mise.lock` with
   `MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" MISE_GLOBAL_CONFIG_FILE="$PWD/.github/ci/mise.toml" mise lock --global`,
   run `mise run tools:lock-check`, then `mise run tools:lock-verify` (slow; installs from
@@ -82,17 +83,18 @@ and it is deliberately conservative about what enters the module interface.
 - **Changing hk.pkl:** `hk validate` and `hk check` never run a step's `fix` command. Run
   `mise run hk:fix-smoke`, which runs `hk fix --all` on a scratch worktree of HEAD.
 
-- **Shipping:** The remote is `github.com/ray-manaloto/cpp-core`, a public repository. Every change is a pull request from a `wt/*` branch in its own worktree (`shipkit worktree new <slug>`, under `$SHIPKIT_WORKTREE_ROOT`). The agent ships it with `~/.local/bin/dotfiles-sanctioned pr:ship --title <title> --body-file <body file>`, the dotfiles-v2 ship task around `shipkit pr ship` (a clone without that global setup does not have it). It runs `hk check --all`, pushes, opens or finds a draft pull request, marks it ready only when a Stage 1 review receipt names the exact head (dotfiles-v2 `docs/pr-shipping-protocol.md`), and waits for `ci`. The agent reports the `hk check --all` result in the pull request and **stops at READY**: the lead merges (dotfiles-v2 D103; one pull request workflow for every active project, issue #49). The lead merges with `gh pr merge N --merge --match-head-commit <head sha> --author-email "$(git config user.email)"`. `user.email` is the merging account's `users.noreply.github.com` address; check it before the first commit or merge from a new clone. Without `--author-email`, GitHub credits the merge commit to the account's personal email, and this history is public: the merge commits of #1 to #4 carry it, and the owner chose to leave them as they are. Never push to `main`. The owner still decides deleting the repository, rewriting or force-pushing `main`, changing its visibility, and removing a protection.
+- **Shipping:** The remote is `github.com/ray-manaloto/cpp-core`, a public repository. Every change is a pull request; an agent's change comes from a `wt/*` branch in its own worktree (`shipkit worktree new <slug>`, under `$SHIPKIT_WORKTREE_ROOT`). The agent ships it with `~/.local/bin/dotfiles-sanctioned pr:ship --title <title> --body-file <body file>`, the dotfiles-v2 ship task around `shipkit pr ship` (a clone without that global setup does not have it). It runs `hk check --all`, pushes, opens or finds a draft pull request, marks it ready only when a Stage 1 review receipt names the exact head (dotfiles-v2 `docs/pr-shipping-protocol.md`), and waits for `ci`. The agent reports the `hk check --all` result in the pull request and **stops at READY**: the lead merges once `ci` is green on the head (dotfiles-v2 D103; one pull request workflow for every active project, issue #49). The lead merges with `gh pr merge N --merge --match-head-commit <head sha> --author-email "$(git config user.email)"`. `user.email` is the merging account's `users.noreply.github.com` address; check it before the first commit or merge from a new clone. Without `--author-email`, GitHub credits the merge commit to the account's personal email, and this history is public: the merge commits of #1 to #4 carry it, and the owner chose to leave them as they are. Never push to `main`. The owner still decides deleting the repository, rewriting or force-pushing `main`, changing its visibility, and removing a protection.
 
 - **Research:** The notes live in [Audit Bundle](./okf-bundles/audit/index.md). The open items are in
   [open-items.md](./okf-bundles/audit/open-items.md); the owner's decisions are in
   [decisions.md](./okf-bundles/audit/decisions.md); `PARKED.md` is the map of the whole effort.
 
-- **Review:** The owner ruled on 2026-12-13 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow)) that cpp-core gets the same automatic OpenAI
+- **Review:** The owner ruled on 2026-12-13 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow)) that cpp-core gets the same automatic
   review as the other active projects, which replaces the 2026-11-15 no-paid-services ruling for
   review. It is not wired yet: cpp-core will call the shared workflow that shipkit publishes. In the
   interim the owner allowed two pull requests, the ship-path change and a one-line C++26 test, to
-  merge on `ci` plus the lead's reading of the diff. The owner's decision on each open item is still recorded in
+  merge on `ci` plus the lead's reading of the diff. No interim gate is decided for any other pull
+  request. The owner's decision on each open item is still recorded in
   [decisions.md](./okf-bundles/audit/decisions.md) and
   [open-items.md](./okf-bundles/audit/open-items.md).
 
