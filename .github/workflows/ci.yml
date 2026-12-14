@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   # The audit job also decides whether the change is Markdown only: a separate job would cost
-  # another billed minute on every run of this private repository.
+  # another runner job on every run.
   audit:
     name: audit (verify_audit.py, lock check)
     runs-on: ubuntu-26.04
