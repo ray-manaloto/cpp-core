@@ -7,7 +7,7 @@
   },
   "packageRules": [
     {
-      "description": "CI here is advisory, not a merge gate, so every update waits for the local checks, the Codex review and a manual merge.",
+      "description": "The main ruleset requires no check, so every update waits for the local checks and a manual merge by the lead.",
       "matchPackageNames": ["*"],
       "automerge": false
     },
