@@ -75,6 +75,7 @@ jobs:
       contents: read
     env:
       MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
+      MISE_DISABLE_TOOLS: cmake,ninja,github:microsoft/vcpkg-tool,packslip:github.com/ray-manaloto/toolchains/clang-p2996
     steps:
       # node, which runs prettier, needs libatomic.so.1.
       - name: Install git, Python and libatomic
@@ -89,7 +90,7 @@ jobs:
           echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
-          version: 2026.11.13
+          version: 2026.12.6
           install_args: --locked
           cache_key: mise-v1-{{platform}}-{{version}}-${{ hashFiles('.github/ci/mise.toml', '.github/ci/mise.lock') }}
           cache_save: ${{ github.ref == 'refs/heads/main' }}
@@ -113,7 +114,7 @@ jobs:
     permissions:
       contents: read
     env:
-      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/cpp/mise.toml
+      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
       PRESET: ${{ matrix.preset }}
     steps:
       - name: Install build dependencies
@@ -132,7 +133,7 @@ jobs:
       - name: Trust the checkout
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci/cpp" >> "$GITHUB_ENV"
+          echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
       - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.12.6
