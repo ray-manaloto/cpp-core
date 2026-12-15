@@ -29,9 +29,8 @@ Run `cmake --workflow --preset ...` in the guest to show that your tooling works
 their vcpkg triplet from the host, and the lane section of `AGENTS.md` says how the guest finds
 clang-p2996.
 
-The repository's own rules - both compilers, the module interface, the
-privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
-short.
+Read the root `AGENTS.md` for both compilers and privacy,
+then follow its links to the relevant nested instructions and skills for module and audit rules.
 
 Your job is to write the tooling, run it, **and state exactly what it ran**: the command, the
 preset, the tool version, and what it proved. The tooling
