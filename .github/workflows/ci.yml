@@ -142,6 +142,7 @@ jobs:
       - name: Install clang-p2996
         if: matrix.preset == 'p2996-debug'
         run: |
+          apt-get install -y -qq --no-install-recommends libedit2 libxml2-16
           tool=packslip:github.com/ray-manaloto/toolchains/clang-p2996
           mise install --locked "$tool"
           bin=$(mise where "$tool")/.mise-bins
