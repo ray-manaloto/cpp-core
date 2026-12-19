@@ -26,9 +26,8 @@ research-only park of 2026-11-12. Builds, CMake and preset runs, tests, sanitize
 are in scope again, and so are the source files. Every compile and run happens in the project's
 container guest on the remote Linux host `pc`, never on the Mac, and heavy builds run one at a
 time. An open item that a compile or a run settles is settled by running it, and the result is
-recorded against the item's ID. `PARKED.md` has the ordered plan. The repository's own rules - both compilers, the module interface, the
-privacy rules, the audit's conventions - are in `AGENTS.md` at the repository root; read it, it is
-short.
+recorded against the item's ID. `PARKED.md` has the ordered plan. Read the root `AGENTS.md` for both compilers and privacy,
+then follow its links to the relevant nested instructions and skills for module and audit rules.
 
 Where a measurement cannot be taken yet, say **what is not measured and what would measure it**:
 which branch, which line, which preset, which command - written down precisely enough that it

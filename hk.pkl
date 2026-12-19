@@ -6,11 +6,11 @@
 // The top-level `steps` make hk's implicit `check`, `fix` and `pre-commit` hooks: `check` only
 // checks, `fix` fixes without staging, and `pre-commit` fixes, stages the result and stashes
 // unstaged work. `pre-push` and `commit-msg` are declared below.
-amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtins.pkl"
 
-min_hk_version = "2.15.0"
+min_hk_version = "2.18.0"
 
 // Vendored upstream copies are checked byte for byte against upstream/manifest.json, and the repro
 // sources are kept as they were run; no step may rewrite either.
@@ -171,6 +171,7 @@ local linters = new Mapping<String, Step> {
   }
 
   // Secrets and dependencies
+  // hk 2.18's builtin targets betterleaks 2 (`betterleaks fs`), the major the global pin and CI both use.
   ["betterleaks"] = Builtins.betterleaks
   ["kingfisher"] = Builtins.kingfisher
   ["osv-scanner"] = (Builtins.osv_scanner) {
@@ -178,7 +179,7 @@ local linters = new Mapping<String, Step> {
   }
 
   // GitHub Actions and containers: cpp-core has neither today; these run only if some are added.
-  ["jactionlint"] = (Builtins.jactionlint) {
+  ["arbitre"] = (Builtins.arbitre) {
     glob = githubGlob
   }
   ["zizmor"] = (Builtins.zizmor) {
