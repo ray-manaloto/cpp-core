@@ -16,7 +16,7 @@ ninja = "1.13.2"
 "packslip:github.com/ray-manaloto/toolchains/clang-p2996" = { version = "21.20261103.0", workflow = "publish.yml@refs/heads/main" }
 
 betterleaks = "1.10.1"
-hk = "2.16.0"
+hk = "2.18.0"
 arbitre = "3.1.0"
 kingfisher = "2.18.1"
 lychee = "0.24.2"
