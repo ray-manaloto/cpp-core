@@ -171,12 +171,8 @@ local linters = new Mapping<String, Step> {
   }
 
   // Secrets and dependencies
-  // hk 2.18's builtin targets betterleaks 2 (`betterleaks fs`); the global pin is betterleaks 1, which scans files with `dir`.
-  ["betterleaks"] = (Builtins.betterleaks) {
-    check = "betterleaks dir --redact --no-banner --verbose -- {{files}}"
-    batch = false
-    batch_min_files = null
-  }
+  // hk 2.18's builtin targets betterleaks 2 (`betterleaks fs`), the major the global pin and CI both use.
+  ["betterleaks"] = Builtins.betterleaks
   ["kingfisher"] = Builtins.kingfisher
   ["osv-scanner"] = (Builtins.osv_scanner) {
     glob = List("**/vcpkg.json", "**/*.lock")
