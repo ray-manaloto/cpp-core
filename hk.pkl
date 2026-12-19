@@ -178,8 +178,10 @@ local linters = new Mapping<String, Step> {
   }
 
   // GitHub Actions and containers: cpp-core has neither today; these run only if some are added.
-  ["jactionlint"] = (Builtins.jactionlint) {
+  // hk 2.16.0 has no Builtins.arbitre (added in 2.18); drop this step for the builtin when hk moves.
+  ["arbitre"] {
     glob = githubGlob
+    check = "arbitre --format gcc {{files}}"
   }
   ["zizmor"] = (Builtins.zizmor) {
     glob = githubGlob

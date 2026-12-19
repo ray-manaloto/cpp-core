@@ -6,7 +6,7 @@ description: Use before updating advisory CI tool pins, reviewing a Renovate PR,
 # Tool updates
 
 Under D102 developer tools live at user/global scope (`dotfiles-v2`, including `hk`, `betterleaks`,
-`hadolint`, `jactionlint`, `kingfisher`, `lychee`, `node`, `osv-scanner`, `pkl`, `prettier`,
+`hadolint`, `arbitre`, `kingfisher`, `lychee`, `node`, `osv-scanner`, `pkl`, `prettier`,
 `npm:renovate`, `ruff`, `rumdl`, `shellcheck`, `shfmt`, `tombi`, `ty`, `typos`, `uv`, `zizmor`).
 
 ## Manual pin updates
