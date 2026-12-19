@@ -499,22 +499,36 @@ def _tracked_files() -> list[Path]:
     return paths
 
 
+def _shared_author(email: str) -> bool:
+    """True for a commit author whose address is a shared no-reply mailbox, such as an agent's.
+
+    `noreply@anthropic.com` names no person, so neither it nor its author name ("Claude") is
+    private. A personal GitHub no-reply address (`<id>+<user>@users.noreply.github.com`) has a
+    personal local part and stays private.
+    """
+    return email.strip().lower().split("@")[0] in {"noreply", "no-reply"}
+
+
 def _privacy_tokens() -> list[str]:
     """The private values, derived at run time so that none is stored in the repository."""
     raw: set[str] = set()
 
-    for key in ("user.name", "user.email"):
-        value = git("config", "--get", key)
-        if value:
-            raw.add(value)
-            raw.add(value.split("@")[0])
+    if not _shared_author(git("config", "--get", "user.email")):
+        for key in ("user.name", "user.email"):
+            value = git("config", "--get", key)
+            if value:
+                raw.add(value)
+                raw.add(value.split("@")[0])
 
-    authors = git("log", "--format=%an%n%ae")
+    authors = git("log", "--format=%an%x00%ae")
     for line in authors.split("\n"):
-        line = line.strip()
-        if line:
-            raw.add(line)
-            raw.add(line.split("@")[0])
+        name, _, email = line.strip().partition("\0")
+        if _shared_author(email):
+            continue
+        for value in (name, email):
+            if value:
+                raw.add(value)
+                raw.add(value.split("@")[0])
 
     host = socket.gethostname().strip()
     if host and len(host) >= 5 and host.lower() != "localhost":
