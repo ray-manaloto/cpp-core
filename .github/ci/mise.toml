@@ -7,9 +7,17 @@
 min_version = "2026.11.13"
 
 [tools]
-betterleaks = "1.10.1"
-hk = "2.15.0"
-jactionlint = "2.6.0"
+# CMake workflow presets and their standalone vcpkg toolchain.
+cmake = "4.5.1"
+ninja = "1.13.2"
+"github:microsoft/vcpkg-tool" = { version = "2026-11-30", additional_asset_patterns = [
+  "vcpkg-standalone-bundle.tar.gz",
+], rename_exe = "vcpkg", platforms = { macos-arm64 = { asset_pattern = "vcpkg-macos" }, linux-x64 = { asset_pattern = "vcpkg-glibc" }, linux-arm64 = { asset_pattern = "vcpkg-glibc-arm64" } } }
+"packslip:github.com/ray-manaloto/toolchains/clang-p2996" = { version = "21.20261103.0", workflow = "publish.yml@refs/heads/main" }
+
+betterleaks = "2.0.3"
+hk = "2.18.0"
+arbitre = "3.1.0"
 kingfisher = "2.18.1"
 lychee = "0.24.2"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.

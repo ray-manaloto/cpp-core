@@ -34,7 +34,7 @@ public:
     }
   }
 
-  stdout_capture(stdout_capture const &) = delete;
+  stdout_capture(stdout_capture const &) = delete ("the capture owns a file descriptor");
   stdout_capture(stdout_capture &&) = delete;
   auto operator=(stdout_capture const &) -> stdout_capture & = delete;
   auto operator=(stdout_capture &&) -> stdout_capture & = delete;
