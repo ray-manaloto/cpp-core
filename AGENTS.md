@@ -35,9 +35,6 @@ sources:
 
 ## AGENTS.md — cpp-core Agent Rules
 
-> **This is a pointer document.** The full agent rules have been migrated to OKF bundles.
-> See the linked bundles below for complete documentation.
-
 ### Repository: cpp-core
 
 A small C++26 library: a logging module (`com.rsm.logging`), a string-catalog path, and C++26
@@ -46,67 +43,62 @@ and it is deliberately conservative about what enters the module interface.
 
 ### Workflow Facts
 
-- **Check:** `mise run audit:verify` runs every check that does not need a compiler: the audit's
-  item counts, duplicate and dangling IDs, the decisions sheet against the open list, the counts
-  the prose claims, Markdown table shape, fence balance, relative links, the parts tables, the
-  privacy scan, the vendored upstream copies, and the citation anchor. It is fast, needs only Python, and must pass before each commit. The hk `audit-verify` step runs it in check, fix, pre-commit and pre-push, so `git commit` enforces it. No CI check gates a merge: the owner ruled on 2026-11-15 that cpp-core uses no paid services. `.github/workflows/ci.yml` runs on GitHub Actions, which is free on this public repository, as an advisory check; `ci` is not a required check, so a red run reports a problem but blocks nothing. The gate is local: `hk check --all` in the worktree and the Codex reviewer's approval.
+- Run `mise run audit:test` before trusting the checker. Before every commit, `mise run audit:verify` must pass (hk `audit-verify` in check, fix, pre-commit and pre-push).
 
-- **Tools:** cpp-core pins every tool its hk steps run in `.mise.toml` and commits `mise.lock`,
-  which records what the checks ran with (the owner's ruling of 2026-11-15). Renovate, with the
-  `risu729/renovate-config` preset in `renovate.json`, opens the update PRs and updates `mise.lock`
-  with them. No update merges itself: `renovate.json` turns automerge off, because CI on this repository is advisory, not a merge gate, and no update PR merges on CI alone: an agent checks it out in its own worktree, runs `hk check --all` there and has the Codex reviewer approve it, then merges it as Shipping describes. To update by hand:
-  `mise run tools:outdated`, edit the version, `mise lock`,
-  `mise run tools:lock-check`, then `mise run tools:lock-verify` (slow; installs from the lock into
-  an empty directory). Never run `mise upgrade`. Keep `lockfile_mode = "merge"`: the trial
-  `"generate"` mode writes an incomplete conda entry for clang-format. `tools:lock-verify`
-  installs all 23 pins from the lock, prettier included (mise installs npm tools with its embedded
-  aube). Python and uv are pinned because cpplint and gersemi install from Python dependency locks. The lock check runs on pre-push
-  and in `hk check --all`, not on pre-commit. Find the copy of a tool the checks run with
-  `mise ls --current --json <tool>` (its `install_path`), not `$PATH`: an agent's shell keeps the
-  PATH its session started with, which can name an older install.
+- Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. The owner ruled on 2026-11-15 that cpp-core uses no paid services, with the 2026-12-13 exception for automatic review. `.shipkit.toml` requires `ci` for READY even though the main ruleset does not.
 
-- **Renovate warnings:** `mise run renovate:problems` lists the "Repository Problems" in each
-  revision Renovate saved to the Dependency Dashboard (#12), with its time. It shows when a warning
-  appeared and went away, not what raised it, and a run that left the dashboard unchanged saves no
-  revision: before you name a cause or say a run was clean, quote that run's log on
-  developer.mend.io, including the WARN line's `branch=`.
+- Every change goes through a pull request. Use the **cpp-core-ship** skill before starting work in a new clone or worktree, committing, shipping or merging. Check the merging account's `users.noreply.github.com` address before the first commit or merge in a new clone. Agents use `shipkit worktree new <slug>` and `wt/*`, report the local gate in the PR and stop at READY. Only the lead merges after green CI on the reviewed head (dotfiles-v2 D103, #49). Never push to `main`. The owner decides repository deletion, rewriting or force-pushing `main`, changing visibility and removing a protection.
+
+- **Tools:** Per cpp-core's **D102** (2026-11-24, derived from the owner's standing rule to keep developer
+  tools user-global; see [the decision](./okf-bundles/audit/decisions.md#d102-2026-11-24-developer-tools-leave-the-projects-mise-config);
+  it overturns the 2026-11-15 project-lockfile ruling; the owner restated the rule on 2026-12-09, "all mise tools should be managed by the dotfiles-v2 project at user/global scope / so if you need something added request it from that session / else, scrub project scope mise tools/dependencides", [dotfiles-v2 #871](https://github.com/ray-manaloto/dotfiles-v2/issues/871)), cpp-core declares zero `[tools]` in `.mise.toml` and commits no root `mise.lock`.
+  Python-packaged C++/CMake lint and format tools (`clang-format`, `cpplint`, `gersemi`) are pinned
+  in `pyproject.toml` + `uv.lock` (`[tool.uv] package = false`, synced via `mise deps uv` /
+  `uv sync --locked` on Python 3.14 for prebuilt `gersemi` wheels and run via `uv run --locked`),
+  and advisory CI mirrors those mise pins in `.github/ci/mise.toml` + `.github/ci/mise.lock`
+  (loaded in CI via `MISE_GLOBAL_CONFIG_FILE`).
+  Never run `mise upgrade`. Find binaries with `mise which <tool>` or `.venv/bin/<tool>` for uv.
+  Load **cpp-core-tools** for manual pin updates, Renovate PRs and dashboard warnings. Only the lead merges updates.
 
 - **Changing hk.pkl:** `hk validate` and `hk check` never run a step's `fix` command. Run
   `mise run hk:fix-smoke`, which runs `hk fix --all` on a scratch worktree of HEAD.
-
-- **Shipping:** The remote is `github.com/ray-manaloto/cpp-core`, a public repository. Every change
-  is a pull request: a branch in its own worktree, one commit or more, opened with `repotools
-  pr-create --title <title> --body-file <body file>`. Run `hk check --all` in the worktree on the head commit and report its result in the pull request. The agent that opened the pull request (for a Renovate update, the agent that checked it out) merges it itself, with no separate approval from the owner, once `hk check --all` passes on the head commit, the Codex reviewer has approved the pull request at that head, and the advisory CI run has been looked at. `mise run ship:merge N` checks the head, `hk check --all`, the reviewer's approval at the head and the noreply email, then merges and checks the merge commit's author; it does not look at the CI run, which stays a step you take yourself; `mise run ship:merge N --dry-run` checks only. By hand, merge with `gh pr merge N --merge --match-head-commit <head sha> --author-email "$(git config user.email)"`. This repository's local `user.email` is the merging account's `users.noreply.github.com` address; check it before the first commit or merge from a new clone. Without `--author-email`, GitHub credits the merge commit to the account's personal email, and this history is public: the merge commits of #1 to #4 carry it, and the owner chose to leave them as they are. Never push to `main`. The owner still decides deleting the repository, rewriting or force-pushing `main`, changing its visibility, and removing a protection.
 
 - **Research:** The notes live in [Audit Bundle](./okf-bundles/audit/index.md). The open items are in
   [open-items.md](./okf-bundles/audit/open-items.md); the owner's decisions are in
   [decisions.md](./okf-bundles/audit/decisions.md); `PARKED.md` is the map of the whole effort.
 
-- **Review approval:** One Codex review per pull request, of its whole diff and its title and body.
-  The reviewer pane is opened in the worktree and pinned with `repotools pane-pin`, and it approves
-  the output of `repotools pr-fingerprint`, which covers the title, the body and the head commit, so
-  a new commit or an edited text needs a fresh approval. Commits carry no approval of their own. The owner's
-  decision on each open item is still recorded in [decisions.md](./okf-bundles/audit/decisions.md)
-  and [open-items.md](./okf-bundles/audit/open-items.md).
+- **Review:** The owner ruled on 2026-12-13 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow)) that cpp-core gets the same automatic
+  review as the other active projects, which replaces the 2026-11-15 no-paid-services ruling for
+  review. It is not wired yet: cpp-core will call the shared workflow that shipkit publishes. In the
+  interim the owner allowed two pull requests, the ship-path change and a one-line C++26 test, to
+  merge on `ci` plus the lead's reading of the diff. No interim gate is decided for any other pull
+  request. The owner's decision on each open item is still recorded in
+  [decisions.md](./okf-bundles/audit/decisions.md) and
+  [open-items.md](./okf-bundles/audit/open-items.md).
 
-- **Content guard:** The privacy scan inside `mise run audit:verify` is the content guard. It
-  checks the tracked files and the working tree for a machine name, a host name, a LAN or tailnet
-  address, an account or organisation name, a real name and a private project name — and it
-  **derives those values at run time**, from this machine's git identity, from this repository's
-  own history and from the machine name. An untracked `.audit/privacy-patterns.txt` can add more.
+- The `audit:verify` privacy scan checks tracked files and the working tree using git identity, repository history and the machine name. Add local patterns in untracked `.audit/privacy-patterns.txt`.
 
 ### The Lane
 
-**The build lane is parked.** As of 2026-11-12 the owner's decision is that this repository is
-research-only:
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the
+research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-04-the-build-lane-reopens)):
 
-- No builds, no compiler or toolchain installs or configuration, no CMake or preset runs, no test,
-  sanitizer or coverage runs
-- **Source files are out of scope** — the documentation is in scope
-- Anything that would need a compile is written down as an open item instead of guessed at
+- Builds, CMake and preset runs, tests, sanitizers and coverage are in scope again, and so are the
+  source files
+- Every compile, build and test runs in the project's container guest on the remote Linux host
+  `pc`, never on the Mac; heavy builds run one at a time there
+  This rule covers builds that agents and people run while working, and the `build` jobs in
+  `.github/workflows/ci.yml` run on GitHub-hosted runners (#53, merged as #54).
+- An open item that a compile or a run settles is settled by running it, and the result is
+  recorded against the item's ID
+- The presets pick their vcpkg triplet from the host (`cmake/toolchains/vcpkg-host.cmake`):
+  `x64-linux-*` in the `pc` container guest, `arm64-linux-*` in a Linux container on Apple
+  silicon, `arm64-osx-*` on the Mac. In the guest, clang-p2996 is the mise tool
+  `packslip:github.com/ray-manaloto/toolchains/clang-p2996`, not on PATH: point `CPP_CORE_CXX` and
+  `CPP_CORE_CC` at the `clang++` and `clang` in the `.mise-bins` directory under its
+  `mise where` path for a p2996 preset
 
-`PARKED.md` records what is parked and what the plan is when the lane reopens. Do not "just try
-it" with a compiler.
+`PARKED.md` keeps the research record and the ordered plan for the reopened lane.
 
 ### The Rules
 
@@ -114,13 +106,7 @@ it" with a compiler.
   libc++), both in C++26 mode. The preset matrix is in `cmake/presets/cpp-core.json`. A change
   that works on one and not the other is not done.
 
-- **The module interface stays free of the C++ standard library.** A module's global module
-  fragment is copied into every importing translation unit, and two copies of a standard header
-  collide. (That is the observed failure mode, not the standard's rule — see `DEF-3` in
-  [Audit Bundle → Open Items](./okf-bundles/audit/open-items.md#def-defects--8-items).)
-
-- **`modules/logging/format.hpp` is private.** It is the module's own formatter; it is not in the
-  public interface and it does not enter the module's purview.
+- Before working from the root, read the relevant nested instructions. [Modules](modules/AGENTS.md) covers the standard-library-free interface and private formatter, [tests](tests/AGENTS.md) covers the test framework, and [CI tools](.github/ci/AGENTS.md) covers the lockfile.
 
 - **The vcpkg manifest and the overlay ports are the dependency contract.** The manifest is
   `vcpkg.json`; the overlays are in `ports/`; the triplet is in `triplets/`.
@@ -131,10 +117,6 @@ it" with a compiler.
 
 - **Custom formatters are written for `fmt` only** — quill bundles its own copy of fmt
   (`fmtquill`), and the two copies are structural, not an accident.
-
-- **The test framework's module variant is not used.** `import ut;` makes the `std` module
-  reachable in the test translation unit and GCC 16 then collides with the standard headers the
-  test file needs.
 
 ### Privacy
 
@@ -164,76 +146,19 @@ it" with a compiler.
 
 ### Audit Conventions
 
-The audit is a numbered set of parts, indexed in [Audit Bundle → README](./okf-bundles/audit/README.md) and `PARKED.md`.
-
-- Every item carries an ID (`DEF-n`, `FMT-n`, `QUIL-n`, `TOOL-n`, `MOD-n`, `REFL-n`, `MAC-n`,
-  `COV-n`, `BUILD-n`, `VCPKG-n`, `ENV-n`) and **an ID is never renumbered**. A retired item keeps
-  its ID and moves to [open-items.md section 13](./okf-bundles/audit/open-items.md#items-that-carry-an-id-and-are-answered-or-contingent).
-
-- Every item says what settles it. The wording in the Markdown is prose; the machine-readable
-  classification is in `docs/cxx26-features-audit/audit-index.json`.
-
-- **The JSON is derived, never authored.** `scripts/audit_index.py` parses `open-items.md` into
-  it. Edit the Markdown and run `mise run audit:index`; never edit the JSON by hand.
-
-- `scripts/audit_summary.py` answers a question about the audit without reading the Markdown:
-  `mise run audit:summary -- --prefix MOD`, `--owner`, `--category compile`, `--state answered`,
-  `--id MOD-11`, `--counts`.
-
-- New research is a new part: a number, a file, a row in both parts tables, and a section in
-  `PARKED.md` saying what it changed.
-
-### The Scripts
-
-All are stdlib-only Python, none invokes a compiler.
-
-| Script | Purpose |
-|--------|---------|
-| `scripts/audit_index.py` | Parses `open-items.md` into registry (`--write`, `--check`) |
-| `scripts/citations.py` | Finds citations the audit makes, and what file each names |
-| `scripts/anchor_citations.py` | Hashes every source line the audit cites, checks it still says what it said (`--write`, `--check`) |
-| `scripts/verify_audit.py` | Every check that does not need a compiler |
-| `scripts/test_verify_audit.py` | Breaks the tree 14 ways, asserts checker catches each one |
-| `scripts/audit_summary.py` | Registry sliced — answer without the reading |
-| `scripts/audit_metrics.py` | What the automation is worth, measured rather than asserted |
-| `scripts/measure.py` | Measures project: shape, discipline, API, audit coverage, dependency closure (`--write`, `--check`) |
-| `scripts/verify_upstream.py` | Vendored upstream copies against `upstream/manifest.json` |
-| `scripts/check_overlay_drift.py` | Overlay ports' pins against their upstreams' tips (`--network`) |
-| `scripts/check_mise_lock.py` | mise.lock has every pin and every conda dependency record (`--self-test`, `--install`) |
-| `scripts/check_doc_commands.py` | Every `mise run <task>` in the docs and scripts names a real task (`--self-test`) |
-| `scripts/ship_merge.py` | Merges a pull request only when the Shipping gates hold (`--dry-run`) |
-| `scripts/renovate_problems.py` | Dependency Dashboard's Repository Problems, revision by revision (`--since`, `--issue`) |
-
-**Run `mise run audit:test` before you trust the checker.** A check that never fails is not a
-check; the test breaks the tree fourteen ways and asserts that each one is caught. If you add a
-check, add a mutation for it.
-
-**The measurement harness has a committed baseline.**
-`docs/cxx26-features-audit/measurements.json` is derived from the tree by `scripts/measure.py`,
-never hand-edited; `mise run audit:measure` regenerates it with `--write` and the checker fails
-when it is stale. It is a ruler, not a verdict — it counts, and it does not judge.
-
-**And there is a bar the ruler is held to.** `docs/cxx26-features-audit/acceptance.json` is the
-acceptance bar: the constraints the project must not lose, the targets it is heading towards, and
-the metrics that cannot be measured yet. It is **authored, not derived** — a standard, not a
-snapshot — and the harness reads it and never edits it. Only the owner moves a threshold.
-`mise run audit:acceptance` checks the tree against it, and the checker fails when it is
-violated.
-
-**A citation is a claim about a range of lines, and it is checked like one.**
-`docs/cxx26-features-audit/citations.json` records every citation the audit makes and a hash of
-every source line those citations name. It is derived, never hand-edited; `mise run audit:anchor`
-regenerates it with `--write`, and the checker fails when a cited line no longer says what it
-said, when a citation names a line the file no longer has, or when a citation has moved without
-the baseline being regenerated.
-
-**The audit has read every line of the library.** Part 20 closed the read gap: the harness's
-`audit.read_coverage_share` is **1.0**, and the bar's floor was ratcheted to 1.0 to match. A new
-file, or a new line in an existing one, drops the share — and the checker fails until the reading
-catches up.
+Read [audit instructions](docs/cxx26-features-audit/AGENTS.md) before changing audit parts, IDs,
+baselines or citations. Load **cpp-core-audit** to add research, query or regenerate the registry,
+or refresh measurements and anchors. Read [script instructions](scripts/AGENTS.md) for checker
+changes and the script index. Only the owner moves acceptance thresholds. Keep library reading
+coverage at 1.0 (Part 20), updating the audit for new lines and files.
 
 ### Agent Skills
 
+Project skills live under `.agents/skills/`. Open the matching file directly if needed.
+
+- [cpp-core-ship](.agents/skills/cpp-core-ship/SKILL.md) covers worktrees, shipping and lead merges.
+- [cpp-core-tools](.agents/skills/cpp-core-tools/SKILL.md) covers dependency updates and Renovate.
+- [cpp-core-audit](.agents/skills/cpp-core-audit/SKILL.md) covers audit maintenance and queries.
 - `implement` — build one ticket from an existing plan, staged, not committed.
 - `implement-spec` — build every open ticket of a spec, one worker per ticket.
 - `work` — set the repository up, then name the next ready ticket.
@@ -272,8 +197,11 @@ All documentation has been migrated to OKF bundles. See the bundles for complete
 | File | Purpose |
 |------|---------|
 | `hk.pkl` | hk configuration: shared steps for check, fix, pre-commit and pre-push, plus commit-msg |
-| `.mise.toml` | pinned tools, lockfile settings, and the task file includes |
-| `mise.lock` | the locked tool versions, URLs and checksums for macos-arm64, linux-x64 and linux-arm64 |
+| `.mise.toml` | tool-free task runner config, `[deps.uv]`, doctor checks, and task includes |
+| `pyproject.toml` | pinned Python-packaged C++/CMake lint/format tools (`clang-format`, `cpplint`, `gersemi`) |
+| `uv.lock` | locked wheels for `pyproject.toml` `[dependency-groups].dev` |
+| `.github/ci/mise.toml` | advisory CI tool pins loaded via `MISE_GLOBAL_CONFIG_FILE` |
+| `.github/ci/mise.lock` | locked CI tool versions, URLs and checksums for `linux-arm64`, `linux-x64` and `macos-arm64` |
 | `.clang-format` | clang-format configuration |
 | `.rumdl.toml` | rumdl configuration (MD013, MD041, MD052, MD033 disabled) |
 | `.cpplint` | cpplint configuration (line length 120, disable specific checks) |

@@ -13,8 +13,8 @@ description = "Format CMake files with gersemi"
 run = "hk fix --step gersemi --all"
 
 [fmt_toml]
-description = "Format TOML files with tombi"
-run = "hk fix --step tombi-format --all"
+description = "Format TOML files: mise configs with mise fmt, the rest with tombi"
+run = ["hk fix --step tombi-format --all", "hk fix --step mise-fmt --all"]
 
 [fmt_json]
 description = "Format JSON files with prettier"

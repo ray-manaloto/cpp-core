@@ -6,8 +6,8 @@ dangling references, the decisions sheet against the open list, the counts the p
 Markdown table shape, fence balance, relative links, the parts tables, the privacy scan, and the
 vendored upstream copies.
 
-It does **not** build, configure, compile, link or run anything. The build lane is parked; a
-check that needs a compiler is written down as an open item instead.
+It does **not** build, configure, compile, link or run anything; a check that needs a compiler
+belongs to the build lane, not here.
 
 Stdlib only. Exit status is 0 when everything passes and 1 otherwise.
 """

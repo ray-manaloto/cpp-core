@@ -80,7 +80,7 @@
       },
       "cmake/presets/cpp-core.json": {
         "cited_lines": 1,
-        "source_lines": 402,
+        "source_lines": 391,
         "whole_file_cited": true
       },
       "cmake/project-is-top-level.cmake": {

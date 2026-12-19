@@ -147,7 +147,7 @@ pie title "70 Open Items by Category"
 | **MAC-2** | Catalog `nm` scan still find symbols if calls written macro-free? | run | = FMT-11 |
 | **MAC-3** | `std::format_string<Args...>` accept project's format strings? | compile | = REFL-4 |
 
-### COV — Coverage To-Dos (10) — Need Test + Lane Reopen
+### COV — Coverage To-Dos (10) — Need Test + Run
 
 | ID | Gap | Location |
 |----|-----|----------|
@@ -175,7 +175,7 @@ pie title "70 Open Items by Category"
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#36454f', 'secondaryColor': '#708090' }}}%%
 pie title "Resolution Status"
-    "Open (need lane reopen)" : 70
+    "Open" : 70
     "Answered (decisions recorded)" : 19
     "Contingent (on BUILD-5)" : 1
 ```
@@ -199,7 +199,7 @@ graph TD
     DEF1[DEF-1: level filter] --> COV2[COV-2: filter test]
     DEF7[DEF-7: catalog level map] --> COV7[COV-7: catalog path test]
 
-    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen]
+    FMT15[FMT-15: must-not-compile] --> BUILD_LANE[Build lane reopen: met 2026-12-04]
 
     QUIL1 -.->|If YES| STEP7
     QUIL1 -.->|If NO| FMT14ab[Fallback: FMT-14(a) or (b)]
@@ -207,18 +207,8 @@ graph TD
 
 ### First 10 Steps When Lane Reopens
 
-| Step | Action | Needs | Blocked By |
-|------|--------|-------|------------|
-| 1 | Fix DEF-1 (level filter) + test | Nothing | — |
-| 2 | Add `"fmt"` to `vcpkg.json` | Nothing (already installed) | — |
-| 3 | Mark `format.hpp` functions `constexpr` | Nothing — compiler is test | — |
-| 4 | Add `static_assert` formatter tests | Step 3 | — |
-| 5 | Replace `snprintf` with fmt in `format_double` | Nothing — fixes DEF-2, DEF-4 | — |
-| 6 | `fmt::format` for cib tag string | Nothing | — |
-| 7 | Move formatting out of module interface | **FMT-14(c)**, **QUIL-1** must succeed | QUIL-1 |
-| 8 | Wire formatting + checks into CMake | **TOOL-13**, **TOOL-14** | — |
-| 9 | Coverage gate at 100% | Nothing (separate track) | — |
-| 10 | `import std;` decision | Nothing — keep status quo | — |
+The ordered plan is kept in one place, [Audit Bundle → Decisions → First 10 Steps](../audit/decisions.md#first-10-steps-when-lane-reopens). It starts at step 0, the Linux vcpkg triplets
+and host-selected presets, so a test can run in the project's container guest.
 
 ### Related Documentation
 

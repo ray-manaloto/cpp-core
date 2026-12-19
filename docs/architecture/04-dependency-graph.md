@@ -183,11 +183,14 @@ cmake/toolchains/cpp-core.cmake
 
 | Triplet | Compiler | Sanitizer | Hardening | Use Case |
 |---------|----------|-----------|-----------|----------|
-| `arm64-osx-gcc16` | GCC 16.2 | none | debug/none | gcc16-debug/release |
-| `arm64-osx-gcc16-asan` | GCC 16.2 | ASan+UBSan | debug | gcc16-asan |
-| `arm64-osx-p2996` | clang-p2996 | none | debug/none | p2996-debug/release |
-| `arm64-osx-p2996-asan` | clang-p2996 | ASan | debug | p2996-asan |
-| `arm64-osx-p2996-tsan` | clang-p2996 | TSan | debug | p2996-tsan |
+| `<host>-gcc16` | GCC 16.2 | none | debug/none | gcc16-debug/release |
+| `<host>-gcc16-asan` | GCC 16.2 | ASan+UBSan | debug | gcc16-asan |
+| `<host>-p2996` | clang-p2996 | none | debug/none | p2996-debug/release |
+| `<host>-p2996-asan` | clang-p2996 | ASan | debug | p2996-asan |
+| `<host>-p2996-tsan` | clang-p2996 | TSan | debug | p2996-tsan |
+
+`<host>` is `x64-linux`, `arm64-linux` or `arm64-osx`; `cmake/toolchains/vcpkg-host.cmake` picks it
+from the machine the preset runs on. Every triplet shares `cmake/vcpkg/cpp-core-triplet.cmake`.
 
 ---
 

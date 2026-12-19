@@ -105,13 +105,11 @@ Run: `python3 scripts/verify_upstream.py`
 
 ### Build Lane Status
 
-**The build lane is parked.** As of 2026-11-12, the owner's decision is that this repository is research-only:
+**The build lane is open.** On 2026-12-04 the owner reopened cpp-core builds, reversing the research-only park of 2026-11-12 ([the ruling](./decisions.md#owner-ruling-2026-12-04-the-build-lane-reopens)):
 
-- No builds, no compiler or toolchain installs or configuration
-- No CMake or preset runs
-- No test, sanitizer or coverage runs
-- Source files are out of scope — the documentation is in scope
-- Anything that would need a compile is written down as an open item instead of guessed at
+- Builds, CMake and preset runs, tests, sanitizers and coverage are in scope again, and so are the source files
+- Every compile, build and test runs in the project's container guest on the remote Linux host `pc`, never on the Mac
+- An open item that a compile or a run settles is settled by running it, and the result is recorded against the item's ID
 
 ### Related Documentation
 

@@ -118,7 +118,7 @@ language: C++26
 compilers: [GCC 16.2 libstdc++, clang-p2996 libc++]
 key_innovation: "Catalog-typed structured logging - format string never on wire"
 architecture: "Dual-path: Module (com.rsm.logging) + Catalog (CIB + quill)"
-build_lane: PARKED (no builds, research only)
+build_lane: "OPEN since 2026-12-04 - compile and test in the project container guest on pc; see AGENTS.md"
 audit_status: "70 open items, 14 decisions recorded, 100% read coverage"
 key_blocker: "QUIL-1 (can quill Codec push N fields from 1 pack element?)"
 ```
