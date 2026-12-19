@@ -182,6 +182,7 @@ local linters = new Mapping<String, Step> {
   ["arbitre"] {
     glob = githubGlob
     check = "arbitre --format gcc {{files}}"
+    fix = "arbitre --fix {{files}}"
   }
   ["zizmor"] = (Builtins.zizmor) {
     glob = githubGlob
