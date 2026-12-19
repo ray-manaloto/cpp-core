@@ -18,7 +18,7 @@ ninja = "1.13.2"
 betterleaks = "1.10.1"
 hk = "2.18.0"
 arbitre = "3.1.0"
-kingfisher = "2.18.1"
+kingfisher = "v2.23.0"
 lychee = "0.24.2"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.
 node = "26.13.1"
