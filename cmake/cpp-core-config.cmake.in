@@ -1,0 +1,31 @@
+@PACKAGE_INIT@
+
+set(_cpp_core_supported_components logging)
+foreach(_cpp_core_component IN LISTS cpp-core_FIND_COMPONENTS)
+  if(NOT _cpp_core_component IN_LIST _cpp_core_supported_components)
+    set(cpp-core_${_cpp_core_component}_FOUND FALSE)
+    if(cpp-core_FIND_REQUIRED_${_cpp_core_component})
+      set(cpp-core_FOUND FALSE)
+      set(cpp-core_NOT_FOUND_MESSAGE "Unsupported component: ${_cpp_core_component}")
+      unset(_cpp_core_supported_components)
+      unset(_cpp_core_component)
+      return()
+    endif()
+  endif()
+endforeach()
+unset(_cpp_core_supported_components)
+unset(_cpp_core_component)
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+find_dependency(quill CONFIG CONFIGS quill-config.cmake)
+
+include("${CMAKE_CURRENT_LIST_DIR}/cpp-core-targets.cmake")
+
+if(TARGET cpp-core::logging)
+  set(cpp-core_logging_FOUND TRUE)
+else()
+  set(cpp-core_logging_FOUND FALSE)
+endif()
+
+check_required_components(cpp-core)

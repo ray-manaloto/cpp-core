@@ -38,7 +38,7 @@ set(
 # The translation units that are checked.
 set(
   CPP_CORE_IWYU_SOURCES
-  "${PROJECT_SOURCE_DIR}/modules/logging/logging.cppm"
+  "${CPP_CORE_LOGGING_ASSEMBLED_MODULE}"
   "${PROJECT_SOURCE_DIR}/src/app.cpp"
   "${PROJECT_SOURCE_DIR}/src/logging/quill_logger.cpp"
 )

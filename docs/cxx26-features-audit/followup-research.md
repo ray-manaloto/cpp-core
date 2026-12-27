@@ -82,31 +82,34 @@ which is exactly what a research lane is for.
 
 ```cmake
 target_sources(
-    cpp-core-logging
-    PUBLIC
-        FILE_SET CXX_MODULES FILES logging.cppm
-    PRIVATE
-        ${PROJECT_SOURCE_DIR}/src/logging/quill_logger.cpp
-        format.hpp
+  cpp-core-logging
+  PUBLIC
+    FILE_SET CXX_MODULES BASE_DIRS "${_logging_generated_dir}" FILES "${_logging_assembled_module}"
+  PRIVATE "${PROJECT_SOURCE_DIR}/src/logging/quill_logger.cpp" format.hpp
 )
 
-target_include_directories(cpp-core-logging PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(
+  cpp-core-logging
+  PRIVATE "$<BUILD_LOCAL_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
+)
 ```
 
-`format.hpp` is a **PRIVATE** source (`modules/logging/CMakeLists.txt:14-16`), and the only published
-include directory is `include/` (`modules/logging/CMakeLists.txt:19`). The module's own directory
-is not on any include path for a consumer.
+`format.hpp` is a **PRIVATE** source (`modules/logging/CMakeLists.txt:58-63`), and `include/` is a
+build-local private include directory (`modules/logging/CMakeLists.txt:65-68`). The module's own
+directory is not on any include path for a consumer.
 
-And the module includes it in its **private implementation section** - after `export module`
-(`modules/logging/logging.cppm:33`), so it is not reachable by `import` either.
+And CMake assembles `format.hpp` into the module's **private implementation section** - after
+`export module` (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`), so
+it is not reachable by `import` either.
 
 **Three routes, and what each one actually proves.**
 
 ### Route A - a new test translation unit (what the plan says)
 
 `tests/format_static_asserts.cpp` would have to reach `modules/logging/format.hpp`. It cannot
-`import` it - it is not exported. It is not on any include path - the module publishes only
-`include/`. So it needs a **relative path across the source tree**:
+`import` it - it is not exported. It is not on any include path - `include/` is build-local
+private to the logging target (`modules/logging/CMakeLists.txt:65-68`), and `modules/logging/` is
+never exported. So it needs a **relative path across the source tree**:
 
 ```cpp
 #include "../../modules/logging/format.hpp"
@@ -1063,7 +1066,7 @@ pattern change turns every case into a false pass or a false failure, silently.
 
 The catalog path's message is identified by `catalog<Message>()`
 (`cib_quill.hpp:139`), and the catalog is built from the **undefined symbols** of the object
-libraries that log (`cmake/catalog.cmake:17-20`). The test's object library is already one of
+libraries that log (`cmake/catalog.cmake:24-27`). The test's object library is already one of
 them:
 
 ```cmake
@@ -1076,7 +1079,7 @@ endif()
 So the differential test's `CIB_INFO` calls would go into **the application's catalog** - and the
 catalog's IDs are the **rank in text order** (`gen_str_catalog.py:228-229`, `Message.__lt__`),
 assigned fresh on every run because the build passes no `STABLE_JSON`
-(`cmake/catalog.cmake:22-39`; the mechanism is in `string_catalog.cmake:16`, `:85` and
+(`cmake/catalog.cmake:29-46`; the mechanism is in `string_catalog.cmake:16`, `:85` and
 `gen_str_catalog.py:307-337`, `:492-506`). **Adding the test's messages would renumber the
 application's messages.** That is **DEF-6**, triggered by a test.
 
@@ -1496,17 +1499,17 @@ library, the headers and the target - and the consumer's `import com.rsm.logging
 
 | # | The obstacle | Why it matters |
 |---|---|---|
-| **A** | **`format.hpp` is a textual dependency of the module's interface unit, but it is a `PRIVATE` source** | `logging.cppm:33` does `#include "format.hpp"` **in the module's purview**, and `modules/logging/CMakeLists.txt:14-16` lists `format.hpp` under `PRIVATE`. A consumer that rebuilds the module from source **needs that file installed and on the include path**. So the module's *private* implementation is a **public build-time dependency** of the installed module - and `PRIVATE` says it is not |
-| **B** | **`internal.hpp` is in the global module fragment** | `logging.cppm:28` does `#include <cpp-core/logging/internal.hpp>` before `export module`. It is also a textual dependency. It lives under `include/cpp-core/logging/` and is published by `target_include_directories(... PUBLIC ...)`, but it is **not in a file set**, so an install would have to add it as one |
-| **C** | **the target's public link closure** | `modules/logging/CMakeLists.txt:20` links `PUBLIC intel::cib quill::quill`. The exported config must `find_dependency(intel-cib)` and `find_dependency(quill)` - so the **consumer** must have those ports, at the same triplet, with the same `intel-cib` **overlay** port. Publishing the module publishes the whole dependency closure |
+| **A** | **`format.hpp` was a textual dependency of the module's interface unit, but it is a `PRIVATE` source** | `format.hpp` remains a `PRIVATE` source (`modules/logging/CMakeLists.txt:58-63`). To avoid installing it or exposing a private include directory, `BUILD-2` assembles `format.hpp` directly into the generated module unit in the module's purview (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`) |
+| **B** | **`internal.hpp` was included in the global module fragment** | `BUILD-2` replaces that `#include` with an unexported `extern "C++"` block in the assembled module (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`) and narrows `include/` to `PRIVATE "$<BUILD_LOCAL_INTERFACE:...>"` (`modules/logging/CMakeLists.txt:65-68`), so no private header or producer include path is installed |
+| **C** | **the target's link closure** | `modules/logging/CMakeLists.txt:69` now links `PRIVATE quill::quill` only (moving `intel::cib` to the in-tree catalog callers). The installed `cpp-core-config.cmake` resolves `Threads` and `quill` via `find_dependency` without publishing `intel::cib` |
 | **D** | **the catalog is separable - good** | `cpp-core-catalog` is a separate target, and the test executable links it explicitly (`tests/CMakeLists.txt:12`), so the module's consumers would not be forced to carry the string catalog |
-| **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` would install a prebuilt module interface - but the BMI embeds the `-std=c++26 -freflection` flags and the module mapper, so the consumer's flags have to match. **CMake's default is source-based** (the consumer rebuilds the module), which is the right choice here, and it is what makes obstacles A and B load-bearing |
+| **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` installs a prebuilt module interface per configuration - and the BMI embeds the compiler and flags, so consumers with matching flags can reuse it while CMake's source-based `FILE_SET CXX_MODULES` export lets other consumers rebuild from the self-contained installed `logging.cppm` |
 
-**The verdict.** It is **doable**, and the shape is about **six lines of CMake plus two file-set
-decisions** - but it publishes the dependency closure and freezes the API. So `BUILD-2`'s
-recommendation to defer stands, and now there is a reason for it that is more concrete than
-"the API is still moving": **the install set has to include a file the project currently calls
-private**, and that is a decision about the module's structure, not about its packaging.
+**The verdict (historical, resolved by `BUILD-2` and `BUILD-3`).** At the time of this research
+pass, the open question was whether exporting the module would force installing private headers
+and `intel::cib`. `BUILD-2` resolved that by assembling `internal.hpp`, `format.hpp`, and the
+public API into one self-contained installed `logging.cppm` and narrowing `cpp-core-logging` to
+`PRIVATE quill::quill` plus a build-local `include/` path, so no private header is installed.
 
 ### 7.2 - What about MemorySanitizer?
 
