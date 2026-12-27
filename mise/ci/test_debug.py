@@ -68,6 +68,19 @@ class Commands(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_cmake_boolean_spellings_and_incompatible_cache(self):
+        compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cache = root / "CMakeCache.txt"
+            for enabled in ("ON", "TRUE", "1"):
+                cache.write_text(f"BUILD_TESTING:BOOL={enabled}\n")
+                debug.check_cache(root, {}, compiler)
+            for disabled in ("OFF", "FALSE", ""):
+                cache.write_text(f"BUILD_TESTING:BOOL={disabled}\n")
+                with self.assertRaisesRegex(ValueError, "fresh build tree"):
+                    debug.check_cache(root, {}, compiler)
+
     def test_require_all_registered_tests_even_if_ctest_exits_zero(self):
         tests = [{"name": "one"}, {"name": "two"}]
         debug.check_tests(tests, ["two", "one"])

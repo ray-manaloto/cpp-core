@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import NamedTuple
@@ -104,6 +105,8 @@ def check_cache(build: Path, expected: dict[str, str], compiler: Compiler) -> No
     try:
         cache = (build / "CMakeCache.txt").read_text()
         entries = dict(re.findall(r"^(\w+):\w+=(.*)$", cache, re.MULTILINE))
+        if entries.get("BUILD_TESTING", "").upper() not in {"1", "ON", "YES", "TRUE"}:
+            raise ValueError("BUILD_TESTING must be enabled")
         for key, value in expected.items():
             if entries.get(key) != value:
                 raise ValueError(f"expected {key}={value}, got {entries.get(key)}")
@@ -231,7 +234,12 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
         if process.wait():
             raise subprocess.CalledProcessError(process.returncode, command)
     # CTest can return success if tests are disabled, skipped or filtered out.
-    listing = output("ctest", "--test-dir", build, "--show-only=json-v1")
+    # Even --show-only replaces LastTest.log. Keep its log outside the real run.
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "project").symlink_to(build, target_is_directory=True)
+        (root / "CTestTestfile.cmake").write_text('subdirs("project")\n')
+        listing = output("ctest", "--test-dir", root, "--show-only=json-v1")
     check_tests(json.loads(listing)["tests"], passed)
 
 
@@ -276,7 +284,6 @@ def run_preset(preset: str) -> None:
         "CPP_CORE_COMPILER": family,
         "CPP_CORE_VCPKG_TOOLCHAIN": str(toolchain),
         "VCPKG_TARGET_TRIPLET": triplet(family),
-        "BUILD_TESTING": "ON",
     }
     build = ROOT / "build" / preset
     if (build / "CMakeCache.txt").exists():
@@ -370,6 +377,8 @@ def main() -> None:
         raise ValueError("empty CI debug matrix")
     for preset in presets:
         run_preset(preset)
+        if template and clean_head() != head:
+            raise ValueError(f"HEAD changed during {preset}")
     subprocess.run(
         ["python3", "-I", "-B", "scripts/anchor_citations.py", "--check"], check=True
     )
