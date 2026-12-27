@@ -249,6 +249,16 @@ def check_measure_invariants() -> list[str]:
             "configure-only fallback unexpectedly populated depfile acceptance metrics"
         )
 
+    # Foreign headers (including slash-containing POSIX/C/third-party .h headers) must not be
+    # silently dropped by interface_discipline().
+    foreign, project = measure.classify_interface_includes(
+        ["vector", "sys/types.h", "quill/Logger.h", "cpp-core/logging/internal.hpp"]
+    )
+    if foreign != ["vector", "sys/types.h", "quill/Logger.h"]:
+        problems.append(f"foreign interface includes misclassified: {foreign!r}")
+    if project != ["cpp-core/logging/internal.hpp"]:
+        problems.append(f"project interface includes misclassified: {project!r}")
+
     return problems
 
 

@@ -136,6 +136,13 @@ def public_api() -> list[str]:
     return sorted(names)
 
 
+def classify_interface_includes(includes: list[str]) -> tuple[list[str], list[str]]:
+    """Split module-input includes into disallowed foreign headers and project .hpp headers."""
+    non_project = [name for name in includes if not name.endswith(".hpp")]
+    project = [name for name in includes if name.endswith(".hpp")]
+    return non_project, project
+
+
 def interface_discipline() -> dict:
     """What the assembled module interface is allowed to include, and what it actually includes."""
     inputs = module_interface_inputs()
@@ -145,10 +152,7 @@ def interface_discipline() -> dict:
         includes.extend(
             re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', text, re.MULTILINE)
         )
-    standard = [
-        name for name in includes if "/" not in name and not name.endswith(".hpp")
-    ]
-    project = [name for name in includes if name.endswith(".hpp")]
+    standard, project = classify_interface_includes(includes)
     return {
         "checked_files": [str(path.relative_to(REPO_ROOT)) for path in inputs],
         "includes": includes,
