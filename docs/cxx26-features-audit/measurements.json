@@ -1,5 +1,12 @@
 {
   "api": {
+    "consumer_tested_at_source_level": [
+      "current_level",
+      "flush",
+      "info",
+      "set_level",
+      "setup"
+    ],
     "names": [
       "critical",
       "current_level",
@@ -212,15 +219,28 @@
   },
   "generated_by": "scripts/measure.py",
   "interface": {
+    "checked_files": [
+      "include/cpp-core/logging/internal.hpp",
+      "modules/logging/format.hpp",
+      "modules/logging/logging.cppm"
+    ],
     "project_includes": [],
     "standard_library_include_names": [],
     "standard_library_includes": 0
   },
   "library": {
-    "code_lines": 1038,
-    "files": 11,
+    "all_test_lines": 191,
+    "all_test_to_production_ratio": 0.226,
+    "code_lines": 963,
+    "consumer_test_files": 1,
+    "consumer_test_lines": 75,
+    "consumer_test_per_file": {
+      "tests/consumer/installed_logging.cpp": 75
+    },
+    "files": 10,
     "hand_rolled_formatter_lines": 492,
-    "hand_rolled_formatter_share": 0.474,
+    "hand_rolled_formatter_share": 0.511,
+    "hand_rolled_formatter_share_of_production": 0.581,
     "module_interface_lines": 66,
     "per_file": {
       "include/cpp-core/logging/cib_quill.hpp": 97,
@@ -232,11 +252,12 @@
       "src/logging/quill_logger.cpp": 133,
       "src/main.cpp": 10,
       "src/reflection_demo.cpp": 15,
-      "tests/consumer/installed_logging.cpp": 75,
       "tests/logging_test.cpp": 116
     },
+    "production_code_lines": 847,
+    "test_files": 1,
     "test_lines": 116,
-    "test_to_library_ratio": 0.112
+    "test_to_library_ratio": 0.12
   },
   "macros": {
     "cib_call_site_list": [

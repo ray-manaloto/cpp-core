@@ -156,6 +156,12 @@ jobs:
           mise install --locked "$tool"
       - name: Configure, build and run CTest
         run: python3 -I -B mise/ci/debug.py --preset "$PRESET"
+      - name: Verify installed logging package
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: mise run audit:package "$PRESET"
 
   ci:
     name: ci

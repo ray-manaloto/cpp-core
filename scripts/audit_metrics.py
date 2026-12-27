@@ -19,6 +19,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_verify_audit
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The commit before the automation landed. Every "before" number is read from this tree.
@@ -194,7 +198,8 @@ def main() -> int:
     last = result.stdout.strip().split("\n")[-1]
     print(f"  {last}")
     print(
-        "  the checker is tested by breaking the tree 14 ways and asserting that each one is caught"
+        f"  the checker is tested by breaking the tree {len(test_verify_audit.MUTATIONS)} ways"
+        " and asserting that each one is caught"
     )
 
     print("\nTHE MEASUREMENTS - what the project is, in numbers")
