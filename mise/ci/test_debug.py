@@ -68,6 +68,19 @@ class Commands(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_cache_accepts_the_same_directory_via_a_symlink_only(self):
+        compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            alias = root / "linked checkout"
+            alias.symlink_to(root, target_is_directory=True)
+            (root / "CMakeCache.txt").write_text(
+                f"BUILD_TESTING:BOOL=ON\nCMAKE_HOME_DIRECTORY:INTERNAL={alias}\n"
+            )
+            debug.check_cache(root, {"CMAKE_HOME_DIRECTORY": root}, compiler)
+            with self.assertRaisesRegex(ValueError, "CMAKE_HOME_DIRECTORY"):
+                debug.check_cache(root, {"CMAKE_HOME_DIRECTORY": root.parent}, compiler)
+
     def test_cmake_boolean_spellings_and_incompatible_cache(self):
         compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
         with tempfile.TemporaryDirectory() as folder:

@@ -101,15 +101,26 @@ def check_driver(driver: Path, expected: Path) -> None:
         raise ValueError(f"expected C++ driver {expected}, got {driver}")
 
 
-def check_cache(build: Path, expected: dict[str, str], compiler: Compiler) -> None:
+def check_cache(
+    build: Path, expected: dict[str, str | Path], compiler: Compiler
+) -> None:
     try:
         cache = (build / "CMakeCache.txt").read_text()
         entries = dict(re.findall(r"^(\w+):\w+=(.*)$", cache, re.MULTILINE))
         if entries.get("BUILD_TESTING", "").upper() not in {"1", "ON", "YES", "TRUE"}:
             raise ValueError("BUILD_TESTING must be enabled")
         for key, value in expected.items():
-            if entries.get(key) != value:
-                raise ValueError(f"expected {key}={value}, got {entries.get(key)}")
+            actual = entries.get(key)
+            if isinstance(value, Path):
+                if (
+                    actual
+                    and Path(actual).is_absolute()
+                    and Path(actual).resolve() == value.resolve()
+                ):
+                    continue
+            elif actual == value:
+                continue
+            raise ValueError(f"expected {key}={value}, got {actual}")
         if "CMAKE_CXX_COMPILER" in entries:
             check_driver(Path(entries["CMAKE_CXX_COMPILER"]), compiler.cxx)
         # Toolchains can set the compiler as an ordinary (non-cache) variable.
@@ -227,7 +238,10 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
         for line in process.stdout:
             print(line, end="", flush=True)
             if line.startswith("Test project "):
-                testing = line.strip() == f"Test project {build}"
+                directory = Path(line.removeprefix("Test project ").rstrip("\r\n"))
+                testing = (
+                    directory.is_absolute() and directory.resolve() == build.resolve()
+                )
             match = re.match(r"\s*\d+/\d+\s+Test\s+#\d+: (.+?) \.+\s+Passed\s", line)
             if testing and match:
                 passed.append(match[1])
@@ -256,6 +270,7 @@ def run_preset(preset: str) -> None:
     env = os.environ.copy()
     env.pop("CPP_CORE_CC", None)
     env.pop("CPP_CORE_CXX", None)
+    env.pop("CLICOLOR_FORCE", None)
     if preset == "gcc16-debug":
         compiler = gcc()
     elif preset == "p2996-debug":
@@ -270,19 +285,20 @@ def run_preset(preset: str) -> None:
         else ("cc", "c++")
     )
     env.update(
+        PWD=str(ROOT),
         CC=str(executable(cc)),
         CXX=str(executable(cxx)),
         VCPKG_ROOT=str(vcpkg),
         CTEST_NO_TESTS_ACTION="error",
         CLICOLOR="0",
     )
-    expected = {
-        "CMAKE_HOME_DIRECTORY": str(ROOT),
+    expected: dict[str, str | Path] = {
+        "CMAKE_HOME_DIRECTORY": ROOT,
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_TOOLCHAIN_FILE": str(ROOT / "cmake/toolchains/vcpkg-host.cmake"),
-        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": str(ROOT / "cmake/toolchains/cpp-core.cmake"),
+        "CMAKE_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/vcpkg-host.cmake",
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/cpp-core.cmake",
         "CPP_CORE_COMPILER": family,
-        "CPP_CORE_VCPKG_TOOLCHAIN": str(toolchain),
+        "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": triplet(family),
     }
     build = ROOT / "build" / preset
