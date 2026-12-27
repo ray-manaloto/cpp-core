@@ -6,27 +6,15 @@ description = "Run all hk checks (format + lint)"
 run = "hk check --all"
 
 [hk_fix]
-alias = "hk:fix"
+alias = ["hk:fix", "fmt"]
 description = "Auto-fix all hk-checkable files"
 run = "hk fix --all"
-
-[hk_check_pre_commit]
-description = "Run hk pre-commit checks"
-run = "hk run pre-commit"
-
-[hk_check_commit_msg]
-description = "Validate commit message format"
-run = "hk run commit-msg"
 
 [hk_validate]
 alias = "hk:validate"
 description = "Validate hk configuration"
 sources = ["hk.pkl", ".cpplint", ".rumdl.toml"]
 run = "hk validate"
-
-[hk_install]
-description = "Install hk git hooks"
-run = "hk install"
 
 # hk util shortcuts
 [hk_check_merge_conflicts]
