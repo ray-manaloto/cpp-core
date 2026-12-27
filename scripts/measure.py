@@ -116,12 +116,26 @@ def is_test_path(relative: str) -> bool:
     return Path(relative).parts[:1] == ("tests",)
 
 
-def test_files() -> list[Path]:
-    """The C++ test sources under tests/."""
+def is_consumer_test_path(relative: str) -> bool:
+    return Path(relative).parts[:2] == ("tests", "consumer")
+
+
+def unit_test_files() -> list[Path]:
+    """The in-tree ut test sources under tests/ (excluding standalone outside consumer projects)."""
     return [
         path
         for path in library_files()
         if is_test_path(str(path.relative_to(REPO_ROOT)))
+        and not is_consumer_test_path(str(path.relative_to(REPO_ROOT)))
+    ]
+
+
+def consumer_test_files() -> list[Path]:
+    """The standalone outside-consumer test sources under tests/consumer/."""
+    return [
+        path
+        for path in library_files()
+        if is_consumer_test_path(str(path.relative_to(REPO_ROOT)))
     ]
 
 
@@ -136,11 +150,20 @@ def public_api() -> list[str]:
     return sorted(names)
 
 
+def is_project_header(name: str) -> bool:
+    """True only when an include names an actual tracked project header."""
+    if not name or Path(name).is_absolute() or ".." in Path(name).parts:
+        return False
+    return (REPO_ROOT / "include" / name).is_file() or (
+        REPO_ROOT / "modules" / "logging" / name
+    ).is_file()
+
+
 def classify_interface_includes(includes: list[str]) -> tuple[list[str], list[str]]:
-    """Split module-input includes into disallowed foreign headers and project .hpp headers."""
-    non_project = [name for name in includes if not name.endswith(".hpp")]
-    project = [name for name in includes if name.endswith(".hpp")]
-    return non_project, project
+    """Split module-input includes into disallowed foreign headers and tracked project headers."""
+    foreign = [name for name in includes if not is_project_header(name)]
+    project = [name for name in includes if is_project_header(name)]
+    return foreign, project
 
 
 def interface_discipline() -> dict:
@@ -161,11 +184,22 @@ def interface_discipline() -> dict:
     }
 
 
+def _called_api(api: list[str], paths: list[Path]) -> list[str]:
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in paths)
+    return sorted(
+        name for name in api if re.search(rf"\b{re.escape(name)}\s*\(", combined)
+    )
+
+
 def tested_api(api: list[str]) -> dict:
-    """Which of the public API the test files call. Source level, not coverage."""
-    combined = "\n".join(path.read_text(encoding="utf-8") for path in test_files())
-    called = [name for name in api if re.search(rf"\b{re.escape(name)}\s*\(", combined)]
-    return {"called": sorted(called), "not_called": sorted(set(api) - set(called))}
+    """Which of the public API the in-tree ut suite calls (plus consumer smoke calls separately)."""
+    called = _called_api(api, unit_test_files())
+    consumer_called = _called_api(api, consumer_test_files())
+    return {
+        "called": called,
+        "not_called": sorted(set(api) - set(called)),
+        "consumer_called": consumer_called,
+    }
 
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
@@ -399,21 +433,32 @@ def measure() -> dict:
     all_per_file = {
         str(path.relative_to(REPO_ROOT)): code_lines(path) for path in files
     }
+    # Keep the in-tree baseline (production + in-tree ut suite) comparable with acceptance.json's
+    # targets (0.509 and 0.12), while separating standalone outside-consumer tests and publishing
+    # non-test production ratios under explicit keys.
     per_file = {
         relative: count
         for relative, count in all_per_file.items()
-        if not is_test_path(relative)
+        if not is_consumer_test_path(relative)
     }
-    test_per_file = {
+    unit_test_per_file = {
+        relative: count
+        for relative, count in per_file.items()
+        if is_test_path(relative)
+    }
+    consumer_test_per_file = {
         relative: count
         for relative, count in all_per_file.items()
-        if is_test_path(relative)
+        if is_consumer_test_path(relative)
     }
     total = sum(per_file.values())
 
     formatter = per_file.get("modules/logging/format.hpp", 0)
     interface = per_file.get("modules/logging/logging.cppm", 0)
-    test_lines = sum(test_per_file.values())
+    test_lines = sum(unit_test_per_file.values())
+    consumer_test_lines = sum(consumer_test_per_file.values())
+    production_lines = total - test_lines
+    all_test_lines = test_lines + consumer_test_lines
 
     api = public_api()
     tested = tested_api(api)
@@ -477,13 +522,23 @@ def measure() -> dict:
             "files": len(per_file),
             "code_lines": total,
             "per_file": per_file,
+            "production_code_lines": production_lines,
             "hand_rolled_formatter_lines": formatter,
             "hand_rolled_formatter_share": round(formatter / total, 3) if total else 0,
+            "hand_rolled_formatter_share_of_production": (
+                round(formatter / production_lines, 3) if production_lines else 0
+            ),
             "module_interface_lines": interface,
-            "test_files": len(test_per_file),
+            "test_files": len(unit_test_per_file),
             "test_lines": test_lines,
-            "test_per_file": test_per_file,
             "test_to_library_ratio": round(test_lines / total, 3) if total else 0,
+            "consumer_test_files": len(consumer_test_per_file),
+            "consumer_test_lines": consumer_test_lines,
+            "consumer_test_per_file": consumer_test_per_file,
+            "all_test_lines": all_test_lines,
+            "all_test_to_production_ratio": (
+                round(all_test_lines / production_lines, 3) if production_lines else 0
+            ),
         },
         "interface": {
             "checked_files": discipline["checked_files"],
@@ -496,6 +551,7 @@ def measure() -> dict:
             "names": api,
             "tested_at_source_level": tested["called"],
             "not_tested_at_source_level": tested["not_called"],
+            "consumer_tested_at_source_level": tested["consumer_called"],
         },
         "audit_coverage": {
             "library_source_lines": library_total,
@@ -815,8 +871,10 @@ def print_summary(current: dict) -> None:
 
     print("THE LIBRARY")
     print(
-        f"  {library['files']} library files, {library['code_lines']} lines of code"
-        f" (+ {library['test_files']} test files, {library['test_lines']} test lines)"
+        f"  {library['files']} in-tree files, {library['code_lines']} lines of code"
+        f" ({library['production_code_lines']} non-test, {library['test_lines']} ut test"
+        f"; + {library['consumer_test_files']} consumer test file(s),"
+        f" {library['consumer_test_lines']} lines)"
     )
     print(
         f"  the module interface is {library['module_interface_lines']} lines;"

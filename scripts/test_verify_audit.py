@@ -15,12 +15,14 @@ Stdlib only. No compiler, no CMake, no network.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import signal
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -249,15 +251,45 @@ def check_measure_invariants() -> list[str]:
             "configure-only fallback unexpectedly populated depfile acceptance metrics"
         )
 
-    # Foreign headers (including slash-containing POSIX/C/third-party .h headers) must not be
-    # silently dropped by interface_discipline().
+    # Foreign headers (including third-party .hpp headers and slash-containing .h headers)
+    # must not be silently dropped or misclassified as project-owned by interface_discipline().
     foreign, project = measure.classify_interface_includes(
-        ["vector", "sys/types.h", "quill/Logger.h", "cpp-core/logging/internal.hpp"]
+        [
+            "vector",
+            "sys/types.h",
+            "quill/Logger.h",
+            "log/log.hpp",
+            "boost/mp11.hpp",
+            "cpp-core/logging/internal.hpp",
+            "format.hpp",
+        ]
     )
-    if foreign != ["vector", "sys/types.h", "quill/Logger.h"]:
+    expected_foreign = [
+        "vector",
+        "sys/types.h",
+        "quill/Logger.h",
+        "log/log.hpp",
+        "boost/mp11.hpp",
+    ]
+    if foreign != expected_foreign:
         problems.append(f"foreign interface includes misclassified: {foreign!r}")
-    if project != ["cpp-core/logging/internal.hpp"]:
+    if project != ["cpp-core/logging/internal.hpp", "format.hpp"]:
         problems.append(f"project interface includes misclassified: {project!r}")
+
+    # Standalone consumer tests must stay out of library.per_file while remaining in
+    # audit_coverage and consumer_test_per_file.
+    if "tests/consumer/installed_logging.cpp" in snapshot_now["library"]["per_file"]:
+        problems.append("consumer test leaked into library.per_file")
+    if (
+        "tests/consumer/installed_logging.cpp"
+        not in snapshot_now["library"]["consumer_test_per_file"]
+    ):
+        problems.append("consumer test missing from library.consumer_test_per_file")
+    if (
+        "tests/consumer/installed_logging.cpp"
+        not in snapshot_now["audit_coverage"]["per_file"]
+    ):
+        problems.append("consumer test missing from audit_coverage.per_file")
 
     return problems
 
@@ -402,8 +434,38 @@ def install_signal_handlers() -> None:
             pass
 
 
+def git_dir() -> Path:
+    result = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    raw = Path(result.stdout.strip())
+    return raw if raw.is_absolute() else (REPO_ROOT / raw).resolve()
+
+
+@contextmanager
+def mutation_lock():
+    """Serialize in-place tree mutations per worktree so concurrent audit runs cannot race."""
+    lock_path = git_dir() / "audit-mutation.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def main() -> int:
     install_signal_handlers()
+    with mutation_lock():
+        return _run_suite()
+
+
+def _run_suite() -> int:
     print(f"{len(MUTATIONS)} mutations, each of which must make the verifier fail\n")
 
     passed = 0

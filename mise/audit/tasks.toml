@@ -1,15 +1,8 @@
 # Audit tasks - C++26 features audit verification
-# Independent checks that can run in parallel
 
 [verify]
 alias = "audit:verify"
 description = "Run every check that does not need a compiler"
-sources = [
-  "scripts/verify_audit.py",
-  "docs/cxx26-features-audit/",
-  "PARKED.md",
-  "decisions.md",
-]
 run = "python3 scripts/verify_audit.py"
 
 [audit_index]
@@ -32,55 +25,35 @@ run = "python3 scripts/anchor_citations.py --write"
 [audit_summary]
 alias = "audit:summary"
 description = "The audit's items, sliced: --prefix MOD, --owner, --category, --state, --id, --counts"
-sources = [
-  "scripts/audit_summary.py",
-  "docs/cxx26-features-audit/audit-index.json",
-]
 run = "python3 scripts/audit_summary.py"
 
 [audit_upstream]
 alias = "audit:upstream"
 description = "Check the vendored upstream copies against the manifest"
-sources = [
-  "scripts/verify_upstream.py",
-  "docs/cxx26-features-audit/upstream/manifest.json",
-]
 run = "python3 scripts/verify_upstream.py"
 
 [audit_test]
 alias = "audit:test"
 description = "Break the tree 16 ways and assert that the checker catches each one"
-sources = ["scripts/test_verify_audit.py", "scripts/verify_audit.py"]
 run = "python3 scripts/test_verify_audit.py"
 
 [audit_metrics]
 description = "What the automation is worth, measured rather than asserted"
-sources = [
-  "scripts/audit_metrics.py",
-  "docs/cxx26-features-audit/audit-index.json",
-]
 run = "python3 scripts/audit_metrics.py"
 
 [audit_measure]
 alias = "audit:measure"
 description = "Measure the project: its shape, its discipline, its API, its audit coverage, its dependencies"
-sources = ["scripts/measure.py"]
 raw_args = true
 run = "python3 scripts/measure.py"
 
 [audit_acceptance]
 alias = "audit:acceptance"
 description = "Check the project against the acceptance bar: what it must not lose, and where it is headed"
-sources = [
-  "scripts/measure.py",
-  "docs/cxx26-features-audit/acceptance.json",
-  "docs/cxx26-features-audit/measurements.json",
-]
 run = "python3 scripts/measure.py --acceptance"
 
 [audit_drift]
 description = "Compare the overlay ports' pins with their upstreams' current tips"
-sources = ["scripts/check_overlay_drift.py", "ports/"]
 run = "python3 scripts/check_overlay_drift.py --network"
 
 [audit_package]
@@ -89,12 +62,17 @@ description = "Install cpp-core::logging for a built preset and verify an isolat
 usage = 'arg "<preset>" help="Built preset to verify (gcc16-debug, gcc16-release, p2996-debug, p2996-release)"'
 run = 'cmake -DCPP_CORE_PRESET="${usage_preset}" -P tests/consumer/check.cmake'
 
-# Parallel audit checks - run independent verification in parallel
+# Sequential audit checks (audit_test and audit_metrics mutate tracked files in place)
 [audit_checks]
-description = "Run all audit verification checks in parallel"
-run = "mise run verify ::: audit_test ::: audit_metrics ::: audit_acceptance"
+description = "Run all audit verification checks sequentially"
+run = """
+mise run verify
+mise run audit_test
+mise run audit_metrics
+mise run audit_acceptance
+"""
 
-# Full audit pipeline - index first, then parallel checks
+# Full audit pipeline - index first, then sequential checks
 [audit]
 description = "Regenerate the registry, test the checker, then run every check"
 run = """
@@ -114,5 +92,10 @@ outputs = ["docs/cxx26-features-audit/audit-index.json"]
 run = "python3 scripts/audit_index.py --write"
 
 [checks]
-description = "Run all audit verification checks in parallel"
-run = "mise run verify ::: audit_test ::: audit_metrics ::: audit_acceptance"
+description = "Run all audit verification checks sequentially"
+run = """
+mise run verify
+mise run audit_test
+mise run audit_metrics
+mise run audit_acceptance
+"""
