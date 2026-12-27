@@ -4,6 +4,8 @@
 # Usage:
 #   cmake -DCPP_CORE_PRESET=gcc16-debug -P tests/consumer/check.cmake
 
+cmake_minimum_required(VERSION 3.31)
+
 set(_allowed_presets gcc16-debug gcc16-release p2996-debug p2996-release)
 if(NOT DEFINED CPP_CORE_PRESET OR NOT CPP_CORE_PRESET IN_LIST _allowed_presets)
   message(
