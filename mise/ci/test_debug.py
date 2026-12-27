@@ -1,0 +1,122 @@
+"""Decisions made from compiler and test evidence, using synthetic inputs."""
+
+import shlex
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import debug
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="two words ")
+        self.addCleanup(folder.cleanup)
+        self.directory = Path(folder.name)
+        self.driver = self.directory / "clang++"
+        self.driver.touch()
+        self.source = self.directory / "a module.cppm"
+        self.row = {"directory": str(self.directory), "file": self.source.name}
+
+    def check(self, *rows):
+        return debug.check_commands(list(rows), {self.source}, self.driver)
+
+    def test_shell_quoting_and_nested_response_files(self):
+        (self.directory / "outer").write_text('@"flags file"')
+        (self.directory / "flags file").write_text("-std=c++26")
+        cmd = shlex.join([str(self.driver), "@outer", self.source.name])
+        self.assertEqual(self.check(dict(self.row, command=cmd)), 1)
+
+    def test_every_invocation_and_only_project_cxx_sources(self):
+        good = dict(self.row, arguments=["clang++", "-std=c++26"])
+        other = dict(self.row, file="port.cpp", command="cc -std=gnu++17")
+        self.assertEqual(self.check(good, other, good), 2)
+        with self.assertRaises(ValueError):
+            self.check(other)
+        for flag in ("-ansi", "-std=c++23", "--std=gnu++26", "-std=gnu++26"):
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                self.check(
+                    good, dict(self.row, arguments=["clang++", flag, "-std=c++26"])
+                )
+
+    def test_wrong_driver_even_if_symlinked_to_the_same_binary(self):
+        (self.directory / "clang").symlink_to(self.driver)
+        with self.assertRaisesRegex(ValueError, "driver"):
+            self.check(dict(self.row, arguments=["clang", "-std=c++26"]))
+
+    def test_absent_or_malformed_evidence(self):
+        for args in (
+            [],
+            "clang++ -std=c++26",
+            ["clang++"],
+            ["clang++", "-DSTD=-std=c++26"],
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.check(dict(self.row, arguments=args))
+        with self.assertRaises(ValueError):
+            self.check(dict(self.row, command="clang++ '-std=c++26"))
+
+    def test_cannot_ignore_missing_recursive_or_conflicting_flags(self):
+        row = dict(self.row, arguments=["clang++", "-std=c++26", "@extra"])
+        with self.assertRaises(FileNotFoundError):
+            self.check(row)
+        for flags in ("@extra", "-std=gnu++26"):
+            (self.directory / "extra").write_text(flags)
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                self.check(row)
+
+
+class Evidence(unittest.TestCase):
+    def test_cache_accepts_the_same_directory_via_a_symlink_only(self):
+        compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            alias = root / "linked checkout"
+            alias.symlink_to(root, target_is_directory=True)
+            (root / "CMakeCache.txt").write_text(
+                f"BUILD_TESTING:BOOL=ON\nCMAKE_HOME_DIRECTORY:INTERNAL={alias}\n"
+            )
+            debug.check_cache(root, {"CMAKE_HOME_DIRECTORY": root}, compiler)
+            with self.assertRaisesRegex(ValueError, "CMAKE_HOME_DIRECTORY"):
+                debug.check_cache(root, {"CMAKE_HOME_DIRECTORY": root.parent}, compiler)
+
+    def test_cmake_boolean_spellings_and_incompatible_cache(self):
+        compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cache = root / "CMakeCache.txt"
+            for enabled in ("ON", "TRUE", "1"):
+                cache.write_text(f"BUILD_TESTING:BOOL={enabled}\n")
+                debug.check_cache(root, {}, compiler)
+            for disabled in ("OFF", "FALSE", ""):
+                cache.write_text(f"BUILD_TESTING:BOOL={disabled}\n")
+                with self.assertRaisesRegex(ValueError, "fresh build tree"):
+                    debug.check_cache(root, {}, compiler)
+
+    def test_require_all_registered_tests_even_if_ctest_exits_zero(self):
+        tests = [{"name": "one"}, {"name": "two"}]
+        debug.check_tests(tests, ["two", "one"])
+        for passed in ([], ["one"], ["one", "one"], ["one", "other"]):
+            with self.subTest(passed=passed), self.assertRaises(ValueError):
+                debug.check_tests(tests, passed)
+        with self.assertRaises(ValueError):
+            debug.check_tests([], [])
+
+    def test_wrong_pin_is_rejected_before_running_either_driver(self):
+        row = '[{"requested_version":"21.1","version":"21.10","active":true,"installed":true}]'
+        with (
+            patch.object(debug, "installed"),
+            patch.object(debug, "output", return_value=row),
+            self.assertRaisesRegex(ValueError, "exact installed"),
+        ):
+            debug.fork()
+
+    def test_changed_head_prevents_guard_call(self):
+        with (
+            patch.object(debug, "clean_head", return_value="b" * 40),
+            patch.object(debug, "output") as guard,
+        ):
+            with self.assertRaisesRegex(ValueError, "HEAD"):
+                debug.write_template("a" * 40, Path("report.md"))
+            guard.assert_not_called()

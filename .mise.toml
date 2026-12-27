@@ -1,7 +1,6 @@
 # The task runner's configuration for this repository.
 #
-# The tasks here are the project's verbs. The build lane reopened on 2026-12-04, but no build,
-# test or coverage task has been added yet, so every task below still runs without a compiler.
+# cpp:debug runs the two compiler workflows serially. The CI aggregate stays compiler-free.
 #
 # Modular task files organized by category:
 # - mise/audit/tasks.toml    - Audit verification (C++26 features audit)
@@ -41,6 +40,12 @@ includes = [
   "mise/setup/tasks.toml",
   "mise/render/tasks.toml",
 ]
+
+[doctor.checks.debug-presets]
+description = "The local debug task can read exactly the two supported CI presets in order"
+run = "pkl eval mise/ci/debug-presets.pkl"
+hint = "Check jobs.build.strategy.matrix in .github/workflows/ci.yml and the installed Pkl tool."
+timeout = "10s"
 
 [doctor.checks.no-project-tools]
 description = "No project-level [tools], no root mise.lock, and slim pyproject.toml (dotfiles-v2)"

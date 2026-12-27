@@ -17,3 +17,12 @@ run = "mise run hk_check ::: verify ::: doctor"
 [lint]
 description = "Lint all files with hk"
 run = "hk check --all"
+
+[cpp_debug]
+alias = "cpp:debug"
+description = "Build and test both debug presets, then check citations. Set CPP_CORE_STAGE1_TEMPLATE=1 on a clean commit to write a Stage 1 skeleton under the active plan."
+# Keep the caller's input visible even if a global mise config sets VCPKG_ROOT.
+env.VCPKG_ROOT = "{{ get_env(name='VCPKG_ROOT', default='') }}"
+env.MISE_AUTO_INSTALL = "0"
+env.MISE_NOT_FOUND_AUTO_INSTALL = "0"
+run = "python3 -I -B mise/ci/debug.py"

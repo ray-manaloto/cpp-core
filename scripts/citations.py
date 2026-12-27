@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -153,9 +154,12 @@ def dependency_files() -> list[Path]:
     return _glob(DEPENDENCY_GLOBS)
 
 
-def citable_files() -> list[Path]:
+# Each checker runs in a new process. Reuse the path inventory across the
+# thousands of shorthand lookups in one run, while still reading source lines.
+@cache
+def citable_files() -> tuple[Path, ...]:
     """Every file the audit is allowed to cite."""
-    return sorted(set(library_files() + build_files() + dependency_files()))
+    return tuple(sorted(set(library_files() + build_files() + dependency_files())))
 
 
 def _unique_by_name() -> dict[str, Path]:
