@@ -45,9 +45,9 @@ and it is deliberately conservative about what enters the module interface.
 
 - Run `mise run audit:test` before trusting the checker. Before every commit, `mise run audit:verify` must pass (hk `audit-verify` in check, fix, pre-commit and pre-push).
 
-- Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. The owner ruled on 2026-11-15 that cpp-core uses no paid services, with the 2026-12-13 exception for automatic review. `.shipkit.toml` requires `ci` for READY even though the main ruleset does not.
+- Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. `.shipkit.toml` requires the aggregate `ci` check for READY even though the main ruleset does not.
 
-- Every change goes through a pull request. Use the **cpp-core-ship** skill before starting work in a new clone or worktree, committing, shipping or merging. Check the merging account's `users.noreply.github.com` address before the first commit or merge in a new clone. Agents use `shipkit worktree new <slug>` and `wt/*`, report the local gate in the PR and stop at READY. Only the lead merges after green CI on the reviewed head (dotfiles-v2 D103, #49). Never push to `main`. The owner decides repository deletion, rewriting or force-pushing `main`, changing visibility and removing a protection.
+- Every change goes through a pull request. Use the **cpp-core-ship** skill before starting work in a new clone or worktree, committing, shipping or merging. Check the merging account's `users.noreply.github.com` address before the first commit or merge in a new clone. Agents use `shipkit worktree new <slug>` and `wt/*`, report the local gate in the PR and ship with the sanctioned `pr:ship` command. At READY, record the `post-task-learn` review and stop. Only the lead runs `pr:finish` (dotfiles-v2 D103, D167 and D205). Never push to `main`. The owner decides repository deletion, rewriting or force-pushing `main`, changing visibility and removing a protection.
 
 - **Tools:** Per cpp-core's **D102** (2026-11-24, derived from the owner's standing rule to keep developer
   tools user-global; see [the decision](./okf-bundles/audit/decisions.md#d102-2026-11-24-developer-tools-leave-the-projects-mise-config);
@@ -67,14 +67,11 @@ and it is deliberately conservative about what enters the module interface.
   [open-items.md](./okf-bundles/audit/open-items.md); the owner's decisions are in
   [decisions.md](./okf-bundles/audit/decisions.md); `PARKED.md` is the map of the whole effort.
 
-- **Review:** The owner ruled on 2026-12-13 ([the ruling](./okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow)) that cpp-core gets the same automatic
-  review as the other active projects, which replaces the 2026-11-15 no-paid-services ruling for
-  review. It is not wired yet: cpp-core will call the shared workflow that shipkit publishes. In the
-  interim the owner allowed two pull requests, the ship-path change and a one-line C++26 test, to
-  merge on `ci` plus the lead's reading of the diff. No interim gate is decided for any other pull
-  request. The owner's decision on each open item is still recorded in
-  [decisions.md](./okf-bundles/audit/decisions.md) and
-  [open-items.md](./okf-bundles/audit/open-items.md).
+- **Review** applies to [every pull request, including dependency updates](https://github.com/ray-manaloto/cpp-core/issues/49#issuecomment-7720164353).
+  [D103](https://github.com/ray-manaloto/dotfiles-v2/blob/29de6dc824773d493f338ee9e9e08966a7327eb1/docs/decisions/decisions-log.md?plain=1#L112) applies the same rules in every environment.
+  Get a local Codex review before pushing and record Stage 1 evidence for the reviewed commit.
+  Before merging, the lead reads the diff, checks how bot comments were addressed and confirms
+  green `ci` on that same commit. Dotfiles-v2 D259 removed the GitHub OpenAI review and the wait for it.
 
 - The `audit:verify` privacy scan checks tracked files and the working tree using git identity, repository history and the machine name. Add local patterns in untracked `.audit/privacy-patterns.txt`.
 
@@ -85,10 +82,9 @@ research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#
 
 - Builds, CMake and preset runs, tests, sanitizers and coverage are in scope again, and so are the
   source files
-- Every compile, build and test runs in the project's container guest on the remote Linux host
-  `pc`, never on the Mac; heavy builds run one at a time there
-  This rule covers builds that agents and people run while working, and the `build` jobs in
-  `.github/workflows/ci.yml` run on GitHub-hosted runners (#53, merged as #54).
+- Run all development compiles, builds and tests in the project container on `pc` (dotfiles-v2 [D39 and D46](https://github.com/ray-manaloto/dotfiles-v2/blob/29de6dc824773d493f338ee9e9e08966a7327eb1/docs/decisions/decisions-log.md?plain=1#L57-L59)).
+  This placement gives people and agents a reproducible environment with the developer's privileges.
+  Run one heavy build at a time. The `build` jobs in `.github/workflows/ci.yml` run on GitHub-hosted runners (#54).
 - An open item that a compile or a run settles is settled by running it, and the result is
   recorded against the item's ID
 - The presets pick their vcpkg triplet from the host (`cmake/toolchains/vcpkg-host.cmake`):
