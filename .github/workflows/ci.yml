@@ -96,7 +96,17 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Sync uv lint environment
         run: mise deps uv
-      - run: mise doctor project
+      - name: Check project health and require the debug matrix check to run
+        shell: bash
+        run: |
+          mise doctor project --json | tee "$RUNNER_TEMP/doctor.json"
+          python3 -I - "$RUNNER_TEMP/doctor.json" <<'PY'
+          import json, sys
+          checks = json.load(open(sys.argv[1]))["checks"]
+          if [c["status"] for c in checks if c["name"] == "debug-presets"] != ["pass"]:
+              sys.exit("debug-presets must run and pass")
+          PY
+      - run: python3 -I -B -m unittest discover -s mise/ci -p test_debug.py
       - run: hk validate --deny-warnings
       - run: hk check --all
 
@@ -126,7 +136,6 @@ jobs:
         if: matrix.preset == 'gcc16-debug'
         run: |
           apt-get install -y -qq --no-install-recommends g++-16
-          g++-16 --version
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -145,15 +154,8 @@ jobs:
           apt-get install -y -qq --no-install-recommends libedit2 libxml2-16
           tool=packslip:github.com/ray-manaloto/toolchains/clang-p2996
           mise install --locked "$tool"
-          bin=$(mise where "$tool")/.mise-bins
-          "$bin/clang++" --version
-          echo "CPP_CORE_CC=$bin/clang" >> "$GITHUB_ENV"
-          echo "CPP_CORE_CXX=$bin/clang++" >> "$GITHUB_ENV"
       - name: Configure, build and run CTest
-        run: |
-          VCPKG_ROOT=$(mise where github:microsoft/vcpkg-tool)
-          export VCPKG_ROOT
-          cmake --workflow --preset "$PRESET"
+        run: python3 -I -B mise/ci/debug.py --preset "$PRESET"
 
   ci:
     name: ci

@@ -1,0 +1,19 @@
+import "pkl:yaml"
+
+local parser = new yaml.Parser { useMapping = true }
+local ci = parser.parse(read("../../.github/workflows/ci.yml"))
+local matrix = ci["jobs"]["build"]["strategy"]["matrix"]
+
+// A second axis or an include/exclude rule would change the set of jobs.
+output {
+  text =
+    if (
+      matrix.keys == Set("preset")
+        && matrix["preset"].toList() == List("gcc16-debug", "p2996-debug")
+    )
+      matrix["preset"].join("\n")
+    else
+      throw(
+        "Expected only gcc16-debug and p2996-debug, in that order, in jobs.build.strategy.matrix"
+      )
+}
