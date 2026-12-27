@@ -13,6 +13,13 @@
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+if(NOT COMMAND gen_str_catalog)
+  message(FATAL_ERROR "intel-cib did not provide gen_str_catalog()")
+endif()
+if(NOT DEFINED intel_cib_GEN_STR_CATALOG OR NOT EXISTS "${intel_cib_GEN_STR_CATALOG}")
+  message(FATAL_ERROR "intel-cib did not provide intel_cib_GEN_STR_CATALOG")
+endif()
+
 # The libraries that contain the log calls. Every message in them gets a catalog ID.
 set(cpp_core_catalog_inputs cpp-core-app)
 if(TARGET cpp-core-test-code)

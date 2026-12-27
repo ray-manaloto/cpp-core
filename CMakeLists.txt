@@ -7,17 +7,19 @@ project(cpp-core VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/project-is-top-level.cmake)
 include(cmake/variables.cmake)
 
-find_package(intel-cib CONFIG REQUIRED)
-find_package(quill CONFIG REQUIRED)
+find_package(intel-cib CONFIG REQUIRED CONFIGS intel-cib-config.cmake)
+find_package(quill CONFIG REQUIRED CONFIGS quill-config.cmake)
 
 # The modular libraries: each library is a C++ module.
 add_subdirectory(modules)
+get_target_property(CPP_CORE_LOGGING_ASSEMBLED_MODULE cpp-core-logging CPP_CORE_ASSEMBLED_MODULE)
 
 # The application. The log calls live in an object library (and not in main.cpp), so that the
 # string catalog tooling can scan them for the catalog IDs (see cmake/catalog.cmake).
 add_library(cpp-core-app OBJECT src/app.cpp src/reflection_demo.cpp)
 target_compile_features(cpp-core-app PRIVATE cxx_std_26)
-target_link_libraries(cpp-core-app PRIVATE cpp-core::logging)
+target_include_directories(cpp-core-app PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(cpp-core-app PRIVATE cpp-core::logging intel::cib quill::quill)
 
 add_executable(cpp-core src/main.cpp)
 target_compile_features(cpp-core PRIVATE cxx_std_26)
@@ -29,3 +31,44 @@ endif()
 
 # The string catalog: the IDs of the log messages of the application and of the tests.
 include(cmake/catalog.cmake)
+
+# Install and export only the public logging module target and its package metadata (BUILD-2,
+# BUILD-3). Private headers, the executable, tests, and catalog machinery stay unexported.
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+install(
+  TARGETS cpp-core-logging
+  EXPORT CoreTargets
+  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/cpp-core/modules"
+  CXX_MODULES_BMI DESTINATION "${CMAKE_INSTALL_LIBDIR}/cpp-core/bmi/$<CONFIG>"
+)
+
+install(
+  EXPORT CoreTargets
+  FILE cpp-core-targets.cmake
+  NAMESPACE cpp-core::
+  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cpp-core"
+  CXX_MODULES_DIRECTORY
+  cxx
+)
+
+configure_package_config_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cpp-core-config.cmake.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config.cmake"
+  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cpp-core"
+)
+
+write_basic_package_version_file(
+  "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config-version.cmake"
+  VERSION "${PROJECT_VERSION}"
+  COMPATIBILITY ExactVersion
+)
+
+install(
+  FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config-version.cmake"
+  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cpp-core"
+)

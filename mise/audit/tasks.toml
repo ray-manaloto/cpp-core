@@ -83,6 +83,12 @@ description = "Compare the overlay ports' pins with their upstreams' current tip
 sources = ["scripts/check_overlay_drift.py", "ports/"]
 run = "python3 scripts/check_overlay_drift.py --network"
 
+[audit_package]
+alias = "audit:package"
+description = "Install cpp-core::logging for a built preset and verify an isolated outside consumer"
+usage = 'arg "<preset>" help="Built preset to verify (gcc16-debug, gcc16-release, p2996-debug, p2996-release)"'
+run = 'cmake -DCPP_CORE_PRESET="${usage_preset}" -P tests/consumer/check.cmake'
+
 # Parallel audit checks - run independent verification in parallel
 [audit_checks]
 description = "Run all audit verification checks in parallel"

@@ -23,14 +23,14 @@
 // format string and the compile-time arguments are compile-time values, the message is
 // identified by a catalog ID, and only the runtime values go onto quill's queue.
 
-module;
-
-#include <cpp-core/logging/internal.hpp>
-
-export module com.rsm.logging;
-
-// The module's private implementation.
-#include "format.hpp"
+// CMake assembles the compiled and installed module unit from this file,
+// include/cpp-core/logging/internal.hpp (inside an unexported extern "C++"
+// block so declarations match src/logging/quill_logger.cpp), and
+// modules/logging/format.hpp (the module-private formatter). The assembled
+// unit starts with `export module com.rsm.logging;` and carries no #include
+// directives, so an installed consumer compiles it without private headers or
+// producer include paths.
+// See modules/logging/CMakeLists.txt.
 
 export namespace com::rsm::logging {
 

@@ -16,6 +16,7 @@ Stdlib only. No compiler, no CMake, no network.
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -137,10 +138,15 @@ def mutate_contradiction() -> None:
 def mutate_measurements() -> None:
     # The baseline is a derived artifact. A number in it that no longer matches the tree is
     # exactly what the staleness check exists to catch.
+    text = MEASUREMENTS.read_text(encoding="utf-8")
+    match = re.search(r'"code_lines": (\d+),', text)
+    if not match:
+        raise SystemExit(f"no code_lines entry in {MEASUREMENTS.name}")
+    current = int(match.group(1))
     replace(
         MEASUREMENTS,
-        '"code_lines": 967,',
-        '"code_lines": 968,',
+        f'"code_lines": {current},',
+        f'"code_lines": {current + 1},',
     )
 
 
