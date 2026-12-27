@@ -103,6 +103,28 @@ def module_interface() -> Path:
     return REPO_ROOT / "modules" / "logging" / "logging.cppm"
 
 
+def module_interface_inputs() -> list[Path]:
+    """The tracked files CMake assembles into the compiled/installed com.rsm.logging unit."""
+    return [
+        REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp",
+        REPO_ROOT / "modules" / "logging" / "format.hpp",
+        module_interface(),
+    ]
+
+
+def is_test_path(relative: str) -> bool:
+    return Path(relative).parts[:1] == ("tests",)
+
+
+def test_files() -> list[Path]:
+    """The C++ test sources under tests/."""
+    return [
+        path
+        for path in library_files()
+        if is_test_path(str(path.relative_to(REPO_ROOT)))
+    ]
+
+
 def public_api() -> list[str]:
     """The functions the module interface exports."""
     text = module_interface().read_text(encoding="utf-8")
@@ -115,14 +137,20 @@ def public_api() -> list[str]:
 
 
 def interface_discipline() -> dict:
-    """What the module interface is allowed to include, and what it actually includes."""
-    text = module_interface().read_text(encoding="utf-8")
-    includes = re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', text, re.MULTILINE)
+    """What the assembled module interface is allowed to include, and what it actually includes."""
+    inputs = module_interface_inputs()
+    includes: list[str] = []
+    for path in inputs:
+        text = strip_comments(path.read_text(encoding="utf-8"))
+        includes.extend(
+            re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', text, re.MULTILINE)
+        )
     standard = [
         name for name in includes if "/" not in name and not name.endswith(".hpp")
     ]
     project = [name for name in includes if name.endswith(".hpp")]
     return {
+        "checked_files": [str(path.relative_to(REPO_ROOT)) for path in inputs],
         "includes": includes,
         "standard_library_includes": standard,
         "project_includes": project,
@@ -130,10 +158,9 @@ def interface_discipline() -> dict:
 
 
 def tested_api(api: list[str]) -> dict:
-    """Which of the public API the test file calls. Source level, not coverage."""
-    test = REPO_ROOT / "tests" / "logging_test.cpp"
-    text = test.read_text(encoding="utf-8")
-    called = [name for name in api if re.search(rf"\b{re.escape(name)}\s*\(", text)]
+    """Which of the public API the test files call. Source level, not coverage."""
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in test_files())
+    called = [name for name in api if re.search(rf"\b{re.escape(name)}\s*\(", combined)]
     return {"called": sorted(called), "not_called": sorted(set(api) - set(called))}
 
 
@@ -365,12 +392,24 @@ def macros() -> dict:
 
 def measure() -> dict:
     files = library_files()
-    per_file = {str(path.relative_to(REPO_ROOT)): code_lines(path) for path in files}
+    all_per_file = {
+        str(path.relative_to(REPO_ROOT)): code_lines(path) for path in files
+    }
+    per_file = {
+        relative: count
+        for relative, count in all_per_file.items()
+        if not is_test_path(relative)
+    }
+    test_per_file = {
+        relative: count
+        for relative, count in all_per_file.items()
+        if is_test_path(relative)
+    }
     total = sum(per_file.values())
 
     formatter = per_file.get("modules/logging/format.hpp", 0)
     interface = per_file.get("modules/logging/logging.cppm", 0)
-    test_lines = per_file.get("tests/logging_test.cpp", 0)
+    test_lines = sum(test_per_file.values())
 
     api = public_api()
     tested = tested_api(api)
@@ -431,16 +470,19 @@ def measure() -> dict:
         "schema": 1,
         "generated_by": "scripts/measure.py",
         "library": {
-            "files": len(files),
+            "files": len(per_file),
             "code_lines": total,
             "per_file": per_file,
             "hand_rolled_formatter_lines": formatter,
             "hand_rolled_formatter_share": round(formatter / total, 3) if total else 0,
             "module_interface_lines": interface,
+            "test_files": len(test_per_file),
             "test_lines": test_lines,
+            "test_per_file": test_per_file,
             "test_to_library_ratio": round(test_lines / total, 3) if total else 0,
         },
         "interface": {
+            "checked_files": discipline["checked_files"],
             "standard_library_includes": len(discipline["standard_library_includes"]),
             "standard_library_include_names": discipline["standard_library_includes"],
             "project_includes": discipline["project_includes"],
@@ -511,7 +553,7 @@ def acceptance_metrics(current: dict) -> dict:
         "library.test_to_library_ratio": library["test_to_library_ratio"],
         "library.code_lines": library["code_lines"],
     }
-    if dependencies.get("available"):
+    if dependencies.get("available") and dependencies.get("per_tree"):
         metrics["dependencies.reached_headers"] = dependencies["reached_headers"]
         metrics["dependencies.installed_headers"] = dependencies["installed_headers"]
         metrics["dependencies.unreached_packages"] = len(
@@ -634,6 +676,30 @@ def source_derived(current: dict) -> dict:
     return {section: current.get(section) for section in SOURCE_DERIVED}
 
 
+def dependency_staleness(
+    old_dependencies: dict, new_dependencies: dict
+) -> tuple[list[str], str]:
+    """Compare dependency closures only when both sides carry depfile-derived per_tree data."""
+    old_has_depfiles = bool(
+        old_dependencies.get("available") and old_dependencies.get("per_tree")
+    )
+    new_has_depfiles = bool(
+        new_dependencies.get("available") and new_dependencies.get("per_tree")
+    )
+    if old_has_depfiles and new_has_depfiles:
+        if old_dependencies.get("reached_headers") != new_dependencies.get(
+            "reached_headers"
+        ):
+            delta = (
+                f"dependencies.reached_headers: "
+                f"{old_dependencies.get('reached_headers')} -> "
+                f"{new_dependencies.get('reached_headers')}"
+            )
+            return [delta], ""
+        return [], "the dependency section matched"
+    return [], "the dependency section is not comparable here (depfiles unavailable)"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--write", action="store_true", help="write the baseline")
@@ -719,21 +785,12 @@ def main(argv: list[str] | None = None) -> int:
         if old_source.get(key) != new_source.get(key):
             stale.append(f"{key}: {old_source.get(key)} -> {new_source.get(key)}")
 
-    old_dependencies = baseline.get("dependencies", {})
-    new_dependencies = current.get("dependencies", {})
-    if old_dependencies.get("available") and new_dependencies.get("available"):
-        if old_dependencies.get("reached_headers") != new_dependencies.get(
-            "reached_headers"
-        ):
-            stale.append(
-                "dependencies.reached_headers: "
-                f"{old_dependencies.get('reached_headers')} -> "
-                f"{new_dependencies.get('reached_headers')}"
-            )
-    elif old_dependencies.get("available") != new_dependencies.get("available"):
-        print("\n  the dependency section is not comparable here (no build artifacts)")
-    else:
-        print("\n  the dependency section matched")
+    dep_stale, dep_note = dependency_staleness(
+        baseline.get("dependencies", {}), current.get("dependencies", {})
+    )
+    stale.extend(dep_stale)
+    if dep_note:
+        print(f"\n  {dep_note}")
 
     if stale:
         print("\n  the baseline is stale:")
@@ -753,7 +810,10 @@ def print_summary(current: dict) -> None:
     dependencies = current["dependencies"]
 
     print("THE LIBRARY")
-    print(f"  {library['files']} files, {library['code_lines']} lines of code")
+    print(
+        f"  {library['files']} library files, {library['code_lines']} lines of code"
+        f" (+ {library['test_files']} test files, {library['test_lines']} test lines)"
+    )
     print(
         f"  the module interface is {library['module_interface_lines']} lines;"
         f" the hand-rolled formatter is {library['hand_rolled_formatter_lines']}"
@@ -765,6 +825,7 @@ def print_summary(current: dict) -> None:
     )
 
     print("\nTHE INTERFACE DISCIPLINE")
+    print(f"  checked inputs: {', '.join(interface['checked_files'])}")
     print(
         f"  standard-library includes in the module interface: "
         f"{interface['standard_library_includes']} (the rule is 0)"

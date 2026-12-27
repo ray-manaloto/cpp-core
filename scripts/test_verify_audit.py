@@ -20,7 +20,12 @@ import re
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import measure
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERIFIER = REPO_ROOT / "scripts" / "verify_audit.py"
@@ -37,6 +42,8 @@ VENDORED = REPO_ROOT / "docs" / "cxx26-features-audit" / "upstream" / "fmt" / "b
 MEASUREMENTS = REPO_ROOT / "docs" / "cxx26-features-audit" / "measurements.json"
 ACCEPTANCE = REPO_ROOT / "docs" / "cxx26-features-audit" / "acceptance.json"
 CITATIONS = REPO_ROOT / "docs" / "cxx26-features-audit" / "citations.json"
+INTERNAL_HPP = REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp"
+FORMAT_HPP = REPO_ROOT / "modules" / "logging" / "format.hpp"
 PROBE = REPO_ROOT / "scripts" / "_privacy_probe.tmp"
 
 
@@ -179,21 +186,105 @@ def mutate_citation_anchor() -> None:
     raise SystemExit("no hash in citations.json")
 
 
-MUTATIONS = [
-    ("the counts the prose claims are the counts the registry holds", mutate_counts),
-    ("every referenced item ID resolves", mutate_dangling_id),
-    ("the decisions sheet matches the owner-decision items", mutate_decisions),
-    ("Markdown tables have a uniform shape", mutate_split_table),
-    ("code fences are balanced", mutate_fence),
-    ("relative links resolve", mutate_link),
-    ("no private name, path or host is in a tracked file", mutate_privacy),
-    ("the committed registry is up to date", mutate_registry),
-    ("the committed measurement baseline is up to date", mutate_measurements),
-    ("the acceptance bar holds", mutate_acceptance),
-    ("the audit's citations still point at the code they name", mutate_citation_anchor),
-    ("the parts tables agree", mutate_parts),
-    ("the vendored upstream copies match the manifest", mutate_upstream),
-    ("an item is not open and answered at the same time", mutate_contradiction),
+def mutate_internal_header_include() -> None:
+    # Replacing line 1 preserves the physical line count so read_coverage_share stays 1.0 and
+    # the acceptance failure comes specifically from interface.standard_library_includes > 0.
+    replace(
+        INTERNAL_HPP,
+        "// cpp-core: the interface between the logging module and its implementation.",
+        "#include <vector>",
+    )
+
+
+def mutate_format_header_include() -> None:
+    # Same in-place single-line replacement on the assembled module-private formatter.
+    replace(
+        FORMAT_HPP,
+        "// cpp-core: the module-private formatting helpers of the logging module.",
+        "#include <vector>",
+    )
+
+
+def check_measure_invariants() -> list[str]:
+    """Pure logic checks for scripts/measure.py helpers without mutating the tree."""
+    problems: list[str] = []
+
+    dep_106 = {
+        "available": True,
+        "per_tree": [{"tree": "gcc16-debug"}],
+        "reached_headers": 106,
+    }
+    dep_107 = {
+        "available": True,
+        "per_tree": [{"tree": "gcc16-debug"}],
+        "reached_headers": 107,
+    }
+    fallback_77 = {"available": True, "per_tree": [], "reached_headers": 77}
+    unavailable = {"available": False}
+
+    stale_fallback, _ = measure.dependency_staleness(dep_106, fallback_77)
+    if stale_fallback:
+        problems.append(
+            f"depfile vs configure-only fallback falsely flagged stale: {stale_fallback}"
+        )
+
+    stale_clean, _ = measure.dependency_staleness(dep_106, unavailable)
+    if stale_clean:
+        problems.append(f"depfile vs clean tree falsely flagged stale: {stale_clean}")
+
+    stale_match, _ = measure.dependency_staleness(dep_106, dep_106)
+    if stale_match:
+        problems.append(f"matching depfile counts falsely flagged stale: {stale_match}")
+
+    stale_drift, _ = measure.dependency_staleness(dep_106, dep_107)
+    if stale_drift != ["dependencies.reached_headers: 106 -> 107"]:
+        problems.append(f"depfile drift was not caught: {stale_drift!r}")
+
+    # Configure-only fallback must not crash acceptance_metrics() with missing depfile keys.
+    snapshot_now = measure.measure()
+    snapshot_now["dependencies"] = fallback_77
+    metrics = measure.acceptance_metrics(snapshot_now)
+    if "dependencies.reached_headers" in metrics:
+        problems.append(
+            "configure-only fallback unexpectedly populated depfile acceptance metrics"
+        )
+
+    return problems
+
+
+MUTATIONS: list[tuple[str, Callable[[], None], str | None]] = [
+    (
+        "the counts the prose claims are the counts the registry holds",
+        mutate_counts,
+        None,
+    ),
+    ("every referenced item ID resolves", mutate_dangling_id, None),
+    ("the decisions sheet matches the owner-decision items", mutate_decisions, None),
+    ("Markdown tables have a uniform shape", mutate_split_table, None),
+    ("code fences are balanced", mutate_fence, None),
+    ("relative links resolve", mutate_link, None),
+    ("no private name, path or host is in a tracked file", mutate_privacy, None),
+    ("the committed registry is up to date", mutate_registry, None),
+    ("the committed measurement baseline is up to date", mutate_measurements, None),
+    ("the acceptance bar holds", mutate_acceptance, None),
+    (
+        "the acceptance bar holds",
+        mutate_internal_header_include,
+        "interface.standard_library_includes: 1 is above the ceiling of 0",
+    ),
+    (
+        "the acceptance bar holds",
+        mutate_format_header_include,
+        "interface.standard_library_includes: 1 is above the ceiling of 0",
+    ),
+    (
+        "the audit's citations still point at the code they name",
+        mutate_citation_anchor,
+        None,
+    ),
+    ("the parts tables agree", mutate_parts, None),
+    ("the vendored upstream copies match the manifest", mutate_upstream, None),
+    ("an item is not open and answered at the same time", mutate_contradiction, None),
 ]
 
 
@@ -240,6 +331,8 @@ MUTABLE = [
     MEASUREMENTS,
     ACCEPTANCE,
     CITATIONS,
+    INTERNAL_HPP,
+    FORMAT_HPP,
 ]
 
 
@@ -306,7 +399,17 @@ def main() -> int:
     passed = 0
     failures = []
     interrupted = None
-    for expected, mutate in MUTATIONS:
+    invariant_problems = check_measure_invariants()
+    if invariant_problems:
+        for problem in invariant_problems:
+            print(f"  FAIL  measure invariants: {problem}")
+            failures.append(f"measure invariants: {problem}")
+    else:
+        print("  ok    measure depfile-guard and fallback invariants")
+
+    for expected, mutate, detail in MUTATIONS:
+        mutate_name = getattr(mutate, "__name__", repr(mutate))
+        label = f"{expected} ({mutate_name})" if detail else expected
         before = git_status()
         saved = snapshot()
         try:
@@ -314,27 +417,29 @@ def main() -> int:
             code, output = run_verifier()
             # The verifier prints "  FAIL  <name>" for a failing check and "  ok    <name>" for a
             # passing one, so the name alone is not enough to tell which happened.
-            fired = f"FAIL  {expected}" in output
+            fired = f"FAIL  {expected}" in output and (
+                detail is None or detail in output
+            )
             if code != 0 and fired:
-                print(f"  ok    {expected}")
+                print(f"  ok    {label}")
                 passed += 1
             else:
-                print(f"  FAIL  {expected}")
+                print(f"  FAIL  {label}")
                 if code == 0:
-                    failures.append(f"{expected}: the verifier exited 0")
+                    failures.append(f"{label}: the verifier exited 0")
                 else:
                     failures.append(
-                        f"{expected}: the verifier failed, but not on this check"
+                        f"{label}: the verifier failed, but not on this check"
                     )
         except Interrupted as error:
             # The tree is restored by the `finally` below; then the run stops, because the
             # interruption is not a failure of the checker.
             interrupted = error
-            print(f"  interrupted during: {expected}")
+            print(f"  interrupted during: {label}")
         finally:
             restore(saved)
         if git_status() != before:
-            failures.append(f"{expected}: the tree was not restored")
+            failures.append(f"{label}: the tree was not restored")
         if interrupted is not None:
             break
 
