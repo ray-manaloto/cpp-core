@@ -1,9 +1,5 @@
 # Format specific languages via hk
 
-[fmt]
-description = "Format all files with hk"
-run = "hk fix --all"
-
 [fmt_cpp]
 description = "Format C++ files with clang-format"
 run = "hk fix --step clang-format --all"

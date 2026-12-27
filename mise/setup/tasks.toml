@@ -1,7 +1,7 @@
 # Setup tasks - install tools, hooks, validate
 
 [hooks_install]
-alias = "hooks:install"
+alias = ["hooks:install", "hk_install"]
 description = "Install hk git hooks"
 run = "hk install"
 
@@ -11,12 +11,12 @@ run = "hk uninstall"
 
 # Pre-commit and commit-msg via mise
 [pre_commit]
-alias = "pre-commit"
+alias = ["pre-commit", "hk_check_pre_commit"]
 description = "Run pre-commit checks"
 run = "hk run pre-commit"
 
 [commit_msg]
-alias = "commit-msg"
+alias = ["commit-msg", "hk_check_commit_msg"]
 description = "Validate commit message"
 run = "hk run commit-msg"
 
