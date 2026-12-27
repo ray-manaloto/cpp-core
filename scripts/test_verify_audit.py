@@ -21,9 +21,11 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -251,8 +253,9 @@ def check_measure_invariants() -> list[str]:
             "configure-only fallback unexpectedly populated depfile acceptance metrics"
         )
 
-    # Foreign headers (including third-party .hpp headers and slash-containing .h headers)
-    # must not be silently dropped or misclassified as project-owned by interface_discipline().
+    # Foreign headers (including third-party .hpp headers, slash-containing .h headers,
+    # non-header tracked files, and untracked files) must not be silently dropped or
+    # misclassified as project-owned by interface_discipline().
     foreign, project = measure.classify_interface_includes(
         [
             "vector",
@@ -260,6 +263,8 @@ def check_measure_invariants() -> list[str]:
             "quill/Logger.h",
             "log/log.hpp",
             "boost/mp11.hpp",
+            "CMakeLists.txt",
+            "logging.cppm",
             "cpp-core/logging/internal.hpp",
             "format.hpp",
         ]
@@ -270,11 +275,60 @@ def check_measure_invariants() -> list[str]:
         "quill/Logger.h",
         "log/log.hpp",
         "boost/mp11.hpp",
+        "CMakeLists.txt",
+        "logging.cppm",
     ]
     if foreign != expected_foreign:
         problems.append(f"foreign interface includes misclassified: {foreign!r}")
     if project != ["cpp-core/logging/internal.hpp", "format.hpp"]:
         problems.append(f"project interface includes misclassified: {project!r}")
+    if measure.is_project_header("format.hpp", tracked_headers=frozenset()):
+        problems.append("untracked header on disk was misclassified as project-owned")
+
+    # A second SIGINT arriving mid-restore must be deferred until every saved file and probe
+    # has been restored, then reported cleanly to the caller.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        first = tmp_dir / "first.hpp"
+        second = tmp_dir / "second.hpp"
+        tmp_probe = tmp_dir / "probe.tmp"
+        first.write_bytes(b"mutated-first\n")
+        second.write_bytes(b"mutated-second\n")
+        tmp_probe.write_bytes(b"probe\n")
+        fired_signal = False
+
+        def interrupting_writer(path: Path, content: bytes) -> None:
+            nonlocal fired_signal
+            write_atomically(path, content)
+            if path == first and not fired_signal:
+                fired_signal = True
+                signal.raise_signal(signal.SIGINT)
+
+        before_handler = signal.getsignal(signal.SIGINT)
+        try:
+            deferred = restore(
+                {first: b"original-first\n", second: b"original-second\n"},
+                probe=tmp_probe,
+                writer=interrupting_writer,
+            )
+        except (Interrupted, KeyboardInterrupt):
+            problems.append("restore() was aborted mid-loop by a second SIGINT")
+        else:
+            if deferred != signal.SIGINT:
+                problems.append(
+                    f"restore() did not record deferred SIGINT: {deferred!r}"
+                )
+            if (
+                first.read_bytes() != b"original-first\n"
+                or second.read_bytes() != b"original-second\n"
+            ):
+                problems.append("restore() left files unrestored after mid-loop SIGINT")
+            if tmp_probe.exists():
+                problems.append(
+                    "restore() did not unlink probe file after mid-loop SIGINT"
+                )
+            if signal.getsignal(signal.SIGINT) != before_handler:
+                problems.append("restore() did not restore previous SIGINT handler")
 
     # Standalone consumer tests must stay out of library.per_file while remaining in
     # audit_coverage and consumer_test_per_file.
@@ -402,13 +456,44 @@ def write_atomically(path: Path, content: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def restore(saved: dict[Path, bytes | None]) -> None:
-    for path, content in saved.items():
-        if content is None:
-            path.unlink(missing_ok=True)
-        else:
-            write_atomically(path, content)
-    PROBE.unlink(missing_ok=True)
+def restore(
+    saved: dict[Path, bytes | None],
+    *,
+    probe: Path = PROBE,
+    writer: Callable[[Path, bytes], None] = write_atomically,
+) -> int | None:
+    """Restore every mutable file while deferring SIGINT and SIGTERM until the loop finishes.
+
+    Returns the first deferred signal number (if any) so the caller can stop cleanly once all
+    files are back on disk.
+    """
+    deferred: int | None = None
+    previous: list[tuple[int, Any]] = []
+
+    def defer(signum: int, _frame: Any) -> None:
+        nonlocal deferred
+        if deferred is None:
+            deferred = signum
+
+    try:
+        for signal_number in (signal.SIGTERM, signal.SIGINT):
+            try:
+                previous.append((signal_number, signal.signal(signal_number, defer)))
+            except (ValueError, OSError):
+                pass
+        for path, content in saved.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                writer(path, content)
+        probe.unlink(missing_ok=True)
+    finally:
+        for signal_number, handler in previous:
+            try:
+                signal.signal(signal_number, handler)
+            except (ValueError, OSError):
+                pass
+    return deferred
 
 
 class Interrupted(BaseException):
@@ -461,8 +546,12 @@ def mutation_lock():
 
 def main() -> int:
     install_signal_handlers()
-    with mutation_lock():
-        return _run_suite()
+    try:
+        with mutation_lock():
+            return _run_suite()
+    except Interrupted as error:
+        print(f"\n  {error}")
+        return 130
 
 
 def _run_suite() -> int:
@@ -509,7 +598,9 @@ def _run_suite() -> int:
             interrupted = error
             print(f"  interrupted during: {label}")
         finally:
-            restore(saved)
+            deferred_signal = restore(saved)
+            if deferred_signal is not None and interrupted is None:
+                interrupted = Interrupted(f"interrupted by signal {deferred_signal}")
         if git_status() != before:
             failures.append(f"{label}: the tree was not restored")
         if interrupted is not None:

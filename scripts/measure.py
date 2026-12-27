@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -150,19 +151,55 @@ def public_api() -> list[str]:
     return sorted(names)
 
 
-def is_project_header(name: str) -> bool:
-    """True only when an include names an actual tracked project header."""
+PROJECT_HEADER_SUFFIXES = frozenset({".h", ".hh", ".hpp", ".hxx", ".inl"})
+
+
+def tracked_project_headers() -> frozenset[str]:
+    """Include spellings for git-tracked headers under include/ or modules/logging/."""
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--", "include", "modules/logging"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    headers: set[str] = set()
+    for rel in result.stdout.split("\0"):
+        if not rel:
+            continue
+        path = Path(rel)
+        if path.suffix not in PROJECT_HEADER_SUFFIXES:
+            continue
+        if not (REPO_ROOT / path).is_file():
+            continue
+        if path.parts[:1] == ("include",):
+            headers.add(path.relative_to("include").as_posix())
+        elif path.parts[:2] == ("modules", "logging"):
+            headers.add(path.relative_to("modules/logging").as_posix())
+    return frozenset(headers)
+
+
+def is_project_header(
+    name: str, *, tracked_headers: frozenset[str] | None = None
+) -> bool:
+    """True only when an include names an actual git-tracked project header."""
     if not name or Path(name).is_absolute() or ".." in Path(name).parts:
         return False
-    return (REPO_ROOT / "include" / name).is_file() or (
-        REPO_ROOT / "modules" / "logging" / name
-    ).is_file()
+    allowed = tracked_project_headers() if tracked_headers is None else tracked_headers
+    return name in allowed
 
 
 def classify_interface_includes(includes: list[str]) -> tuple[list[str], list[str]]:
     """Split module-input includes into disallowed foreign headers and tracked project headers."""
-    foreign = [name for name in includes if not is_project_header(name)]
-    project = [name for name in includes if is_project_header(name)]
+    tracked = tracked_project_headers()
+    foreign = [
+        name
+        for name in includes
+        if not is_project_header(name, tracked_headers=tracked)
+    ]
+    project = [
+        name for name in includes if is_project_header(name, tracked_headers=tracked)
+    ]
     return foreign, project
 
 
