@@ -8,6 +8,7 @@ set(CPP_CORE_REQUIRED_COMPONENTS "logging" CACHE STRING "Required cpp-core compo
 set(CPP_CORE_OPTIONAL_COMPONENTS "" CACHE STRING "Optional cpp-core components")
 set(CPP_CORE_EXPECT_MISSING_OPTIONAL "" CACHE STRING "Optional component expected to be absent")
 set(CPP_CORE_EXPECTED_CONFIG "" CACHE FILEPATH "Canonical path expected for cpp-core_CONFIG")
+set(CPP_CORE_EXPECTED_DEPS_DIR "" CACHE PATH "Prefix expected to provide transitive quill_CONFIG")
 
 if(NOT CPP_CORE_STAGE)
   message(FATAL_ERROR "CPP_CORE_STAGE must be set to the moved cpp-core installation prefix")
@@ -36,6 +37,21 @@ if(CPP_CORE_EXPECTED_CONFIG)
     message(
       FATAL_ERROR
       "cpp-core_CONFIG resolved to '${_found_config}', expected '${_expected_config}'"
+    )
+  endif()
+endif()
+
+if(CPP_CORE_EXPECTED_DEPS_DIR)
+  if(NOT DEFINED quill_CONFIG OR NOT EXISTS "${quill_CONFIG}")
+    message(FATAL_ERROR "Transitive quill_CONFIG was not set to an existing file")
+  endif()
+  file(REAL_PATH "${quill_CONFIG}" _found_quill_config)
+  file(REAL_PATH "${CPP_CORE_EXPECTED_DEPS_DIR}" _expected_deps_real)
+  string(FIND "${_found_quill_config}" "${_expected_deps_real}/" _quill_in_deps)
+  if(NOT _quill_in_deps EQUAL 0)
+    message(
+      FATAL_ERROR
+      "quill_CONFIG resolved to '${_found_quill_config}', outside '${_expected_deps_real}'"
     )
   endif()
 endif()

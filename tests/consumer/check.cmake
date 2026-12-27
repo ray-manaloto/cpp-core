@@ -59,13 +59,34 @@ _read_cache_var(_build_type CMAKE_BUILD_TYPE)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
 _read_cache_var(_clang_scan_deps CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)
+_read_cache_var(_cm_major CMAKE_CACHE_MAJOR_VERSION)
+_read_cache_var(_cm_minor CMAKE_CACHE_MINOR_VERSION)
+_read_cache_var(_cm_patch CMAKE_CACHE_PATCH_VERSION)
 
 # The project toolchain sets CMAKE_CXX_COMPILER as a normal variable, so CMake records the
 # resolved compiler and module scanner in CMakeFiles/<version>/CMakeCXXCompiler.cmake.
-file(GLOB _compiler_files "${_build_dir}/CMakeFiles/*/CMakeCXXCompiler.cmake")
-if(_compiler_files)
-  list(SORT _compiler_files)
-  list(GET _compiler_files -1 _compiler_file)
+set(_compiler_file "")
+if(
+  NOT "${_cm_major}" STREQUAL ""
+  AND NOT "${_cm_minor}" STREQUAL ""
+  AND NOT "${_cm_patch}" STREQUAL ""
+)
+  set(
+    _exact_compiler_file
+    "${_build_dir}/CMakeFiles/${_cm_major}.${_cm_minor}.${_cm_patch}/CMakeCXXCompiler.cmake"
+  )
+  if(EXISTS "${_exact_compiler_file}")
+    set(_compiler_file "${_exact_compiler_file}")
+  endif()
+endif()
+if("${_compiler_file}" STREQUAL "")
+  file(GLOB _compiler_files "${_build_dir}/CMakeFiles/*/CMakeCXXCompiler.cmake")
+  if(_compiler_files)
+    list(SORT _compiler_files COMPARE NATURAL)
+    list(GET _compiler_files -1 _compiler_file)
+  endif()
+endif()
+if(NOT "${_compiler_file}" STREQUAL "")
   file(STRINGS "${_compiler_file}" _compiler_lines)
   foreach(_line IN LISTS _compiler_lines)
     if(
@@ -110,21 +131,32 @@ set(_consumer_src "${_scratch_real}/consumer-src")
 set(_empty_prefix "${_scratch_real}/empty-prefix")
 file(MAKE_DIRECTORY "${_empty_prefix}")
 
-# 1. Stage install into stage-orig, then relocate to stage-moved.
+function(_fail msg)
+  if(NOT "$ENV{CPP_CORE_KEEP_STAGE}" STREQUAL "1" AND EXISTS "${_scratch_real}")
+    file(REMOVE_RECURSE "${_scratch_real}")
+  elseif(EXISTS "${_scratch_real}")
+    set(msg "${msg}\n(scratch preserved at ${_scratch_real})")
+  endif()
+  message(FATAL_ERROR "${msg}")
+endfunction()
+
+# 1. Stage install into stage-orig (unsetting DESTDIR), then relocate to stage-moved.
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] staging install to ${_stage_orig}")
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" --install "${_build_dir}" --prefix "${_stage_orig}"
+  COMMAND
+    "${CMAKE_COMMAND}" -E env --unset=DESTDIR "${CMAKE_COMMAND}" --install "${_build_dir}" --prefix
+    "${_stage_orig}"
   RESULT_VARIABLE _rc
   OUTPUT_VARIABLE _out
   ERROR_VARIABLE _err
 )
 if(NOT _rc EQUAL 0)
-  message(FATAL_ERROR "cmake --install failed (rc=${_rc}):\n${_out}\n${_err}")
+  _fail("cmake --install failed (rc=${_rc}):\n${_out}\n${_err}")
 endif()
 
 file(RENAME "${_stage_orig}" "${_stage_moved}")
 if(EXISTS "${_stage_orig}" OR NOT EXISTS "${_stage_moved}")
-  message(FATAL_ERROR "Failed to relocate ${_stage_orig} -> ${_stage_moved}")
+  _fail("Failed to relocate ${_stage_orig} -> ${_stage_moved}")
 endif()
 
 # 2. Verify installed layout: required artifacts exist, zero private headers, zero leaked paths.
@@ -137,7 +169,7 @@ foreach(_libdir lib lib64)
   endif()
 endforeach()
 if("${_expected_config}" STREQUAL "")
-  message(FATAL_ERROR "Installed cpp-core-config.cmake not found under ${_stage_moved}")
+  _fail("Installed cpp-core-config.cmake not found under ${_stage_moved}")
 endif()
 
 foreach(
@@ -148,31 +180,22 @@ foreach(
   "share/cpp-core/modules/logging.cppm"
 )
   if(NOT EXISTS "${_stage_moved}/${_rel}")
-    message(FATAL_ERROR "Missing expected installed file: ${_stage_moved}/${_rel}")
+    _fail("Missing expected installed file: ${_stage_moved}/${_rel}")
   endif()
 endforeach()
 
 file(GLOB_RECURSE _cxx_meta "${_stage_moved}/${_installed_libdir}/cmake/cpp-core/cxx/*.cmake")
 if(NOT _cxx_meta)
-  message(
-    FATAL_ERROR
-    "No exported C++ module metadata under ${_installed_libdir}/cmake/cpp-core/cxx"
-  )
+  _fail("No exported C++ module metadata under ${_installed_libdir}/cmake/cpp-core/cxx")
 endif()
 
 file(GLOB_RECURSE _bmi_files "${_stage_moved}/${_installed_libdir}/cpp-core/bmi/${_build_type}/*")
 if(NOT _bmi_files)
-  message(
-    FATAL_ERROR
-    "No installed BMI files under ${_installed_libdir}/cpp-core/bmi/${_build_type}"
-  )
+  _fail("No installed BMI files under ${_installed_libdir}/cpp-core/bmi/${_build_type}")
 endif()
 
 if(EXISTS "${_stage_moved}/include")
-  message(
-    FATAL_ERROR
-    "Private include directory was unexpectedly installed under ${_stage_moved}/include"
-  )
+  _fail("Private include directory was unexpectedly installed under ${_stage_moved}/include")
 endif()
 
 file(GLOB_RECURSE _all_installed LIST_DIRECTORIES false "${_stage_moved}/*")
@@ -206,7 +229,7 @@ list(REMOVE_DUPLICATES _forbidden_cmake_tokens)
 set(_scanned_files 0)
 foreach(_path IN LISTS _all_installed)
   if(_path MATCHES "\\.(h|hpp|hxx|hh)$")
-    message(FATAL_ERROR "Private header unexpectedly installed: ${_path}")
+    _fail("Private header unexpectedly installed: ${_path}")
   endif()
   # Scan package metadata and module sources only; never scan debug info in compiled archives/BMIs.
   if(_path MATCHES "\\.(cmake|json)$")
@@ -216,15 +239,12 @@ foreach(_path IN LISTS _all_installed)
       if(NOT "${_tok}" STREQUAL "")
         string(FIND "${_content}" "${_tok}" _pos)
         if(NOT _pos EQUAL -1)
-          message(FATAL_ERROR "Metadata leak scan failed: '${_tok}' found in ${_path}")
+          _fail("Metadata leak scan failed: '${_tok}' found in ${_path}")
         endif()
       endif()
     endforeach()
     if(_content MATCHES "IMPORTED_CXX_MODULES_INCLUDE_DIRECTORIES[ \t]+\"[^\"]+\"")
-      message(
-        FATAL_ERROR
-        "Metadata leak scan failed: non-empty IMPORTED_CXX_MODULES_INCLUDE_DIRECTORIES in ${_path}"
-      )
+      _fail("Metadata leak scan failed: non-empty IMPORTED_CXX_MODULES_INCLUDE_DIRECTORIES in ${_path}")
     endif()
   elseif(_path MATCHES "\\.cppm$")
     math(EXPR _scanned_files "${_scanned_files} + 1")
@@ -233,23 +253,22 @@ foreach(_path IN LISTS _all_installed)
       if(NOT "${_tok}" STREQUAL "")
         string(FIND "${_content}" "${_tok}" _pos)
         if(NOT _pos EQUAL -1)
-          message(FATAL_ERROR "Module source path leak scan failed: '${_tok}' found in ${_path}")
+          _fail("Module source path leak scan failed: '${_tok}' found in ${_path}")
         endif()
       endif()
     endforeach()
     if(_content MATCHES "(^|\n)[ \t]*#[ \t]*include([ \t<\"])")
-      message(
-        FATAL_ERROR
-        "Installed module source unexpectedly contains an #include directive: ${_path}"
+      _fail("Installed module source unexpectedly contains an #include directive: ${_path}"
       )
     endif()
     if(_content MATCHES "(^|\n)[ \t]*#[ \t]*pragma[ \t]+once([ \t\r\n]|$)")
-      message(FATAL_ERROR "Installed module source unexpectedly contains #pragma once: ${_path}")
+      _fail("Installed module source unexpectedly contains #pragma once: ${_path}"
+      )
     endif()
   endif()
 endforeach()
 if(_scanned_files EQUAL 0)
-  message(FATAL_ERROR "Metadata leak scan scanned zero files")
+  _fail("Metadata leak scan scanned zero files")
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] metadata scan clean (${_scanned_files} files)")
 
@@ -260,7 +279,7 @@ file(MAKE_DIRECTORY "${_consumer_src}")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" DESTINATION "${_consumer_src}")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_logging.cpp" DESTINATION "${_consumer_src}")
 
-# Common isolated configure arguments (no producer toolchain, no CMAKE_PROJECT_INCLUDE, no vcpkg).
+# Common isolated configure arguments (no producer toolchain, no env search paths, no registries).
 set(
   _base_cmake_args
   -G
@@ -272,6 +291,8 @@ set(
   "-DCMAKE_PREFIX_PATH=${_deps_dir}"
   -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
   -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
+  -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=OFF
+  -DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF
 )
 if(NOT "${_c_compiler}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_C_COMPILER=${_c_compiler}")
@@ -280,16 +301,21 @@ if(NOT "${_clang_scan_deps}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=${_clang_scan_deps}")
 endif()
 
-# Strip inherited producer env overrides inside consumer subprocesses.
+# Strip inherited producer and package search env overrides inside consumer subprocesses.
 set(
   _clean_env
+  "${CMAKE_COMMAND}"
+  -E
   env
-  -u
-  CMAKE_PROJECT_INCLUDE
-  -u
-  CMAKE_TOOLCHAIN_FILE
-  -u
-  VCPKG_ROOT
+  --unset=CMAKE_PROJECT_INCLUDE
+  --unset=CMAKE_TOOLCHAIN_FILE
+  --unset=VCPKG_ROOT
+  --unset=CMAKE_PREFIX_PATH
+  --unset=quill_DIR
+  --unset=quill_ROOT
+  --unset=QUILL_ROOT
+  --unset=cpp-core_DIR
+  --unset=cpp-core_ROOT
 )
 
 function(_run_consumer_configure build_dir out_rc out_log)
@@ -314,23 +340,21 @@ _run_consumer_configure(
   "-DCPP_CORE_STAGE=${_stage_moved}"
   "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
   "-DCPP_CORE_EXPECTED_CONFIG=${_expected_config}"
+  "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
 )
 if(NOT _rc EQUAL 0)
-  message(FATAL_ERROR "Positive consumer configure failed (rc=${_rc}):\n${_log}")
+  _fail("Positive consumer configure failed (rc=${_rc}):\n${_log}")
 endif()
 
 if(NOT EXISTS "${_build_ok}/target_file.txt")
-  message(FATAL_ERROR "Positive consumer did not generate target_file.txt")
+  _fail("Positive consumer did not generate target_file.txt")
 endif()
 file(READ "${_build_ok}/target_file.txt" _target_file)
 string(STRIP "${_target_file}" _target_file)
 file(REAL_PATH "${_target_file}" _target_file_real)
 string(FIND "${_target_file_real}" "${_stage_moved}/" _in_stage)
 if(NOT _in_stage EQUAL 0 OR NOT EXISTS "${_target_file_real}")
-  message(
-    FATAL_ERROR
-    "Imported archive '${_target_file_real}' is missing or outside moved stage '${_stage_moved}'"
-  )
+  _fail("Imported archive '${_target_file_real}' is missing or outside moved stage '${_stage_moved}'")
 endif()
 
 execute_process(
@@ -340,7 +364,7 @@ execute_process(
   ERROR_VARIABLE _err
 )
 if(NOT _rc EQUAL 0)
-  message(FATAL_ERROR "Positive consumer build failed (rc=${_rc}):\n${_out}\n${_err}")
+  _fail("Positive consumer build failed (rc=${_rc}):\n${_out}\n${_err}")
 endif()
 
 execute_process(
@@ -352,7 +376,7 @@ execute_process(
   ERROR_VARIABLE _err
 )
 if(NOT _rc EQUAL 0)
-  message(FATAL_ERROR "Positive consumer ctest failed (rc=${_rc}):\n${_out}\n${_err}")
+  _fail("Positive consumer ctest failed (rc=${_rc}):\n${_out}\n${_err}")
 endif()
 message(
   STATUS
@@ -375,10 +399,7 @@ if(
         MATCHES
         "Could not find a package configuration file.*provided by (package )?\"cpp-core\""
 )
-  message(
-    FATAL_ERROR
-    "Negative control (unavailable package) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}"
-  )
+  _fail("Negative control (unavailable package) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (unavailable package) PASS")
 
@@ -390,11 +411,9 @@ _run_consumer_configure(
   "-DCPP_CORE_STAGE=${_stage_moved}"
   "-DCPP_CORE_REQUESTED_VERSION=9.9.9"
 )
-if(_rc EQUAL 0 OR NOT _log MATCHES "requested version \"9\\.9\\.9\"|incompatible")
-  message(
-    FATAL_ERROR
-    "Negative control (wrong exact version) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}"
-  )
+string(FIND "${_log}" "version: ${_project_version}" _ver_pos)
+if(_rc EQUAL 0 OR NOT _log MATCHES "requested version \"9\\.9\\.9\"" OR _ver_pos EQUAL -1)
+  _fail("Negative control (wrong exact version) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (wrong exact version) PASS")
 
@@ -408,10 +427,7 @@ _run_consumer_configure(
   "-DCPP_CORE_REQUIRED_COMPONENTS=logging,nonexistent"
 )
 if(_rc EQUAL 0 OR NOT _log MATCHES "Unsupported component: nonexistent")
-  message(
-    FATAL_ERROR
-    "Negative control (missing required component) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}"
-  )
+  _fail("Negative control (missing required component) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
 endif()
 message(
   STATUS
@@ -428,9 +444,10 @@ _run_consumer_configure(
   "-DCPP_CORE_REQUIRED_COMPONENTS=logging"
   "-DCPP_CORE_OPTIONAL_COMPONENTS=nonexistent"
   "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=nonexistent"
+  "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
 )
 if(NOT _rc EQUAL 0)
-  message(FATAL_ERROR "Optional component control unexpectedly failed (rc=${_rc}):\n${_log}")
+  _fail("Optional component control unexpectedly failed (rc=${_rc}):\n${_log}")
 endif()
 message(
   STATUS
@@ -460,10 +477,7 @@ if(_rc EQUAL 0)
   set(_log "${_bout}\n${_berr}")
 endif()
 if(_rc EQUAL 0 OR NOT _log MATCHES "logging\\.cppm")
-  message(
-    FATAL_ERROR
-    "Negative control (hidden installed module source) failed to fail citing logging.cppm (rc=${_rc}):\n${_log}"
-  )
+  _fail("Negative control (hidden installed module source) failed to fail citing logging.cppm (rc=${_rc}):\n${_log}")
 endif()
 message(
   STATUS

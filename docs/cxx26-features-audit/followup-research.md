@@ -107,8 +107,9 @@ it is not reachable by `import` either.
 ### Route A - a new test translation unit (what the plan says)
 
 `tests/format_static_asserts.cpp` would have to reach `modules/logging/format.hpp`. It cannot
-`import` it - it is not exported. It is not on any include path - the module publishes only
-`include/`. So it needs a **relative path across the source tree**:
+`import` it - it is not exported. It is not on any include path - `include/` is build-local
+private to the logging target (`modules/logging/CMakeLists.txt:65-68`), and `modules/logging/` is
+never exported. So it needs a **relative path across the source tree**:
 
 ```cpp
 #include "../../modules/logging/format.hpp"
@@ -1502,13 +1503,13 @@ library, the headers and the target - and the consumer's `import com.rsm.logging
 | **B** | **`internal.hpp` was included in the global module fragment** | `BUILD-2` replaces that `#include` with an unexported `extern "C++"` block in the assembled module (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`) and narrows `include/` to `PRIVATE "$<BUILD_LOCAL_INTERFACE:...>"` (`modules/logging/CMakeLists.txt:65-68`), so no private header or producer include path is installed |
 | **C** | **the target's link closure** | `modules/logging/CMakeLists.txt:69` now links `PRIVATE quill::quill` only (moving `intel::cib` to the in-tree catalog callers). The installed `cpp-core-config.cmake` resolves `Threads` and `quill` via `find_dependency` without publishing `intel::cib` |
 | **D** | **the catalog is separable - good** | `cpp-core-catalog` is a separate target, and the test executable links it explicitly (`tests/CMakeLists.txt:12`), so the module's consumers would not be forced to carry the string catalog |
-| **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` would install a prebuilt module interface - but the BMI embeds the `-std=c++26 -freflection` flags and the module mapper, so the consumer's flags have to match. **CMake's default is source-based** (the consumer rebuilds the module), which is the right choice here, and it is what makes obstacles A and B load-bearing |
+| **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` installs a prebuilt module interface per configuration - and the BMI embeds the compiler and flags, so consumers with matching flags can reuse it while CMake's source-based `FILE_SET CXX_MODULES` export lets other consumers rebuild from the self-contained installed `logging.cppm` |
 
-**The verdict.** It is **doable**, and the shape is about **six lines of CMake plus two file-set
-decisions** - but it publishes the dependency closure and freezes the API. So `BUILD-2`'s
-recommendation to defer stands, and now there is a reason for it that is more concrete than
-"the API is still moving": **the install set has to include a file the project currently calls
-private**, and that is a decision about the module's structure, not about its packaging.
+**The verdict (historical, resolved by `BUILD-2` and `BUILD-3`).** At the time of this research
+pass, the open question was whether exporting the module would force installing private headers
+and `intel::cib`. `BUILD-2` resolved that by assembling `internal.hpp`, `format.hpp`, and the
+public API into one self-contained installed `logging.cppm` and narrowing `cpp-core-logging` to
+`PRIVATE quill::quill` plus a build-local `include/` path, so no private header is installed.
 
 ### 7.2 - What about MemorySanitizer?
 
