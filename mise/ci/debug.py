@@ -320,7 +320,7 @@ def run_preset(preset: str) -> None:
     )
     print(
         f"{preset}: {compiler.vendor} {compiler.version}, {toolchain}, {triplet(family)}, "
-        f"{count}/{count} project C++ commands use -std=c++26",
+        f"{count} project C++ commands use -std=c++26",
         flush=True,
     )
 

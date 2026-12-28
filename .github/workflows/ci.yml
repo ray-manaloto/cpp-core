@@ -27,7 +27,7 @@ jobs:
   audit:
     name: audit (verify_audit.py, lock check)
     runs-on: ubuntu-26.04
-    container: ubuntu:26.10@sha256:b5194b8e58989da0865ebc80078bf9f5f8742ec6a867c53f6ae699f6036756f7
+    container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
     timeout-minutes: 10
     permissions:
       contents: read
@@ -69,7 +69,7 @@ jobs:
     needs: audit
     if: needs.audit.outputs.full == 'true'
     runs-on: ubuntu-26.04
-    container: ubuntu:26.10@sha256:b5194b8e58989da0865ebc80078bf9f5f8742ec6a867c53f6ae699f6036756f7
+    container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
     timeout-minutes: 30
     permissions:
       contents: read
@@ -88,27 +88,17 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
-          version: 2026.12.6
+          version: 2026.12.20
           install_args: --locked
           cache_key: mise-v1-{{platform}}-{{version}}-${{ hashFiles('.github/ci/mise.toml', '.github/ci/mise.lock') }}
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Sync uv lint environment
         run: mise deps uv
-      - name: Check project health and require the debug matrix check to run
-        shell: bash
-        run: |
-          mise doctor project --json | tee "$RUNNER_TEMP/doctor.json"
-          python3 -I - "$RUNNER_TEMP/doctor.json" <<'PY'
-          import json, sys
-          checks = json.load(open(sys.argv[1]))["checks"]
-          if [c["status"] for c in checks if c["name"] == "debug-presets"] != ["pass"]:
-              sys.exit("debug-presets must run and pass")
-          PY
-      - run: python3 -I -B -m unittest discover -s mise/ci -p test_debug.py
-      - run: hk validate --deny-warnings
-      - run: hk check --all
+      # Shared validate contract: hk check --all, mise/ci unit tests, and repo-scoped
+      # `mise doctor project` requiring `debug-presets` and `hk-validate` to pass.
+      - run: mise run validate
 
   build:
     name: build and test (${{ matrix.preset }})
@@ -119,7 +109,7 @@ jobs:
       matrix:
         preset: [gcc16-debug, p2996-debug]
     runs-on: ubuntu-26.04
-    container: ubuntu:26.10@sha256:b5194b8e58989da0865ebc80078bf9f5f8742ec6a867c53f6ae699f6036756f7
+    container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
     timeout-minutes: 30
     permissions:
       contents: read
@@ -143,9 +133,9 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
-          version: 2026.12.6
+          version: 2026.12.20
           install_args: --locked cmake ninja github:microsoft/vcpkg-tool
           cache: false
       - name: Install clang-p2996
