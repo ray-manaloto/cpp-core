@@ -234,42 +234,34 @@ class Interrupted(BaseException):
     """Raised from the signal handler so the scratch worktree is always removed."""
 
 
-def install_signal_handlers() -> None:
-    """Make SIGTERM and SIGINT unwind through `finally`, so the scratch worktree is removed."""
+def _interrupt(signum: int, _frame: Any) -> None:
+    raise Interrupted(f"interrupted by signal {signum}")
 
-    def handler(signum: int, _frame: Any) -> None:
-        raise Interrupted(f"interrupted by signal {signum}")
 
-    for signal_number in (signal.SIGTERM, signal.SIGINT):
-        try:
-            signal.signal(signal_number, handler)
-        except (ValueError, OSError):
-            pass
+@contextmanager
+def _signal_handlers(handler: Callable[[int, Any], None]) -> Generator[None]:
+    """Restore both handlers, including when installing the second one fails."""
+    previous: dict[int, Any] = {}
+    try:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous[signum] = signal.signal(signum, handler)
+        yield
+    finally:
+        for signum, old_handler in previous.items():
+            signal.signal(signum, old_handler)
 
 
 @contextmanager
 def defer_signals() -> Generator[list[int]]:
-    """Defer SIGINT and SIGTERM during scratch-worktree teardown."""
+    """Remember the first interruption while Git owns a lifecycle operation."""
     deferred: list[int] = []
-    previous: list[tuple[int, Any]] = []
 
     def defer(signum: int, _frame: Any) -> None:
         if not deferred:
             deferred.append(signum)
 
-    try:
-        for signal_number in (signal.SIGTERM, signal.SIGINT):
-            try:
-                previous.append((signal_number, signal.signal(signal_number, defer)))
-            except (ValueError, OSError):
-                pass
+    with _signal_handlers(defer):
         yield deferred
-    finally:
-        for signal_number, handler in previous:
-            try:
-                signal.signal(signal_number, handler)
-            except (ValueError, OSError):
-                pass
 
 
 LOCAL_GIT_ENV_VARS = (
@@ -302,9 +294,12 @@ def _run_git(
     repo_root: Path, *args: str, env: dict[str, str], check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", *args],
+        ["git", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args],
         cwd=repo_root,
         env=env,
+        # A terminal Ctrl-C reaches the suite, which defers it during add/remove.
+        # Let Git finish its own registration changes before handling that signal.
+        start_new_session=True,
         capture_output=True,
         text=True,
         check=check,
@@ -312,15 +307,11 @@ def _run_git(
 
 
 def _git_worktree_paths(repo_root: Path, env: dict[str, str]) -> set[str]:
-    result = _run_git(
-        repo_root, "worktree", "list", "--porcelain", env=env, check=False
-    )
-    if result.returncode != 0:
-        return set()
+    result = _run_git(repo_root, "worktree", "list", "--porcelain", "-z", env=env)
     return {
-        line.removeprefix("worktree ")
-        for line in result.stdout.splitlines()
-        if line.startswith("worktree ")
+        field.removeprefix("worktree ")
+        for field in result.stdout.split("\0")
+        if field.startswith("worktree ")
     }
 
 
@@ -468,46 +459,10 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
             dest_audit.unlink()
         dest_audit.mkdir(parents=True, exist_ok=True)
         dest_patterns = dest_audit / "privacy-patterns.txt"
-        _ensure_within_root(dest_patterns, dest)
-        shutil.copy2(patterns.resolve(), dest_patterns)
-
-
-def _git_common_dir(repo_root: Path, env: dict[str, str]) -> Path | None:
-    result = _run_git(repo_root, "rev-parse", "--git-common-dir", env=env, check=False)
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    raw = Path(result.stdout.strip())
-    return raw.resolve() if raw.is_absolute() else (repo_root / raw).resolve()
-
-
-def _remove_registered_admin_dir(
-    repo_root: Path, worktree: Path, env: dict[str, str]
-) -> None:
-    """Remove only the `.git/worktrees/<entry>` admin directory that points at `worktree`."""
-    common_dir = _git_common_dir(repo_root, env)
-    if common_dir is None:
-        return
-    worktrees_dir = common_dir / "worktrees"
-    if not worktrees_dir.is_dir():
-        return
-    target_gitfile = (worktree / ".git").resolve(strict=False)
-    for entry in worktrees_dir.iterdir():
-        if not entry.is_dir():
-            continue
-        gitdir_file = entry / "gitdir"
-        if not gitdir_file.is_file():
-            continue
-        try:
-            recorded = Path(gitdir_file.read_text(encoding="utf-8").strip())
-        except OSError:
-            continue
-        resolved = (
-            recorded.resolve(strict=False)
-            if recorded.is_absolute()
-            else (entry / recorded).resolve(strict=False)
+        # A tracked symlink can already occupy the leaf after checkout.
+        _copy_entry(
+            patterns.resolve(), dest_patterns, source_root=source, dest_root=dest
         )
-        if resolved == target_gitfile:
-            shutil.rmtree(entry, ignore_errors=True)
 
 
 def _remove_scratch_worktree(
@@ -516,37 +471,28 @@ def _remove_scratch_worktree(
     tmp_dir: Path | None,
     env: dict[str, str],
 ) -> None:
-    if worktree is not None and worktree.exists():
-        # Double --force also removes locked worktrees if `worktree add` failed mid-init.
-        _run_git(
-            repo_root,
-            "worktree",
-            "remove",
-            "--force",
-            "--force",
-            str(worktree),
-            env=env,
-            check=False,
-        )
-    if tmp_dir is not None:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-    # Remove only this scratch worktree's residual metadata if still registered; never run
-    # repository-wide `git worktree prune`, which could remove unrelated missing worktrees.
-    if worktree is not None and (
-        worktree.exists() or str(worktree) in _git_worktree_paths(repo_root, env)
-    ):
-        _remove_registered_admin_dir(repo_root, worktree, env)
+    # Git can remove a missing, locked registration with two --force flags.
+    # Only address our exact path, never prune or edit shared Git metadata.
+    if worktree is not None:
+        args = ("worktree", "remove", "--force", "--force", str(worktree))
+        _run_git(repo_root, *args, env=env, check=False)
+    if tmp_dir is not None and tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    if worktree is not None and str(worktree) in _git_worktree_paths(repo_root, env):
+        _run_git(repo_root, *args, env=env)
 
 
 @contextmanager
 def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
-    """Create a detached scratch worktree mirroring repo_root and always remove it cleanly."""
+    """Create a detached mirror with interruptible tests and protected setup and cleanup."""
     env = _clean_git_env()
     tmp_dir: Path | None = None
     worktree: Path | None = None
     exc_in_flight = False
-    try:
-        with defer_signals() as add_deferred:
+    # Start deferring before acquiring resources. The inner handler is restored
+    # before entering the outer finally, even when the test body raises.
+    with defer_signals() as deferred:
+        try:
             tmp_dir = Path(tempfile.mkdtemp(prefix="cpp-core-audit-test-")).resolve()
             worktree = tmp_dir / f"wt-{os.getpid()}-{secrets.token_hex(4)}"
             result = _run_git(
@@ -559,37 +505,27 @@ def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
                 env=env,
                 check=False,
             )
-        if add_deferred:
-            raise Interrupted(f"interrupted by signal {add_deferred[0]}")
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"git worktree add failed ({result.returncode}): {result.stderr.strip()}"
-            )
-        sync_working_tree(repo_root, worktree, env)
-        yield worktree
-    except BaseException:
-        exc_in_flight = True
-        raise
-    finally:
-        pending: Interrupted | None = None
-        cleaned = False
-        while not cleaned:
-            try:
-                with defer_signals() as cleanup_deferred:
-                    _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
-                    cleaned = True
-                if cleanup_deferred and pending is None:
-                    pending = Interrupted(
-                        f"interrupted by signal {cleanup_deferred[0]}"
+            with _signal_handlers(_interrupt):
+                if deferred:
+                    raise Interrupted(f"interrupted by signal {deferred.pop()}")
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        f"git worktree add failed ({result.returncode}): {result.stderr.strip()}"
                     )
-            except Interrupted as err:
-                if pending is None:
-                    pending = err
-        if pending is not None:
-            if exc_in_flight:
-                print(f"  note  {pending} during cleanup", file=sys.stderr)
-            else:
-                raise pending
+                sync_working_tree(repo_root, worktree, env)
+                yield worktree
+        except BaseException:
+            exc_in_flight = True
+            raise
+        finally:
+            _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
+            if deferred and exc_in_flight:
+                print(
+                    f"  note  interrupted by signal {deferred[0]} during cleanup",
+                    file=sys.stderr,
+                )
+    if deferred:
+        raise Interrupted(f"interrupted by signal {deferred[0]}")
 
 
 def _ensure_scratch_targets_contained(root: Path) -> None:
@@ -892,6 +828,17 @@ def check_measure_invariants() -> list[str]:
                     problems.append(
                         "scratch_worktree() did not isolate symlinked .audit/privacy-patterns.txt"
                     )
+                # Checkout can also supply a symlink at the leaf. Resync must
+                # replace it without copying through it to the original file.
+                mirrored_patterns.unlink()
+                mirrored_patterns.symlink_to(external_file)
+                sync_working_tree(source_repo, scratch, env)
+                if (
+                    mirrored_patterns.is_symlink()
+                    or mirrored_patterns.read_text(encoding="utf-8")
+                    != "synthetic-token\n"
+                ):
+                    problems.append("scratch mirror followed the privacy-pattern link")
                 (scratch / "tracked.hpp").write_text(
                     "#include <vector>\n", encoding="utf-8"
                 )
@@ -917,7 +864,7 @@ def check_measure_invariants() -> list[str]:
             problems.append(
                 f"scratch_worktree() altered worktree registrations: {after_worktrees!r} != {before_worktrees!r}"
             )
-        # Also test targeted admin-dir removal when worktree dir was deleted and locked.
+        # A missing locked registration must be removed without pruning its neighbor.
         locked_wt = tmp_root / "locked-scratch-wt"
         _run_git(
             source_repo, "worktree", "add", "--detach", str(locked_wt), "HEAD", env=env
@@ -1008,7 +955,8 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
 
 
 def main() -> int:
-    install_signal_handlers()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, _interrupt)
     print(f"{len(MUTATIONS)} mutations, each of which must make the verifier fail\n")
 
     passed = 0
