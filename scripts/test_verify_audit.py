@@ -33,12 +33,15 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import measure
+from check_mise_lock import stop_group
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The verifier is fast - about a second - and a hang should fail the mutation that caused it
 # rather than stall the whole suite.
 VERIFIER_TIMEOUT = 60
+# Signals are deferred during registration and removal, so Git must also be bounded.
+GIT_TIMEOUT = 60
 
 PARKED_REL = Path("PARKED.md")
 DECISIONS_REL = Path("docs/cxx26-features-audit/decisions.md")
@@ -293,17 +296,30 @@ def _clean_git_env() -> dict[str, str]:
 def _run_git(
     repo_root: Path, *args: str, env: dict[str, str], check: bool = True
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    with subprocess.Popen(
         ["git", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args],
         cwd=repo_root,
         env=env,
         # A terminal Ctrl-C reaches the suite, which defers it during add/remove.
         # Let Git finish its own registration changes before handling that signal.
         start_new_session=True,
-        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=check,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=GIT_TIMEOUT)
+        except BaseException:
+            # A checkout filter can outlive Git and continue writing into scratch.
+            stop_group(process)
+            raise
+    result = subprocess.CompletedProcess(
+        process.args, process.returncode, stdout, stderr
     )
+    if check:
+        result.check_returncode()
+    return result
 
 
 def _git_worktree_paths(repo_root: Path, env: dict[str, str]) -> set[str]:
@@ -475,7 +491,14 @@ def _remove_scratch_worktree(
     # Only address our exact path, never prune or edit shared Git metadata.
     if worktree is not None:
         args = ("worktree", "remove", "--force", "--force", str(worktree))
-        _run_git(repo_root, *args, env=env, check=False)
+        try:
+            _run_git(repo_root, *args, env=env, check=False)
+        except subprocess.TimeoutExpired:
+            # As for a nonzero exit, remove files and recheck the registration below.
+            print(
+                "  note  git worktree remove timed out, checking cleanup",
+                file=sys.stderr,
+            )
     if tmp_dir is not None and tmp_dir.exists():
         shutil.rmtree(tmp_dir)
     if worktree is not None and str(worktree) in _git_worktree_paths(repo_root, env):
@@ -871,7 +894,27 @@ def check_measure_invariants() -> list[str]:
         )
         _run_git(source_repo, "worktree", "lock", str(locked_wt), env=env)
         shutil.rmtree(locked_wt)
-        _remove_scratch_worktree(source_repo, locked_wt, None, env)
+        real_git = _run_git
+        timed_out = False
+
+        def _stall_first_remove(
+            repo: Path, *args: str, **kwargs: Any
+        ) -> subprocess.CompletedProcess[str]:
+            nonlocal timed_out
+            if args[:2] == ("worktree", "remove") and not timed_out:
+                timed_out = True
+                raise subprocess.TimeoutExpired(args, GIT_TIMEOUT)
+            return real_git(repo, *args, **kwargs)
+
+        with (
+            redirect_stderr(cleanup_stderr),
+            patch.object(
+                sys.modules[__name__], "_run_git", side_effect=_stall_first_remove
+            ),
+        ):
+            _remove_scratch_worktree(source_repo, locked_wt, None, env)
+        if not timed_out:
+            problems.append("did not exercise the worktree removal timeout")
         if _git_worktree_paths(source_repo, env) != before_worktrees:
             problems.append(
                 "_remove_scratch_worktree() failed targeted cleanup of locked missing worktree or pruned foreign worktree"
