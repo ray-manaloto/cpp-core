@@ -15,6 +15,7 @@ Stdlib only. No compiler, no CMake, no network.
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import secrets
@@ -24,9 +25,10 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -284,14 +286,12 @@ LOCAL_GIT_ENV_VARS = (
     "GIT_SHALLOW_FILE",
     "GIT_NO_REPLACE_OBJECTS",
     "GIT_REPLACE_REF_BASE",
-    "GIT_CONFIG",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
     "GIT_QUARANTINE_PATH",
 )
 
 
 def _clean_git_env() -> dict[str, str]:
+    """Strip repo-location overrides while preserving config-injection vars like GIT_CONFIG_COUNT."""
     env = os.environ.copy()
     for key in LOCAL_GIT_ENV_VARS:
         env.pop(key, None)
@@ -324,20 +324,49 @@ def _git_worktree_paths(repo_root: Path, env: dict[str, str]) -> set[str]:
     }
 
 
-def _copy_entry(src: Path, dst: Path) -> None:
+def _ensure_within_root(path: Path, root: Path) -> None:
+    """Refuse to write or unlink when a destination's resolved parent escapes `root`."""
+    resolved_root = root.resolve()
+    resolved_parent = path.parent.resolve(strict=False)
+    if not resolved_parent.is_relative_to(resolved_root):
+        raise ValueError(
+            f"refusing to touch path whose parent escapes scratch root: {path}"
+        )
+
+
+def _copy_entry(src: Path, dst: Path, *, source_root: Path, dest_root: Path) -> bool:
+    """Mirror one file or safe in-repo symlink into `dest_root`. Returns False when skipped."""
+    _ensure_within_root(dst, dest_root)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_within_root(dst, dest_root)
     if dst.is_symlink() or dst.exists():
         if dst.is_dir() and not dst.is_symlink():
             shutil.rmtree(dst)
         else:
             dst.unlink()
     if src.is_symlink():
-        dst.symlink_to(os.readlink(src))
-    elif src.is_file():
+        raw_target = os.readlink(src)
+        resolved_source_root = source_root.resolve()
+        resolved_target = src.resolve(strict=False)
+        stays_inside = not os.path.isabs(raw_target) and resolved_target.is_relative_to(
+            resolved_source_root
+        )
+        if stays_inside:
+            dst.symlink_to(raw_target)
+            return True
+        # Never recreate an absolute or escaping symlink inside the scratch worktree.
+        if src.is_file():
+            shutil.copy2(src.resolve(), dst)
+            return True
+        return False
+    if src.is_file():
         shutil.copy2(src, dst)
+        return True
+    return False
 
 
-def _remove_entry(path: Path) -> None:
+def _remove_entry(path: Path, *, dest_root: Path) -> None:
+    _ensure_within_root(path, dest_root)
     if path.is_symlink() or path.exists():
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
@@ -372,8 +401,11 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
             _run_git(
                 dest, "rm", "-f", "--quiet", "--ignore-unmatch", "--", rel, env=env
             )
-        elif status.startswith("A") and (src.is_symlink() or src.exists()):
-            _copy_entry(src, dst)
+        elif (
+            status.startswith("A")
+            and (src.is_symlink() or src.exists())
+            and _copy_entry(src, dst, source_root=source, dest_root=dest)
+        ):
             _run_git(dest, "add", "-f", "--", rel, env=env)
 
     # Mirror all working-tree differences from HEAD (staged or unstaged).
@@ -386,26 +418,57 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
         src = source / rel
         dst = dest / rel
         if src.is_symlink() or src.exists():
-            _copy_entry(src, dst)
+            _copy_entry(src, dst, source_root=source, dest_root=dest)
         else:
-            _remove_entry(dst)
+            _remove_entry(dst, dest_root=dest)
 
-    # Mirror untracked non-ignored files (the privacy scan inspects these too).
+    # Mirror intent-to-add (`git add -N`) entries that `git diff --cached` omits so
+    # `git ls-files` in dest matches source.
+    source_tracked = {
+        rel
+        for rel in _run_git(source, "ls-files", "-z", env=env).stdout.split("\0")
+        if rel
+    }
+    dest_tracked = {
+        rel
+        for rel in _run_git(dest, "ls-files", "-z", env=env).stdout.split("\0")
+        if rel
+    }
+    for rel in sorted(source_tracked - dest_tracked):
+        src = source / rel
+        dst = dest / rel
+        if (src.is_symlink() or src.exists()) and _copy_entry(
+            src, dst, source_root=source, dest_root=dest
+        ):
+            _run_git(dest, "add", "-N", "-f", "--", rel, env=env)
+
+    # Mirror untracked non-ignored files (the privacy scan inspects these too). Skip `.audit`
+    # (which may be a symlink to a shared directory) and any unreadable or vanishing file.
     untracked = _run_git(
         source, "ls-files", "-z", "--others", "--exclude-standard", env=env
     )
     for rel in untracked.stdout.split("\0"):
-        if not rel or rel.startswith("build/"):
+        if not rel or rel == ".audit" or rel.startswith(".audit/"):
             continue
         src = source / rel
         if src.is_symlink() or src.exists():
-            _copy_entry(src, dest / rel)
+            try:
+                _copy_entry(src, dest / rel, source_root=source, dest_root=dest)
+            except OSError as exc:
+                print(
+                    f"  note  skipping unreadable untracked file {rel}: {exc}",
+                    file=sys.stderr,
+                )
 
-    # Mirror optional local privacy patterns file (dereferenced so relative symlinks stay valid).
+    # Mirror optional local privacy patterns file (dereferenced into a real dest/.audit dir).
     patterns = source / ".audit" / "privacy-patterns.txt"
     if patterns.is_file():
-        dest_patterns = dest / ".audit" / "privacy-patterns.txt"
-        dest_patterns.parent.mkdir(parents=True, exist_ok=True)
+        dest_audit = dest / ".audit"
+        if dest_audit.is_symlink():
+            dest_audit.unlink()
+        dest_audit.mkdir(parents=True, exist_ok=True)
+        dest_patterns = dest_audit / "privacy-patterns.txt"
+        _ensure_within_root(dest_patterns, dest)
         shutil.copy2(patterns.resolve(), dest_patterns)
 
 
@@ -481,6 +544,7 @@ def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
     env = _clean_git_env()
     tmp_dir: Path | None = None
     worktree: Path | None = None
+    exc_in_flight = False
     try:
         with defer_signals() as add_deferred:
             tmp_dir = Path(tempfile.mkdtemp(prefix="cpp-core-audit-test-")).resolve()
@@ -503,15 +567,56 @@ def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
             )
         sync_working_tree(repo_root, worktree, env)
         yield worktree
+    except BaseException:
+        exc_in_flight = True
+        raise
     finally:
-        exc_in_flight = sys.exc_info()[0] is not None
-        with defer_signals() as cleanup_deferred:
-            _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
-        if cleanup_deferred and not exc_in_flight:
-            raise Interrupted(f"interrupted by signal {cleanup_deferred[0]}")
+        pending: Interrupted | None = None
+        cleaned = False
+        while not cleaned:
+            try:
+                with defer_signals() as cleanup_deferred:
+                    _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
+                    cleaned = True
+                if cleanup_deferred and pending is None:
+                    pending = Interrupted(
+                        f"interrupted by signal {cleanup_deferred[0]}"
+                    )
+            except Interrupted as err:
+                if pending is None:
+                    pending = err
+        if pending is not None:
+            if exc_in_flight:
+                print(f"  note  {pending} during cleanup", file=sys.stderr)
+            else:
+                raise pending
+
+
+def _ensure_scratch_targets_contained(root: Path) -> None:
+    """Ensure every mutation target, probe, and parent directory resolves strictly inside `root`."""
+    resolved_root = root.resolve()
+    for rel in (*MUTABLE_RELS, PROBE_REL):
+        target = root / rel
+        _ensure_within_root(target, resolved_root)
+        if target.is_symlink():
+            resolved = target.resolve(strict=False)
+            if not resolved.is_relative_to(resolved_root):
+                if target.is_file():
+                    content = target.read_bytes()
+                    target.unlink()
+                    target.write_bytes(content)
+                else:
+                    raise ValueError(
+                        f"refusing to mutate symlink escaping scratch root: {target}"
+                    )
+        elif target.exists() and not target.resolve().is_relative_to(resolved_root):
+            raise ValueError(
+                f"refusing to mutate target escaping scratch root: {target}"
+            )
 
 
 def snapshot_scratch(root: Path) -> dict[Path, bytes | None]:
+    _ensure_scratch_targets_contained(root)
     return {
         root / rel: (root / rel).read_bytes() if (root / rel).exists() else None
         for rel in MUTABLE_RELS
@@ -639,20 +744,26 @@ def check_measure_invariants() -> list[str]:
         problems.append("consumer test missing from audit_coverage.per_file")
 
     # Verify scratch_worktree() mirrors uncommitted edits (including partial renames,
-    # force-added ignored files, and symlinked privacy patterns), never mutates source files or
-    # mtimes, and removes only its own detached worktree (never pruning unrelated missing ones).
+    # force-added ignored files, intent-to-add files, absolute external symlinks, and a symlinked
+    # .audit directory), preserves GIT_CONFIG_COUNT, never mutates source files or mtimes, and
+    # removes only its own detached worktree without swallowing real Interrupted signals.
+    class _SimulatedAbort(Exception):
+        pass
+
     with tempfile.TemporaryDirectory(prefix="cpp-core-wt-check-") as tmp:
         tmp_root = Path(tmp).resolve()
         source_repo = tmp_root / "repo"
         source_repo.mkdir()
         env = _clean_git_env()
+        for cfg_var in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+            env.pop(cfg_var, None)
         env["GIT_CONFIG_GLOBAL"] = os.devnull
         env["GIT_CONFIG_SYSTEM"] = os.devnull
         _run_git(source_repo, "init", env=env)
         _run_git(source_repo, "config", "user.name", "Test User", env=env)
         _run_git(source_repo, "config", "user.email", "test@example.com", env=env)
         (source_repo / ".gitignore").write_text(
-            "ignored.tmp\n.audit/\n", encoding="utf-8"
+            "ignored.tmp\n.audit/\nbuild/*\n!build/unignored.txt\n", encoding="utf-8"
         )
         tracked = source_repo / "tracked.hpp"
         tracked.write_text("// original\n", encoding="utf-8")
@@ -668,8 +779,8 @@ def check_measure_invariants() -> list[str]:
             source_repo, "worktree", "add", "--detach", str(foreign_wt), "HEAD", env=env
         )
         shutil.rmtree(foreign_wt)
-        # Uncommitted edit, partial rename (new staged, old unstaged), force-added ignore,
-        # and a relative symlink for .audit/privacy-patterns.txt pointing outside source_repo.
+        # Uncommitted edit, partial rename, force-added ignore, intent-to-add (`git add -N`),
+        # absolute external file symlink, and a symlinked `.audit` directory.
         tracked.write_text("// dirty uncommitted edit\n", encoding="utf-8")
         renamed_new = source_repo / "new_name.md"
         renamed_old.rename(renamed_new)
@@ -677,17 +788,50 @@ def check_measure_invariants() -> list[str]:
         ignored_forced = source_repo / "ignored.tmp"
         ignored_forced.write_text("forced\n", encoding="utf-8")
         _run_git(source_repo, "add", "-f", "ignored.tmp", env=env)
-        shared_patterns = tmp_root / "shared-privacy.txt"
-        shared_patterns.write_text("synthetic-token\n", encoding="utf-8")
-        audit_dir = source_repo / ".audit"
-        audit_dir.mkdir()
-        (audit_dir / "privacy-patterns.txt").symlink_to("../../shared-privacy.txt")
+        intent_file = source_repo / "intent.hpp"
+        intent_file.write_text("// intent-to-add\n", encoding="utf-8")
+        _run_git(source_repo, "add", "-N", "intent.hpp", env=env)
+        external_file = tmp_root / "outside-secret.txt"
+        external_file.write_text("do-not-mutate\n", encoding="utf-8")
+        (source_repo / "abs_link.txt").symlink_to(external_file)
+        shared_audit_dir = tmp_root / "shared-audit"
+        shared_audit_dir.mkdir()
+        (shared_audit_dir / "privacy-patterns.txt").write_text(
+            "synthetic-token\n", encoding="utf-8"
+        )
+        (source_repo / ".audit").symlink_to(shared_audit_dir)
+        build_dir = source_repo / "build"
+        build_dir.mkdir()
+        (build_dir / "ignored.o").write_text("ignored\n", encoding="utf-8")
+        (build_dir / "unignored.txt").write_text(
+            "unignored-build-file\n", encoding="utf-8"
+        )
         before_mtime = tracked.stat().st_mtime_ns
         before_worktrees = _git_worktree_paths(source_repo, env)
 
         seen_scratch: Path | None = None
+        cleanup_stderr = io.StringIO()
+        real_remove = _remove_scratch_worktree
+
+        def _remove_with_signal(
+            repo_root: Path,
+            wt: Path | None,
+            tmp_dir: Path | None,
+            git_env: dict[str, str],
+        ) -> None:
+            signal.raise_signal(signal.SIGINT)
+            real_remove(repo_root, wt, tmp_dir, git_env)
+
         try:
-            with scratch_worktree(source_repo) as scratch:
+            with (
+                redirect_stderr(cleanup_stderr),
+                patch.object(
+                    sys.modules[__name__],
+                    "_remove_scratch_worktree",
+                    side_effect=_remove_with_signal,
+                ),
+                scratch_worktree(source_repo) as scratch,
+            ):
                 seen_scratch = scratch
                 if (scratch / "tracked.hpp").read_text(
                     encoding="utf-8"
@@ -708,28 +852,66 @@ def check_measure_invariants() -> list[str]:
                     problems.append(
                         "scratch_worktree() did not mirror force-added ignored file"
                     )
-                mirrored_patterns = scratch / ".audit" / "privacy-patterns.txt"
+                if "intent.hpp" not in ls_files:
+                    problems.append(
+                        "scratch_worktree() did not mirror intent-to-add (git add -N) file"
+                    )
+                if (scratch / "build" / "ignored.o").exists():
+                    problems.append("scratch_worktree() copied gitignored build/ file")
+                unignored_build = scratch / "build" / "unignored.txt"
                 if (
-                    not mirrored_patterns.is_file()
+                    not unignored_build.is_file()
+                    or unignored_build.read_text(encoding="utf-8")
+                    != "unignored-build-file\n"
+                ):
+                    problems.append(
+                        "scratch_worktree() skipped untracked non-ignored build/ file"
+                    )
+                abs_copy = scratch / "abs_link.txt"
+                if abs_copy.is_symlink() or not abs_copy.is_file():
+                    problems.append(
+                        "scratch_worktree() recreated an absolute symlink instead of dereferencing it"
+                    )
+                abs_copy.write_text("mutated-in-scratch\n", encoding="utf-8")
+                parked_link = scratch / PARKED_REL
+                parked_link.symlink_to(external_file)
+                _ensure_scratch_targets_contained(scratch)
+                if parked_link.is_symlink() or not parked_link.is_file():
+                    problems.append(
+                        "_ensure_scratch_targets_contained() failed to dereference escaping PARKED.md symlink"
+                    )
+                parked_link.write_text("mutated-parked\n", encoding="utf-8")
+                mirrored_audit = scratch / ".audit"
+                mirrored_patterns = mirrored_audit / "privacy-patterns.txt"
+                if (
+                    mirrored_audit.is_symlink()
+                    or not mirrored_patterns.is_file()
                     or mirrored_patterns.read_text(encoding="utf-8")
                     != "synthetic-token\n"
                 ):
                     problems.append(
-                        "scratch_worktree() did not dereference symlinked privacy-patterns.txt"
+                        "scratch_worktree() did not isolate symlinked .audit/privacy-patterns.txt"
                     )
                 (scratch / "tracked.hpp").write_text(
                     "#include <vector>\n", encoding="utf-8"
                 )
-                raise Interrupted("simulated interruption")
-        except Interrupted:
+                raise _SimulatedAbort("simulated abort")
+        except _SimulatedAbort:
             pass
 
+        if f"interrupted by signal {signal.SIGINT}" not in cleanup_stderr.getvalue():
+            problems.append(
+                "scratch_worktree() silently dropped deferred signal during cleanup while exception was in flight"
+            )
+
+        if external_file.read_text(encoding="utf-8") != "do-not-mutate\n":
+            problems.append("scratch_worktree() mutated external symlink target")
         if tracked.read_text(encoding="utf-8") != "// dirty uncommitted edit\n":
             problems.append("scratch_worktree() modified source repo file")
         if tracked.stat().st_mtime_ns != before_mtime:
             problems.append("scratch_worktree() altered source repo mtime")
         if seen_scratch is None or seen_scratch.exists():
-            problems.append("scratch_worktree() leaked directory after interruption")
+            problems.append("scratch_worktree() leaked directory after abort")
         after_worktrees = _git_worktree_paths(source_repo, env)
         if after_worktrees != before_worktrees:
             problems.append(
@@ -747,6 +929,27 @@ def check_measure_invariants() -> list[str]:
             problems.append(
                 "_remove_scratch_worktree() failed targeted cleanup of locked missing worktree or pruned foreign worktree"
             )
+
+    # Verify _clean_git_env() strips repository-location overrides while preserving GIT_CONFIG_COUNT.
+    old_git_dir = os.environ.get("GIT_DIR")
+    old_cfg_count = os.environ.get("GIT_CONFIG_COUNT")
+    try:
+        os.environ["GIT_DIR"] = "/tmp/fake-git-dir"
+        os.environ["GIT_CONFIG_COUNT"] = "1"
+        cleaned_env = _clean_git_env()
+        if "GIT_DIR" in cleaned_env:
+            problems.append("_clean_git_env() did not strip GIT_DIR")
+        if cleaned_env.get("GIT_CONFIG_COUNT") != "1":
+            problems.append("_clean_git_env() stripped GIT_CONFIG_COUNT")
+    finally:
+        if old_git_dir is None:
+            os.environ.pop("GIT_DIR", None)
+        else:
+            os.environ["GIT_DIR"] = old_git_dir
+        if old_cfg_count is None:
+            os.environ.pop("GIT_CONFIG_COUNT", None)
+        else:
+            os.environ["GIT_CONFIG_COUNT"] = old_cfg_count
 
     # Verify defer_signals() suppresses SIGINT until teardown completes and restores handlers.
     before_handler = signal.getsignal(signal.SIGINT)
