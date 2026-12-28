@@ -1,6 +1,6 @@
 {
   "version": 10,
-  "$comment": "cpp-core presets: compiler (gcc16, p2996) x config (debug, release, asan; tsan on p2996 only - GCC 16 has no TSan runtime on macOS). Included from CMakePresets.json. Run: cmake --workflow --preset gcc16-release",
+  "$comment": "cpp-core presets: compiler (gcc16, p2996) x config (debug, release, asan; tsan and rtsan on p2996 only). Included from CMakePresets.json. Run: cmake --workflow --preset gcc16-release",
   "configurePresets": [
     {
       "name": "cc-base",
@@ -68,6 +68,15 @@
       }
     },
     {
+      "name": "cc-rtsan",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CPP_CORE_SANITIZER": "rtsan",
+        "CPP_CORE_HARDENING": "debug"
+      }
+    },
+    {
       "name": "gcc16-debug",
       "displayName": "GCC 16.2 debug",
       "inherits": ["cc-gcc16", "cc-debug", "cc-base"]
@@ -101,6 +110,11 @@
       "name": "p2996-tsan",
       "displayName": "clang-p2996 tsan",
       "inherits": ["cc-p2996", "cc-tsan", "cc-base"]
+    },
+    {
+      "name": "p2996-rtsan",
+      "displayName": "clang-p2996 rtsan",
+      "inherits": ["cc-p2996", "cc-rtsan", "cc-base"]
     },
     {
       "name": "p2996-iwyu",
@@ -139,6 +153,10 @@
     {
       "name": "p2996-tsan",
       "configurePreset": "p2996-tsan"
+    },
+    {
+      "name": "p2996-rtsan",
+      "configurePreset": "p2996-rtsan"
     },
     {
       "name": "p2996-iwyu",
@@ -233,6 +251,19 @@
       },
       "environment": {
         "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
+      }
+    },
+    {
+      "name": "p2996-rtsan",
+      "configurePreset": "p2996-rtsan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "environment": {
+        "RTSAN_OPTIONS": "halt_on_error=1:abort_on_error=0:color=never"
       }
     },
     {
@@ -363,6 +394,23 @@
         {
           "type": "test",
           "name": "p2996-tsan"
+        }
+      ]
+    },
+    {
+      "name": "p2996-rtsan",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "p2996-rtsan"
+        },
+        {
+          "type": "build",
+          "name": "p2996-rtsan"
+        },
+        {
+          "type": "test",
+          "name": "p2996-rtsan"
         }
       ]
     },

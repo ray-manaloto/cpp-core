@@ -287,8 +287,8 @@ the repository.
 The three compilers are not interchangeable, and a bump to each breaks something different.
 
 **A GCC bump (17.x) breaks the reflection flag.** The toolchain sets `-freflection` for `gcc16`
-(`cpp-core.cmake:54`) and `-freflection -fexpansion-statements -fannotation-attributes` for
-`p2996` (`:63`). GCC 16 refuses `-freflection` below `-std=c++26`, which is why the flags live in
+(`cpp-core.cmake:57`) and `-freflection -fexpansion-statements -fannotation-attributes` for
+`p2996` (`:66`). GCC 16 refuses `-freflection` below `-std=c++26`, which is why the flags live in
 `CPP_CORE_REFLECTION_FLAGS` and are applied only to this project's C++ compiles
 (`cpp-core-check.cmake:47-49`). A GCC 17 that renames or gates that flag differently would fail
 the *first* compile of the module, not a configure.
@@ -317,7 +317,7 @@ non-gated in 4.5. The project sets **no** gate today - `grep` for
 So this is a constraint on option (c) in part 4, not on the build as it stands.
 
 **A libc++ bump breaks the hardening default.** The toolchain sets `_LIBCPP_HARDENING_MODE`
-explicitly (`cpp-core.cmake:138-156`), so the mode names matter, not the default. The installed
+explicitly (`cpp-core.cmake:141-159`), so the mode names matter, not the default. The installed
 libc++ 21 defines all four (`__config:123-126`): `NONE` (1 << 1), `FAST` (1 << 2),
 `EXTENSIVE` (1 << 4) and `DEBUG` (1 << 3) - and `__config_site:43` sets
 `_LIBCPP_HARDENING_MODE_DEFAULT 16`, which is `EXTENSIVE`. A future libc++ that renames or
@@ -1304,7 +1304,7 @@ where `FMT_USE_CMAKE_MODULES` is TRUE only if CMake >= 3.28, `CMAKE_CXX_STANDARD
 not vendored here, so there is no line citation for it).
 
 **The project's own environment clears every one of those gates**: CMake 4.4.5, Ninja 1.13.2, GCC
-16.2.0, clang-p2996 21.0.0git, and `CMAKE_CXX_STANDARD 26` (`cmake/toolchains/cpp-core.cmake:88-90`).
+16.2.0, clang-p2996 21.0.0git, and `CMAKE_CXX_STANDARD 26` (`cmake/toolchains/cpp-core.cmake:91-93`).
 
 **But the vcpkg port at the pinned baseline does not build it.** The baseline's `ports/fmt`
 portfile passes only three options - `-DFMT_CMAKE_DIR`, `-DFMT_TEST=OFF`, `-DFMT_DOC=OFF` - and

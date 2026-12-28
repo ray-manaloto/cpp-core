@@ -3,9 +3,9 @@
 # One file for every compiler. The preset (or the triplet, for vcpkg's own port builds) picks the
 # compiler and the variants through cache variables:
 #   CPP_CORE_COMPILER   gcc16 | clang23 | p2996
-#   CPP_CORE_SANITIZER  none | asan | tsan   (asan = AddressSanitizer + UndefinedBehaviorSanitizer;
+#   CPP_CORE_SANITIZER  none | asan | tsan | rtsan (asan = AddressSanitizer + UndefinedBehaviorSanitizer;
 #                        tsan = ThreadSanitizer; GCC 16 supports it on Linux only, as it has no
-#                        TSan runtime on macOS)
+#                        TSan runtime on macOS. rtsan = RealtimeSanitizer on clang-p2996)
 #   CPP_CORE_HARDENING  none | fast | extensive | debug
 #                        libc++ (_LIBCPP_HARDENING_MODE) on the clang compilers; on GCC anything but
 #                        none turns on _GLIBCXX_ASSERTIONS. Set it explicitly: the clang-p2996 libc++
@@ -20,7 +20,7 @@
 include_guard(GLOBAL)
 
 set(CPP_CORE_COMPILER "gcc16" CACHE STRING "Compiler: gcc16, clang23 or p2996")
-set(CPP_CORE_SANITIZER "none" CACHE STRING "Sanitizer: none, asan or tsan")
+set(CPP_CORE_SANITIZER "none" CACHE STRING "Sanitizer: none, asan, tsan or rtsan")
 set(
   CPP_CORE_HARDENING
   "none"
@@ -28,7 +28,10 @@ set(
   "Standard library hardening: none, fast, extensive or debug"
 )
 set_property(CACHE CPP_CORE_COMPILER PROPERTY STRINGS gcc16 clang23 p2996)
-set_property(CACHE CPP_CORE_SANITIZER PROPERTY STRINGS none asan tsan)
+set_property(
+  CACHE CPP_CORE_SANITIZER
+  PROPERTY STRINGS none asan tsan rtsan
+)
 set_property(
   CACHE CPP_CORE_HARDENING
   PROPERTY STRINGS none fast extensive debug
@@ -185,8 +188,18 @@ elseif(CPP_CORE_SANITIZER STREQUAL "tsan")
   endif()
   list(APPEND _cpp_core_flags -fsanitize=thread -fno-omit-frame-pointer)
   list(APPEND _cpp_core_link -fsanitize=thread)
+elseif(CPP_CORE_SANITIZER STREQUAL "rtsan")
+  if(NOT CPP_CORE_COMPILER STREQUAL "p2996")
+    message(FATAL_ERROR "RealtimeSanitizer requires clang-p2996 for this project's modules")
+  endif()
+  # The nonblocking boundary is in project code. Ports use the ordinary p2996 triplet.
+  list(APPEND _cpp_core_flags -fsanitize=realtime -fno-omit-frame-pointer)
+  list(APPEND _cpp_core_link -fsanitize=realtime)
 elseif(NOT CPP_CORE_SANITIZER STREQUAL "none")
-  message(FATAL_ERROR "CPP_CORE_SANITIZER must be none, asan or tsan, not '${CPP_CORE_SANITIZER}'")
+  message(
+    FATAL_ERROR
+    "CPP_CORE_SANITIZER must be none, asan, tsan or rtsan, not '${CPP_CORE_SANITIZER}'"
+  )
 endif()
 
 list(JOIN _cpp_core_flags " " _cpp_core_common)

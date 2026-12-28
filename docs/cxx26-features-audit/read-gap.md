@@ -304,6 +304,16 @@ describes.
 | `tests/consumer/installed_logging.cpp:64-77` | `main()` start: `setup()` and `set_level` / `current_level` checks for `level::warning` and `level::info` | verifies backend initialization and exact level round-tripping through the installed module, returning exit codes `1` or `2` on mismatch |
 | `tests/consumer/installed_logging.cpp:78-97` | stdout capture around `info("installed consumer check: answer={}", 42)` and `flush()`, substring check, and `return 0;` | fails with exit code `3` if stdout redirection fails or `4` if `"installed consumer check: answer=42"` is absent from the captured output, proving the installed archive and module format and emit a real log line |
 
+### 11.2 `tests/realtime.cpp` - the nonblocking log-level read
+
+| Lines | What they say | What the reading found |
+|---|---|---|
+| `tests/realtime.cpp:1-9` | Imports the logging module and includes the test and standard headers. | The test uses the header form of ut and keeps its helpers in an anonymous namespace. |
+| `tests/realtime.cpp:10-14` | `read_level()` calls `current_level()` inside a nonblocking function. | The check covers a level read on an initialized logger. It makes no claim about startup, writing a message or flushing. |
+| `tests/realtime.cpp:15-22` | The second nonblocking function allocates a byte and frees it. | The volatile pointer keeps the allocation observable. The separate control requires a RealtimeSanitizer diagnostic naming `malloc`. |
+| `tests/realtime.cpp:23-28` | The control argument selects the allocation path before normal setup. | An uninstrumented binary returning 1 produces no matching diagnostic and fails the CTest control. |
+| `tests/realtime.cpp:29-36` | The ut case sets up the backend, selects the warning level and checks the value returned. | The comparison and test harness run outside the nonblocking function. The value check also catches a stale level. |
+
 ## 12. What the pass changed in the other parts
 
 | Part | What changed |
