@@ -60,6 +60,8 @@ and it is deliberately conservative about what enters the module interface.
   Never run `mise upgrade`. Find binaries with `mise which <tool>` or `.venv/bin/<tool>` for uv.
   Load **cpp-core-tools** for manual pin updates, Renovate PRs and dashboard warnings. Only the lead merges updates.
 
+- **New scripts:** Pushes are checked for new one-off scripts and copied code (hk step `script-reuse`). Use an existing tool or shared code instead; with a good reason, add `Reuse-Justification: <reason>` to the last paragraph of a commit message. Nobody has to approve it. To check before a push: `hk run pre-push --step script-reuse </dev/null`.
+
 - **Changing hk.pkl:** `hk validate` and `hk check` never run a step's `fix` command. Run
   `mise run hk:fix-smoke`, which runs `hk fix --all` on a scratch worktree of HEAD.
 
