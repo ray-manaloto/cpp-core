@@ -270,9 +270,30 @@ def defer_signals() -> Generator[list[int]]:
                 pass
 
 
+LOCAL_GIT_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_PREFIX",
+    "GIT_SUPER_PREFIX",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_QUARANTINE_PATH",
+)
+
+
 def _clean_git_env() -> dict[str, str]:
     env = os.environ.copy()
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+    for key in LOCAL_GIT_ENV_VARS:
         env.pop(key, None)
     return env
 
@@ -353,10 +374,12 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
             )
         elif status.startswith("A") and (src.is_symlink() or src.exists()):
             _copy_entry(src, dst)
-            _run_git(dest, "add", "--", rel, env=env)
+            _run_git(dest, "add", "-f", "--", rel, env=env)
 
     # Mirror all working-tree differences from HEAD (staged or unstaged).
-    diff = _run_git(source, "diff", "--name-only", "-z", "HEAD", env=env)
+    diff = _run_git(
+        source, "diff", "--name-only", "--no-renames", "-z", "HEAD", env=env
+    )
     for rel in diff.stdout.split("\0"):
         if not rel:
             continue
@@ -378,47 +401,102 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
         if src.is_symlink() or src.exists():
             _copy_entry(src, dest / rel)
 
-    # Mirror optional local privacy patterns file when present.
+    # Mirror optional local privacy patterns file (dereferenced so relative symlinks stay valid).
     patterns = source / ".audit" / "privacy-patterns.txt"
     if patterns.is_file():
-        _copy_entry(patterns, dest / ".audit" / "privacy-patterns.txt")
+        dest_patterns = dest / ".audit" / "privacy-patterns.txt"
+        dest_patterns.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(patterns.resolve(), dest_patterns)
+
+
+def _git_common_dir(repo_root: Path, env: dict[str, str]) -> Path | None:
+    result = _run_git(repo_root, "rev-parse", "--git-common-dir", env=env, check=False)
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    raw = Path(result.stdout.strip())
+    return raw.resolve() if raw.is_absolute() else (repo_root / raw).resolve()
+
+
+def _remove_registered_admin_dir(
+    repo_root: Path, worktree: Path, env: dict[str, str]
+) -> None:
+    """Remove only the `.git/worktrees/<entry>` admin directory that points at `worktree`."""
+    common_dir = _git_common_dir(repo_root, env)
+    if common_dir is None:
+        return
+    worktrees_dir = common_dir / "worktrees"
+    if not worktrees_dir.is_dir():
+        return
+    target_gitfile = (worktree / ".git").resolve(strict=False)
+    for entry in worktrees_dir.iterdir():
+        if not entry.is_dir():
+            continue
+        gitdir_file = entry / "gitdir"
+        if not gitdir_file.is_file():
+            continue
+        try:
+            recorded = Path(gitdir_file.read_text(encoding="utf-8").strip())
+        except OSError:
+            continue
+        resolved = (
+            recorded.resolve(strict=False)
+            if recorded.is_absolute()
+            else (entry / recorded).resolve(strict=False)
+        )
+        if resolved == target_gitfile:
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def _remove_scratch_worktree(
-    repo_root: Path, worktree: Path, tmp_dir: Path, env: dict[str, str]
+    repo_root: Path,
+    worktree: Path | None,
+    tmp_dir: Path | None,
+    env: dict[str, str],
 ) -> None:
-    if worktree.exists():
+    if worktree is not None and worktree.exists():
+        # Double --force also removes locked worktrees if `worktree add` failed mid-init.
         _run_git(
             repo_root,
             "worktree",
             "remove",
             "--force",
+            "--force",
             str(worktree),
             env=env,
             check=False,
         )
-    shutil.rmtree(tmp_dir, ignore_errors=True)
-    if worktree.exists() or str(worktree) in _git_worktree_paths(repo_root, env):
-        _run_git(repo_root, "worktree", "prune", env=env, check=False)
+    if tmp_dir is not None:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    # Remove only this scratch worktree's residual metadata if still registered; never run
+    # repository-wide `git worktree prune`, which could remove unrelated missing worktrees.
+    if worktree is not None and (
+        worktree.exists() or str(worktree) in _git_worktree_paths(repo_root, env)
+    ):
+        _remove_registered_admin_dir(repo_root, worktree, env)
 
 
 @contextmanager
 def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
     """Create a detached scratch worktree mirroring repo_root and always remove it cleanly."""
-    tmp_dir = Path(tempfile.mkdtemp(prefix="cpp-core-audit-test-")).resolve()
-    worktree = tmp_dir / f"wt-{os.getpid()}-{secrets.token_hex(4)}"
     env = _clean_git_env()
+    tmp_dir: Path | None = None
+    worktree: Path | None = None
     try:
-        result = _run_git(
-            repo_root,
-            "worktree",
-            "add",
-            "--detach",
-            str(worktree),
-            "HEAD",
-            env=env,
-            check=False,
-        )
+        with defer_signals() as add_deferred:
+            tmp_dir = Path(tempfile.mkdtemp(prefix="cpp-core-audit-test-")).resolve()
+            worktree = tmp_dir / f"wt-{os.getpid()}-{secrets.token_hex(4)}"
+            result = _run_git(
+                repo_root,
+                "worktree",
+                "add",
+                "--detach",
+                str(worktree),
+                "HEAD",
+                env=env,
+                check=False,
+            )
+        if add_deferred:
+            raise Interrupted(f"interrupted by signal {add_deferred[0]}")
         if result.returncode != 0:
             raise RuntimeError(
                 f"git worktree add failed ({result.returncode}): {result.stderr.strip()}"
@@ -426,8 +504,11 @@ def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
         sync_working_tree(repo_root, worktree, env)
         yield worktree
     finally:
-        with defer_signals():
+        exc_in_flight = sys.exc_info()[0] is not None
+        with defer_signals() as cleanup_deferred:
             _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
+        if cleanup_deferred and not exc_in_flight:
+            raise Interrupted(f"interrupted by signal {cleanup_deferred[0]}")
 
 
 def snapshot_scratch(root: Path) -> dict[Path, bytes | None]:
@@ -557,23 +638,50 @@ def check_measure_invariants() -> list[str]:
     ):
         problems.append("consumer test missing from audit_coverage.per_file")
 
-    # Verify scratch_worktree() mirrors uncommitted edits, never mutates source files or mtimes,
-    # and removes the detached worktree even when interrupted by SIGINT.
+    # Verify scratch_worktree() mirrors uncommitted edits (including partial renames,
+    # force-added ignored files, and symlinked privacy patterns), never mutates source files or
+    # mtimes, and removes only its own detached worktree (never pruning unrelated missing ones).
     with tempfile.TemporaryDirectory(prefix="cpp-core-wt-check-") as tmp:
-        source_repo = Path(tmp).resolve() / "repo"
+        tmp_root = Path(tmp).resolve()
+        source_repo = tmp_root / "repo"
         source_repo.mkdir()
         env = _clean_git_env()
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+        env["GIT_CONFIG_SYSTEM"] = os.devnull
         _run_git(source_repo, "init", env=env)
         _run_git(source_repo, "config", "user.name", "Test User", env=env)
         _run_git(source_repo, "config", "user.email", "test@example.com", env=env)
+        (source_repo / ".gitignore").write_text(
+            "ignored.tmp\n.audit/\n", encoding="utf-8"
+        )
         tracked = source_repo / "tracked.hpp"
         tracked.write_text("// original\n", encoding="utf-8")
-        _run_git(source_repo, "add", "tracked.hpp", env=env)
-        _run_git(source_repo, "commit", "-m", "init", env=env)
+        renamed_old = source_repo / "old_name.md"
+        renamed_old.write_text("rename target content\n", encoding="utf-8")
+        _run_git(
+            source_repo, "add", ".gitignore", "tracked.hpp", "old_name.md", env=env
+        )
+        _run_git(source_repo, "commit", "--no-gpg-sign", "-m", "init", env=env)
+        # Register an unrelated worktree whose directory goes missing; teardown must NOT prune it.
+        foreign_wt = tmp_root / "foreign-missing-wt"
+        _run_git(
+            source_repo, "worktree", "add", "--detach", str(foreign_wt), "HEAD", env=env
+        )
+        shutil.rmtree(foreign_wt)
+        # Uncommitted edit, partial rename (new staged, old unstaged), force-added ignore,
+        # and a relative symlink for .audit/privacy-patterns.txt pointing outside source_repo.
         tracked.write_text("// dirty uncommitted edit\n", encoding="utf-8")
-        staged_new = source_repo / "staged.hpp"
-        staged_new.write_text("// staged\n", encoding="utf-8")
-        _run_git(source_repo, "add", "staged.hpp", env=env)
+        renamed_new = source_repo / "new_name.md"
+        renamed_old.rename(renamed_new)
+        _run_git(source_repo, "add", "new_name.md", env=env)
+        ignored_forced = source_repo / "ignored.tmp"
+        ignored_forced.write_text("forced\n", encoding="utf-8")
+        _run_git(source_repo, "add", "-f", "ignored.tmp", env=env)
+        shared_patterns = tmp_root / "shared-privacy.txt"
+        shared_patterns.write_text("synthetic-token\n", encoding="utf-8")
+        audit_dir = source_repo / ".audit"
+        audit_dir.mkdir()
+        (audit_dir / "privacy-patterns.txt").symlink_to("../../shared-privacy.txt")
         before_mtime = tracked.stat().st_mtime_ns
         before_worktrees = _git_worktree_paths(source_repo, env)
 
@@ -587,11 +695,28 @@ def check_measure_invariants() -> list[str]:
                     problems.append(
                         "scratch_worktree() did not mirror uncommitted edit"
                     )
+                if (scratch / "old_name.md").exists():
+                    problems.append(
+                        "scratch_worktree() retained old path after partial rename"
+                    )
+                if not (scratch / "new_name.md").exists():
+                    problems.append(
+                        "scratch_worktree() missed new path after partial rename"
+                    )
+                ls_files = _run_git(scratch, "ls-files", env=env).stdout.splitlines()
+                if "ignored.tmp" not in ls_files:
+                    problems.append(
+                        "scratch_worktree() did not mirror force-added ignored file"
+                    )
+                mirrored_patterns = scratch / ".audit" / "privacy-patterns.txt"
                 if (
-                    "staged.hpp"
-                    not in _run_git(scratch, "ls-files", env=env).stdout.splitlines()
+                    not mirrored_patterns.is_file()
+                    or mirrored_patterns.read_text(encoding="utf-8")
+                    != "synthetic-token\n"
                 ):
-                    problems.append("scratch_worktree() did not mirror staged addition")
+                    problems.append(
+                        "scratch_worktree() did not dereference symlinked privacy-patterns.txt"
+                    )
                 (scratch / "tracked.hpp").write_text(
                     "#include <vector>\n", encoding="utf-8"
                 )
@@ -605,9 +730,22 @@ def check_measure_invariants() -> list[str]:
             problems.append("scratch_worktree() altered source repo mtime")
         if seen_scratch is None or seen_scratch.exists():
             problems.append("scratch_worktree() leaked directory after interruption")
+        after_worktrees = _git_worktree_paths(source_repo, env)
+        if after_worktrees != before_worktrees:
+            problems.append(
+                f"scratch_worktree() altered worktree registrations: {after_worktrees!r} != {before_worktrees!r}"
+            )
+        # Also test targeted admin-dir removal when worktree dir was deleted and locked.
+        locked_wt = tmp_root / "locked-scratch-wt"
+        _run_git(
+            source_repo, "worktree", "add", "--detach", str(locked_wt), "HEAD", env=env
+        )
+        _run_git(source_repo, "worktree", "lock", str(locked_wt), env=env)
+        shutil.rmtree(locked_wt)
+        _remove_scratch_worktree(source_repo, locked_wt, None, env)
         if _git_worktree_paths(source_repo, env) != before_worktrees:
             problems.append(
-                "scratch_worktree() left stale worktree entry after interruption"
+                "_remove_scratch_worktree() failed targeted cleanup of locked missing worktree or pruned foreign worktree"
             )
 
     # Verify defer_signals() suppresses SIGINT until teardown completes and restores handlers.
