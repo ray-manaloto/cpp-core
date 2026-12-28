@@ -9,8 +9,11 @@
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
+// hk-config v3.2.1, pinned to the commit. Only for the step script-reuse.
+import
+  "hk:/git/github.com/ray-manaloto/hk-config@3dd72e7212b6592797c04aa07b8301471db7b430/helpers.pkl"
 
-min_hk_version = "2.18.0"
+min_hk_version = "2.19.0"
 
 // Vendored upstream copies are checked byte for byte against upstream/manifest.json, and the repro
 // sources are kept as they were run; no step may rewrite either.
@@ -307,6 +310,8 @@ hooks {
     steps {
       ...linters
       ...lockCheck
+      // Compares the pushed commits with main, so it has nothing to do in the other hooks.
+      ["script-reuse"] = helpers.lintSteps()["script-reuse"]
     }
   }
   ["commit-msg"] {
