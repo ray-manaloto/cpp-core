@@ -2,53 +2,71 @@
 """A mutation test for the checker.
 
 `verify_audit.py` is only worth trusting if it **fails when it should**. This script breaks one
-thing at a time in the working tree - a count, a heading, a table, a fence, a link, a private
-path, the registry, a vendored file - and asserts that the right check fires and that the tree is
-restored afterwards.
+thing at a time in a detached scratch worktree - a count, a heading, a table, a fence, a link,
+a private path, the registry, a vendored file, an assembled module header - and asserts that the
+right check fires while the caller's working tree stays untouched.
 
-It mutates the tree in place, because the privacy scan derives its identity tokens from this
-repository's own git history and from the machine name, and a copy of the tree in a temporary
-directory would have neither.
+A detached git worktree shares this repository's git history and config (which the privacy scan
+derives its identity tokens from) without touching any file or timestamp in the real working
+tree, so concurrent builds, edits, and other audit commands never see a mutated tree.
 
 Stdlib only. No compiler, no CMake, no network.
 """
 
 from __future__ import annotations
 
-import fcntl
+import io
 import os
 import re
+import secrets
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
-from contextlib import contextmanager
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import measure
+from check_mise_lock import stop_group
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-VERIFIER = REPO_ROOT / "scripts" / "verify_audit.py"
 
-# The verifier is fast - about a second - but it reads the build artifacts, and a hang should
-# fail the mutation that caused it rather than stall the whole suite.
+# The verifier is fast - about a second - and a hang should fail the mutation that caused it
+# rather than stall the whole suite.
 VERIFIER_TIMEOUT = 60
+# Signals are deferred during registration and removal, so Git must also be bounded.
+GIT_TIMEOUT = 60
 
-PARKED = REPO_ROOT / "PARKED.md"
-DECISIONS = REPO_ROOT / "docs" / "cxx26-features-audit" / "decisions.md"
-OPEN_ITEMS = REPO_ROOT / "docs" / "cxx26-features-audit" / "open-items.md"
-AUDIT_README = REPO_ROOT / "docs" / "cxx26-features-audit" / "README.md"
-VENDORED = REPO_ROOT / "docs" / "cxx26-features-audit" / "upstream" / "fmt" / "base.h"
-MEASUREMENTS = REPO_ROOT / "docs" / "cxx26-features-audit" / "measurements.json"
-ACCEPTANCE = REPO_ROOT / "docs" / "cxx26-features-audit" / "acceptance.json"
-CITATIONS = REPO_ROOT / "docs" / "cxx26-features-audit" / "citations.json"
-INTERNAL_HPP = REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp"
-FORMAT_HPP = REPO_ROOT / "modules" / "logging" / "format.hpp"
-PROBE = REPO_ROOT / "scripts" / "_privacy_probe.tmp"
+PARKED_REL = Path("PARKED.md")
+DECISIONS_REL = Path("docs/cxx26-features-audit/decisions.md")
+OPEN_ITEMS_REL = Path("docs/cxx26-features-audit/open-items.md")
+AUDIT_README_REL = Path("docs/cxx26-features-audit/README.md")
+VENDORED_REL = Path("docs/cxx26-features-audit/upstream/fmt/base.h")
+MEASUREMENTS_REL = Path("docs/cxx26-features-audit/measurements.json")
+ACCEPTANCE_REL = Path("docs/cxx26-features-audit/acceptance.json")
+CITATIONS_REL = Path("docs/cxx26-features-audit/citations.json")
+INTERNAL_HPP_REL = Path("include/cpp-core/logging/internal.hpp")
+FORMAT_HPP_REL = Path("modules/logging/format.hpp")
+PROBE_REL = Path("scripts/_privacy_probe.tmp")
+
+MUTABLE_RELS = (
+    PARKED_REL,
+    DECISIONS_REL,
+    OPEN_ITEMS_REL,
+    AUDIT_README_REL,
+    VENDORED_REL,
+    MEASUREMENTS_REL,
+    ACCEPTANCE_REL,
+    CITATIONS_REL,
+    INTERNAL_HPP_REL,
+    FORMAT_HPP_REL,
+)
 
 
 def replace(path: Path, old: str, new: str) -> None:
@@ -73,99 +91,104 @@ def insert_after(path: Path, anchor: str, text: str) -> None:
     raise SystemExit(f"the mutation anchor is not in {path.name}: {anchor!r}")
 
 
-def mutate_counts() -> None:
+def mutate_counts(root: Path) -> None:
     # The count is derived, not typed: a tree that claims a different number must fail against
     # the registry. The number it claims is the registry's own, so it can only be wrong by
     # being changed - and 85 is neither the current count nor a historical one.
-    replace(PARKED, "**83 open items**", "**85 open items**")
+    replace(root / PARKED_REL, "**83 open items**", "**85 open items**")
 
 
-def mutate_dangling_id() -> None:
-    append(PARKED, "\nSee FMT-99 for the thing that does not exist.\n")
+def mutate_dangling_id(root: Path) -> None:
+    append(root / PARKED_REL, "\nSee FMT-99 for the thing that does not exist.\n")
 
 
-def mutate_decisions() -> None:
-    text = DECISIONS.read_text(encoding="utf-8")
+def mutate_decisions(root: Path) -> None:
+    decisions = root / DECISIONS_REL
+    text = decisions.read_text(encoding="utf-8")
     for line in text.split("\n"):
         if line.startswith("### ENV-3"):
-            DECISIONS.write_text(text.replace(line + "\n", "", 1), encoding="utf-8")
+            decisions.write_text(text.replace(line + "\n", "", 1), encoding="utf-8")
             return
     raise SystemExit("no ENV-3 heading in decisions.md")
 
 
-def mutate_split_table() -> None:
-    insert_after(OPEN_ITEMS, "| FMT-8 ", "\na paragraph in the middle of a table\n")
+def mutate_split_table(root: Path) -> None:
+    insert_after(
+        root / OPEN_ITEMS_REL, "| FMT-8 ", "\na paragraph in the middle of a table\n"
+    )
 
 
-def mutate_fence() -> None:
-    append(AUDIT_README, "\n```\n")
+def mutate_fence(root: Path) -> None:
+    append(root / AUDIT_README_REL, "\n```\n")
 
 
-def mutate_link() -> None:
+def mutate_link(root: Path) -> None:
     replace(
-        AUDIT_README,
+        root / AUDIT_README_REL,
         "[open-items.md](open-items.md)",
         "[open-items.md](open-items-missing.md)",
     )
 
 
-def mutate_privacy() -> None:
+def mutate_privacy(root: Path) -> None:
     # The probe is assembled from parts so that this file does not itself contain a home path -
     # the privacy scan reads the working tree, this file included.
     home = "/" + "Users" + "/someone/file.txt"
-    PROBE.write_text(f"a home path: {home}\n", encoding="utf-8")
+    (root / PROBE_REL).write_text(f"a home path: {home}\n", encoding="utf-8")
 
 
-def mutate_registry() -> None:
+def mutate_registry(root: Path) -> None:
     replace(
-        OPEN_ITEMS,
+        root / OPEN_ITEMS_REL,
         "Does `FMT_STATIC_FORMAT` compile on both toolchains?",
         "Does `FMT_STATIC_FORMAT` really compile on both toolchains?",
     )
 
 
-def mutate_parts() -> None:
-    text = AUDIT_README.read_text(encoding="utf-8")
+def mutate_parts(root: Path) -> None:
+    readme = root / AUDIT_README_REL
+    text = readme.read_text(encoding="utf-8")
     for line in text.split("\n"):
         if line.startswith("| 17 |"):
-            AUDIT_README.write_text(text.replace(line + "\n", "", 1), encoding="utf-8")
+            readme.write_text(text.replace(line + "\n", "", 1), encoding="utf-8")
             return
     raise SystemExit("no part 17 row in the audit README")
 
 
-def mutate_upstream() -> None:
-    with VENDORED.open("a", encoding="utf-8") as handle:
+def mutate_upstream(root: Path) -> None:
+    with (root / VENDORED_REL).open("a", encoding="utf-8") as handle:
         handle.write("\n// a byte that is not upstream's\n")
 
 
-def mutate_contradiction() -> None:
+def mutate_contradiction(root: Path) -> None:
     insert_after(
-        OPEN_ITEMS,
+        root / OPEN_ITEMS_REL,
         "| FMT-8 ",
         "| FMT-9 | Does the vcpkg `quill` port have an external-fmt feature? | a compile |",
     )
 
 
-def mutate_measurements() -> None:
+def mutate_measurements(root: Path) -> None:
     # The baseline is a derived artifact. A number in it that no longer matches the tree is
     # exactly what the staleness check exists to catch.
-    text = MEASUREMENTS.read_text(encoding="utf-8")
+    measurements = root / MEASUREMENTS_REL
+    text = measurements.read_text(encoding="utf-8")
     match = re.search(r'"code_lines": (\d+),', text)
     if not match:
-        raise SystemExit(f"no code_lines entry in {MEASUREMENTS.name}")
+        raise SystemExit(f"no code_lines entry in {measurements.name}")
     current = int(match.group(1))
     replace(
-        MEASUREMENTS,
+        measurements,
         f'"code_lines": {current},',
         f'"code_lines": {current + 1},',
     )
 
 
-def mutate_acceptance() -> None:
+def mutate_acceptance(root: Path) -> None:
     # The bar is a standard, and a standard can be tightened. Pretending it demands zero
     # untested exported functions must fail against a tree that has four.
     replace(
-        ACCEPTANCE,
+        root / ACCEPTANCE_REL,
         '"metric": "api.exported_functions_untested",\n'
         '      "kind": "ceiling",\n'
         '      "threshold": 4,',
@@ -175,42 +198,421 @@ def mutate_acceptance() -> None:
     )
 
 
-def mutate_citation_anchor() -> None:
+def mutate_citation_anchor(root: Path) -> None:
     # The citation anchor is a derived artifact: a hash of what every cited line says. A
     # hash that no longer matches the source it describes is exactly what the check exists
     # to catch - and this is the same comparison a line of source moving under a citation
     # makes, with the source left alone.
-    text = CITATIONS.read_text(encoding="utf-8")
+    citations = root / CITATIONS_REL
+    text = citations.read_text(encoding="utf-8")
     for line in text.split("\n"):
         if '"sha256:' in line:
-            CITATIONS.write_text(
+            citations.write_text(
                 text.replace(line, line.replace("sha256:", "sha256:0"), 1), "utf-8"
             )
             return
     raise SystemExit("no hash in citations.json")
 
 
-def mutate_internal_header_include() -> None:
+def mutate_internal_header_include(root: Path) -> None:
     # Replacing line 1 preserves the physical line count so read_coverage_share stays 1.0 and
     # the acceptance failure comes specifically from interface.standard_library_includes > 0.
     replace(
-        INTERNAL_HPP,
+        root / INTERNAL_HPP_REL,
         "// cpp-core: the interface between the logging module and its implementation.",
         "#include <vector>",
     )
 
 
-def mutate_format_header_include() -> None:
-    # Same in-place single-line replacement on the assembled module-private formatter.
+def mutate_format_header_include(root: Path) -> None:
+    # Same single-line replacement on the assembled module-private formatter.
     replace(
-        FORMAT_HPP,
+        root / FORMAT_HPP_REL,
         "// cpp-core: the module-private formatting helpers of the logging module.",
         "#include <vector>",
     )
 
 
+class Interrupted(BaseException):
+    """Raised from the signal handler so the scratch worktree is always removed."""
+
+
+def _interrupt(signum: int, _frame: Any) -> None:
+    raise Interrupted(f"interrupted by signal {signum}")
+
+
+@contextmanager
+def _signal_handlers(handler: Callable[[int, Any], None]) -> Generator[None]:
+    """Restore both handlers, including when installing the second one fails."""
+    previous: dict[int, Any] = {}
+    try:
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous[signum] = signal.signal(signum, handler)
+        yield
+    finally:
+        for signum, old_handler in previous.items():
+            signal.signal(signum, old_handler)
+
+
+@contextmanager
+def defer_signals() -> Generator[list[int]]:
+    """Remember the first interruption while Git owns a lifecycle operation."""
+    deferred: list[int] = []
+
+    def defer(signum: int, _frame: Any) -> None:
+        if not deferred:
+            deferred.append(signum)
+
+    with _signal_handlers(defer):
+        yield deferred
+
+
+LOCAL_GIT_ENV_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_PREFIX",
+    "GIT_SUPER_PREFIX",
+    "GIT_GRAFT_FILE",
+    "GIT_SHALLOW_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_QUARANTINE_PATH",
+)
+
+
+def _clean_git_env() -> dict[str, str]:
+    """Strip repo-location overrides while preserving config-injection vars like GIT_CONFIG_COUNT."""
+    env = os.environ.copy()
+    for key in LOCAL_GIT_ENV_VARS:
+        env.pop(key, None)
+    return env
+
+
+def _run_git(
+    repo_root: Path, *args: str, env: dict[str, str], check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    with subprocess.Popen(
+        ["git", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args],
+        cwd=repo_root,
+        env=env,
+        # A terminal Ctrl-C reaches the suite, which defers it during add/remove.
+        # Let Git finish its own registration changes before handling that signal.
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=GIT_TIMEOUT)
+        except BaseException:
+            # A checkout filter can outlive Git and continue writing into scratch.
+            stop_group(process)
+            raise
+    result = subprocess.CompletedProcess(
+        process.args, process.returncode, stdout, stderr
+    )
+    if check:
+        result.check_returncode()
+    return result
+
+
+def _git_worktree_paths(repo_root: Path, env: dict[str, str]) -> set[str]:
+    result = _run_git(repo_root, "worktree", "list", "--porcelain", "-z", env=env)
+    return {
+        field.removeprefix("worktree ")
+        for field in result.stdout.split("\0")
+        if field.startswith("worktree ")
+    }
+
+
+def _ensure_within_root(path: Path, root: Path) -> None:
+    """Refuse to write or unlink when a destination's resolved parent escapes `root`."""
+    resolved_root = root.resolve()
+    resolved_parent = path.parent.resolve(strict=False)
+    if not resolved_parent.is_relative_to(resolved_root):
+        raise ValueError(
+            f"refusing to touch path whose parent escapes scratch root: {path}"
+        )
+
+
+def _copy_entry(src: Path, dst: Path, *, source_root: Path, dest_root: Path) -> bool:
+    """Mirror one file or safe in-repo symlink into `dest_root`. Returns False when skipped."""
+    _ensure_within_root(dst, dest_root)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_within_root(dst, dest_root)
+    if dst.is_symlink() or dst.exists():
+        if dst.is_dir() and not dst.is_symlink():
+            shutil.rmtree(dst)
+        else:
+            dst.unlink()
+    if src.is_symlink():
+        raw_target = os.readlink(src)
+        resolved_source_root = source_root.resolve()
+        resolved_target = src.resolve(strict=False)
+        stays_inside = not os.path.isabs(raw_target) and resolved_target.is_relative_to(
+            resolved_source_root
+        )
+        if stays_inside:
+            dst.symlink_to(raw_target)
+            return True
+        # Never recreate an absolute or escaping symlink inside the scratch worktree.
+        if src.is_file():
+            shutil.copy2(src.resolve(), dst)
+            return True
+        return False
+    if src.is_file():
+        shutil.copy2(src, dst)
+        return True
+    return False
+
+
+def _remove_entry(path: Path, *, dest_root: Path) -> None:
+    _ensure_within_root(path, dest_root)
+    if path.is_symlink() or path.exists():
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
+def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
+    """Mirror uncommitted edits from source into dest without writing anything in source."""
+    # Mirror staged additions/deletions into dest's index so `git ls-files` matches source.
+    cached = _run_git(
+        source,
+        "diff",
+        "--cached",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        "HEAD",
+        env=env,
+    )
+    tokens = cached.stdout.split("\0")
+    index = 0
+    while index + 1 < len(tokens):
+        status = tokens[index]
+        rel = tokens[index + 1]
+        index += 2
+        if not status or not rel:
+            continue
+        src = source / rel
+        dst = dest / rel
+        if status.startswith("D"):
+            _run_git(
+                dest, "rm", "-f", "--quiet", "--ignore-unmatch", "--", rel, env=env
+            )
+        elif (
+            status.startswith("A")
+            and (src.is_symlink() or src.exists())
+            and _copy_entry(src, dst, source_root=source, dest_root=dest)
+        ):
+            _run_git(dest, "add", "-f", "--", rel, env=env)
+
+    # Mirror all working-tree differences from HEAD (staged or unstaged).
+    diff = _run_git(
+        source, "diff", "--name-only", "--no-renames", "-z", "HEAD", env=env
+    )
+    for rel in diff.stdout.split("\0"):
+        if not rel:
+            continue
+        src = source / rel
+        dst = dest / rel
+        if src.is_symlink() or src.exists():
+            _copy_entry(src, dst, source_root=source, dest_root=dest)
+        else:
+            _remove_entry(dst, dest_root=dest)
+
+    # Mirror intent-to-add (`git add -N`) entries that `git diff --cached` omits so
+    # `git ls-files` in dest matches source.
+    source_tracked = {
+        rel
+        for rel in _run_git(source, "ls-files", "-z", env=env).stdout.split("\0")
+        if rel
+    }
+    dest_tracked = {
+        rel
+        for rel in _run_git(dest, "ls-files", "-z", env=env).stdout.split("\0")
+        if rel
+    }
+    for rel in sorted(source_tracked - dest_tracked):
+        src = source / rel
+        dst = dest / rel
+        if (src.is_symlink() or src.exists()) and _copy_entry(
+            src, dst, source_root=source, dest_root=dest
+        ):
+            _run_git(dest, "add", "-N", "-f", "--", rel, env=env)
+
+    # Mirror untracked non-ignored files (the privacy scan inspects these too). Skip `.audit`
+    # (which may be a symlink to a shared directory) and any unreadable or vanishing file.
+    untracked = _run_git(
+        source, "ls-files", "-z", "--others", "--exclude-standard", env=env
+    )
+    for rel in untracked.stdout.split("\0"):
+        if not rel or rel == ".audit" or rel.startswith(".audit/"):
+            continue
+        src = source / rel
+        if src.is_symlink() or src.exists():
+            try:
+                _copy_entry(src, dest / rel, source_root=source, dest_root=dest)
+            except OSError as exc:
+                print(
+                    f"  note  skipping unreadable untracked file {rel}: {exc}",
+                    file=sys.stderr,
+                )
+
+    # Mirror optional local privacy patterns file (dereferenced into a real dest/.audit dir).
+    patterns = source / ".audit" / "privacy-patterns.txt"
+    if patterns.is_file():
+        dest_audit = dest / ".audit"
+        if dest_audit.is_symlink():
+            dest_audit.unlink()
+        dest_audit.mkdir(parents=True, exist_ok=True)
+        dest_patterns = dest_audit / "privacy-patterns.txt"
+        # A tracked symlink can already occupy the leaf after checkout.
+        _copy_entry(
+            patterns.resolve(), dest_patterns, source_root=source, dest_root=dest
+        )
+
+
+def _remove_scratch_worktree(
+    repo_root: Path,
+    worktree: Path | None,
+    tmp_dir: Path | None,
+    env: dict[str, str],
+) -> None:
+    # Git can remove a missing, locked registration with two --force flags.
+    # Only address our exact path, never prune or edit shared Git metadata.
+    if worktree is not None:
+        args = ("worktree", "remove", "--force", "--force", str(worktree))
+        try:
+            _run_git(repo_root, *args, env=env, check=False)
+        except subprocess.TimeoutExpired:
+            # As for a nonzero exit, remove files and recheck the registration below.
+            print(
+                "  note  git worktree remove timed out, checking cleanup",
+                file=sys.stderr,
+            )
+    if tmp_dir is not None and tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    if worktree is not None and str(worktree) in _git_worktree_paths(repo_root, env):
+        _run_git(repo_root, *args, env=env)
+
+
+@contextmanager
+def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
+    """Create a detached mirror with interruptible tests and protected setup and cleanup."""
+    env = _clean_git_env()
+    tmp_dir: Path | None = None
+    worktree: Path | None = None
+    exc_in_flight = False
+    # Start deferring before acquiring resources. The inner handler is restored
+    # before entering the outer finally, even when the test body raises.
+    with defer_signals() as deferred:
+        try:
+            tmp_dir = Path(tempfile.mkdtemp(prefix="cpp-core-audit-test-")).resolve()
+            worktree = tmp_dir / f"wt-{os.getpid()}-{secrets.token_hex(4)}"
+            result = _run_git(
+                repo_root,
+                "worktree",
+                "add",
+                "--detach",
+                str(worktree),
+                "HEAD",
+                env=env,
+                check=False,
+            )
+            with _signal_handlers(_interrupt):
+                if deferred:
+                    raise Interrupted(f"interrupted by signal {deferred.pop()}")
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        f"git worktree add failed ({result.returncode}): {result.stderr.strip()}"
+                    )
+                sync_working_tree(repo_root, worktree, env)
+                yield worktree
+        except BaseException:
+            exc_in_flight = True
+            raise
+        finally:
+            _remove_scratch_worktree(repo_root, worktree, tmp_dir, env)
+            if deferred and exc_in_flight:
+                print(
+                    f"  note  interrupted by signal {deferred[0]} during cleanup",
+                    file=sys.stderr,
+                )
+    if deferred:
+        raise Interrupted(f"interrupted by signal {deferred[0]}")
+
+
+def _ensure_scratch_targets_contained(root: Path) -> None:
+    """Ensure every mutation target, probe, and parent directory resolves strictly inside `root`."""
+    resolved_root = root.resolve()
+    for rel in (*MUTABLE_RELS, PROBE_REL):
+        target = root / rel
+        _ensure_within_root(target, resolved_root)
+        if target.is_symlink():
+            resolved = target.resolve(strict=False)
+            if not resolved.is_relative_to(resolved_root):
+                if target.is_file():
+                    content = target.read_bytes()
+                    target.unlink()
+                    target.write_bytes(content)
+                else:
+                    raise ValueError(
+                        f"refusing to mutate symlink escaping scratch root: {target}"
+                    )
+        elif target.exists() and not target.resolve().is_relative_to(resolved_root):
+            raise ValueError(
+                f"refusing to mutate target escaping scratch root: {target}"
+            )
+
+
+def snapshot_scratch(root: Path) -> dict[Path, bytes | None]:
+    _ensure_scratch_targets_contained(root)
+    return {
+        root / rel: (root / rel).read_bytes() if (root / rel).exists() else None
+        for rel in MUTABLE_RELS
+    }
+
+
+def reset_scratch(root: Path, saved: dict[Path, bytes | None]) -> None:
+    for path, content in saved.items():
+        if content is None:
+            path.unlink(missing_ok=True)
+        elif not path.exists() or path.read_bytes() != content:
+            path.write_bytes(content)
+    (root / PROBE_REL).unlink(missing_ok=True)
+
+
+def run_verifier(root: Path) -> tuple[int, str]:
+    # A bounded run inside the scratch worktree.
+    try:
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "verify_audit.py")],
+            cwd=root,
+            env=_clean_git_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=VERIFIER_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as expired:
+        stdout = expired.stdout or b""
+        stderr = expired.stderr or b""
+        output = (stdout + stderr).decode("utf-8", errors="replace")
+        return 1, f"the verifier did not finish within {VERIFIER_TIMEOUT}s\n{output}"
+    return result.returncode, result.stdout + result.stderr
+
+
 def check_measure_invariants() -> list[str]:
-    """Pure logic checks for scripts/measure.py helpers without mutating the tree."""
+    """Pure logic checks for scripts/measure.py and scratch-worktree isolation."""
     problems: list[str] = []
 
     dep_106 = {
@@ -285,51 +687,6 @@ def check_measure_invariants() -> list[str]:
     if measure.is_project_header("format.hpp", tracked_headers=frozenset()):
         problems.append("untracked header on disk was misclassified as project-owned")
 
-    # A second SIGINT arriving mid-restore must be deferred until every saved file and probe
-    # has been restored, then reported cleanly to the caller.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        first = tmp_dir / "first.hpp"
-        second = tmp_dir / "second.hpp"
-        tmp_probe = tmp_dir / "probe.tmp"
-        first.write_bytes(b"mutated-first\n")
-        second.write_bytes(b"mutated-second\n")
-        tmp_probe.write_bytes(b"probe\n")
-        fired_signal = False
-
-        def interrupting_writer(path: Path, content: bytes) -> None:
-            nonlocal fired_signal
-            write_atomically(path, content)
-            if path == first and not fired_signal:
-                fired_signal = True
-                signal.raise_signal(signal.SIGINT)
-
-        before_handler = signal.getsignal(signal.SIGINT)
-        try:
-            deferred = restore(
-                {first: b"original-first\n", second: b"original-second\n"},
-                probe=tmp_probe,
-                writer=interrupting_writer,
-            )
-        except (Interrupted, KeyboardInterrupt):
-            problems.append("restore() was aborted mid-loop by a second SIGINT")
-        else:
-            if deferred != signal.SIGINT:
-                problems.append(
-                    f"restore() did not record deferred SIGINT: {deferred!r}"
-                )
-            if (
-                first.read_bytes() != b"original-first\n"
-                or second.read_bytes() != b"original-second\n"
-            ):
-                problems.append("restore() left files unrestored after mid-loop SIGINT")
-            if tmp_probe.exists():
-                problems.append(
-                    "restore() did not unlink probe file after mid-loop SIGINT"
-                )
-            if signal.getsignal(signal.SIGINT) != before_handler:
-                problems.append("restore() did not restore previous SIGINT handler")
-
     # Standalone consumer tests must stay out of library.per_file while remaining in
     # audit_coverage and consumer_test_per_file.
     if "tests/consumer/installed_logging.cpp" in snapshot_now["library"]["per_file"]:
@@ -345,10 +702,266 @@ def check_measure_invariants() -> list[str]:
     ):
         problems.append("consumer test missing from audit_coverage.per_file")
 
+    # Verify scratch_worktree() mirrors uncommitted edits (including partial renames,
+    # force-added ignored files, intent-to-add files, absolute external symlinks, and a symlinked
+    # .audit directory), preserves GIT_CONFIG_COUNT, never mutates source files or mtimes, and
+    # removes only its own detached worktree without swallowing real Interrupted signals.
+    class _SimulatedAbort(Exception):
+        pass
+
+    with tempfile.TemporaryDirectory(prefix="cpp-core-wt-check-") as tmp:
+        tmp_root = Path(tmp).resolve()
+        source_repo = tmp_root / "repo"
+        source_repo.mkdir()
+        env = _clean_git_env()
+        for cfg_var in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+            env.pop(cfg_var, None)
+        env["GIT_CONFIG_GLOBAL"] = os.devnull
+        env["GIT_CONFIG_SYSTEM"] = os.devnull
+        _run_git(source_repo, "init", env=env)
+        _run_git(source_repo, "config", "user.name", "Test User", env=env)
+        _run_git(source_repo, "config", "user.email", "test@example.com", env=env)
+        (source_repo / ".gitignore").write_text(
+            "ignored.tmp\n.audit/\nbuild/*\n!build/unignored.txt\n", encoding="utf-8"
+        )
+        tracked = source_repo / "tracked.hpp"
+        tracked.write_text("// original\n", encoding="utf-8")
+        renamed_old = source_repo / "old_name.md"
+        renamed_old.write_text("rename target content\n", encoding="utf-8")
+        _run_git(
+            source_repo, "add", ".gitignore", "tracked.hpp", "old_name.md", env=env
+        )
+        _run_git(source_repo, "commit", "--no-gpg-sign", "-m", "init", env=env)
+        # Register an unrelated worktree whose directory goes missing; teardown must NOT prune it.
+        foreign_wt = tmp_root / "foreign-missing-wt"
+        _run_git(
+            source_repo, "worktree", "add", "--detach", str(foreign_wt), "HEAD", env=env
+        )
+        shutil.rmtree(foreign_wt)
+        # Uncommitted edit, partial rename, force-added ignore, intent-to-add (`git add -N`),
+        # absolute external file symlink, and a symlinked `.audit` directory.
+        tracked.write_text("// dirty uncommitted edit\n", encoding="utf-8")
+        renamed_new = source_repo / "new_name.md"
+        renamed_old.rename(renamed_new)
+        _run_git(source_repo, "add", "new_name.md", env=env)
+        ignored_forced = source_repo / "ignored.tmp"
+        ignored_forced.write_text("forced\n", encoding="utf-8")
+        _run_git(source_repo, "add", "-f", "ignored.tmp", env=env)
+        intent_file = source_repo / "intent.hpp"
+        intent_file.write_text("// intent-to-add\n", encoding="utf-8")
+        _run_git(source_repo, "add", "-N", "intent.hpp", env=env)
+        external_file = tmp_root / "outside-secret.txt"
+        external_file.write_text("do-not-mutate\n", encoding="utf-8")
+        (source_repo / "abs_link.txt").symlink_to(external_file)
+        shared_audit_dir = tmp_root / "shared-audit"
+        shared_audit_dir.mkdir()
+        (shared_audit_dir / "privacy-patterns.txt").write_text(
+            "synthetic-token\n", encoding="utf-8"
+        )
+        (source_repo / ".audit").symlink_to(shared_audit_dir)
+        build_dir = source_repo / "build"
+        build_dir.mkdir()
+        (build_dir / "ignored.o").write_text("ignored\n", encoding="utf-8")
+        (build_dir / "unignored.txt").write_text(
+            "unignored-build-file\n", encoding="utf-8"
+        )
+        before_mtime = tracked.stat().st_mtime_ns
+        before_worktrees = _git_worktree_paths(source_repo, env)
+
+        seen_scratch: Path | None = None
+        cleanup_stderr = io.StringIO()
+        real_remove = _remove_scratch_worktree
+
+        def _remove_with_signal(
+            repo_root: Path,
+            wt: Path | None,
+            tmp_dir: Path | None,
+            git_env: dict[str, str],
+        ) -> None:
+            signal.raise_signal(signal.SIGINT)
+            real_remove(repo_root, wt, tmp_dir, git_env)
+
+        try:
+            with (
+                redirect_stderr(cleanup_stderr),
+                patch.object(
+                    sys.modules[__name__],
+                    "_remove_scratch_worktree",
+                    side_effect=_remove_with_signal,
+                ),
+                scratch_worktree(source_repo) as scratch,
+            ):
+                seen_scratch = scratch
+                if (scratch / "tracked.hpp").read_text(
+                    encoding="utf-8"
+                ) != "// dirty uncommitted edit\n":
+                    problems.append(
+                        "scratch_worktree() did not mirror uncommitted edit"
+                    )
+                if (scratch / "old_name.md").exists():
+                    problems.append(
+                        "scratch_worktree() retained old path after partial rename"
+                    )
+                if not (scratch / "new_name.md").exists():
+                    problems.append(
+                        "scratch_worktree() missed new path after partial rename"
+                    )
+                ls_files = _run_git(scratch, "ls-files", env=env).stdout.splitlines()
+                if "ignored.tmp" not in ls_files:
+                    problems.append(
+                        "scratch_worktree() did not mirror force-added ignored file"
+                    )
+                if "intent.hpp" not in ls_files:
+                    problems.append(
+                        "scratch_worktree() did not mirror intent-to-add (git add -N) file"
+                    )
+                if (scratch / "build" / "ignored.o").exists():
+                    problems.append("scratch_worktree() copied gitignored build/ file")
+                unignored_build = scratch / "build" / "unignored.txt"
+                if (
+                    not unignored_build.is_file()
+                    or unignored_build.read_text(encoding="utf-8")
+                    != "unignored-build-file\n"
+                ):
+                    problems.append(
+                        "scratch_worktree() skipped untracked non-ignored build/ file"
+                    )
+                abs_copy = scratch / "abs_link.txt"
+                if abs_copy.is_symlink() or not abs_copy.is_file():
+                    problems.append(
+                        "scratch_worktree() recreated an absolute symlink instead of dereferencing it"
+                    )
+                abs_copy.write_text("mutated-in-scratch\n", encoding="utf-8")
+                parked_link = scratch / PARKED_REL
+                parked_link.symlink_to(external_file)
+                _ensure_scratch_targets_contained(scratch)
+                if parked_link.is_symlink() or not parked_link.is_file():
+                    problems.append(
+                        "_ensure_scratch_targets_contained() failed to dereference escaping PARKED.md symlink"
+                    )
+                parked_link.write_text("mutated-parked\n", encoding="utf-8")
+                mirrored_audit = scratch / ".audit"
+                mirrored_patterns = mirrored_audit / "privacy-patterns.txt"
+                if (
+                    mirrored_audit.is_symlink()
+                    or not mirrored_patterns.is_file()
+                    or mirrored_patterns.read_text(encoding="utf-8")
+                    != "synthetic-token\n"
+                ):
+                    problems.append(
+                        "scratch_worktree() did not isolate symlinked .audit/privacy-patterns.txt"
+                    )
+                # Checkout can also supply a symlink at the leaf. Resync must
+                # replace it without copying through it to the original file.
+                mirrored_patterns.unlink()
+                mirrored_patterns.symlink_to(external_file)
+                sync_working_tree(source_repo, scratch, env)
+                if (
+                    mirrored_patterns.is_symlink()
+                    or mirrored_patterns.read_text(encoding="utf-8")
+                    != "synthetic-token\n"
+                ):
+                    problems.append("scratch mirror followed the privacy-pattern link")
+                (scratch / "tracked.hpp").write_text(
+                    "#include <vector>\n", encoding="utf-8"
+                )
+                raise _SimulatedAbort("simulated abort")
+        except _SimulatedAbort:
+            pass
+
+        if f"interrupted by signal {signal.SIGINT}" not in cleanup_stderr.getvalue():
+            problems.append(
+                "scratch_worktree() silently dropped deferred signal during cleanup while exception was in flight"
+            )
+
+        if external_file.read_text(encoding="utf-8") != "do-not-mutate\n":
+            problems.append("scratch_worktree() mutated external symlink target")
+        if tracked.read_text(encoding="utf-8") != "// dirty uncommitted edit\n":
+            problems.append("scratch_worktree() modified source repo file")
+        if tracked.stat().st_mtime_ns != before_mtime:
+            problems.append("scratch_worktree() altered source repo mtime")
+        if seen_scratch is None or seen_scratch.exists():
+            problems.append("scratch_worktree() leaked directory after abort")
+        after_worktrees = _git_worktree_paths(source_repo, env)
+        if after_worktrees != before_worktrees:
+            problems.append(
+                f"scratch_worktree() altered worktree registrations: {after_worktrees!r} != {before_worktrees!r}"
+            )
+        # A missing locked registration must be removed without pruning its neighbor.
+        locked_wt = tmp_root / "locked-scratch-wt"
+        _run_git(
+            source_repo, "worktree", "add", "--detach", str(locked_wt), "HEAD", env=env
+        )
+        _run_git(source_repo, "worktree", "lock", str(locked_wt), env=env)
+        shutil.rmtree(locked_wt)
+        real_git = _run_git
+        timed_out = False
+
+        def _stall_first_remove(
+            repo: Path, *args: str, **kwargs: Any
+        ) -> subprocess.CompletedProcess[str]:
+            nonlocal timed_out
+            if args[:2] == ("worktree", "remove") and not timed_out:
+                timed_out = True
+                raise subprocess.TimeoutExpired(args, GIT_TIMEOUT)
+            return real_git(repo, *args, **kwargs)
+
+        with (
+            redirect_stderr(cleanup_stderr),
+            patch.object(
+                sys.modules[__name__], "_run_git", side_effect=_stall_first_remove
+            ),
+        ):
+            _remove_scratch_worktree(source_repo, locked_wt, None, env)
+        if not timed_out:
+            problems.append("did not exercise the worktree removal timeout")
+        if _git_worktree_paths(source_repo, env) != before_worktrees:
+            problems.append(
+                "_remove_scratch_worktree() failed targeted cleanup of locked missing worktree or pruned foreign worktree"
+            )
+
+    # Verify _clean_git_env() strips repository-location overrides while preserving GIT_CONFIG_COUNT.
+    old_git_dir = os.environ.get("GIT_DIR")
+    old_cfg_count = os.environ.get("GIT_CONFIG_COUNT")
+    try:
+        os.environ["GIT_DIR"] = "/tmp/fake-git-dir"
+        os.environ["GIT_CONFIG_COUNT"] = "1"
+        cleaned_env = _clean_git_env()
+        if "GIT_DIR" in cleaned_env:
+            problems.append("_clean_git_env() did not strip GIT_DIR")
+        if cleaned_env.get("GIT_CONFIG_COUNT") != "1":
+            problems.append("_clean_git_env() stripped GIT_CONFIG_COUNT")
+    finally:
+        if old_git_dir is None:
+            os.environ.pop("GIT_DIR", None)
+        else:
+            os.environ["GIT_DIR"] = old_git_dir
+        if old_cfg_count is None:
+            os.environ.pop("GIT_CONFIG_COUNT", None)
+        else:
+            os.environ["GIT_CONFIG_COUNT"] = old_cfg_count
+
+    # Verify defer_signals() suppresses SIGINT until teardown completes and restores handlers.
+    before_handler = signal.getsignal(signal.SIGINT)
+    completed = False
+    try:
+        with defer_signals() as deferred:
+            signal.raise_signal(signal.SIGINT)
+            completed = True
+    except (Interrupted, KeyboardInterrupt):
+        problems.append("defer_signals() did not defer SIGINT")
+    else:
+        if not completed or deferred != [signal.SIGINT]:
+            problems.append(
+                f"defer_signals() recorded unexpected signals: {deferred!r}"
+            )
+        if signal.getsignal(signal.SIGINT) != before_handler:
+            problems.append("defer_signals() did not restore previous SIGINT handler")
+
     return problems
 
 
-MUTATIONS: list[tuple[str, Callable[[], None], str | None]] = [
+MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     (
         "the counts the prose claims are the counts the registry holds",
         mutate_counts,
@@ -384,232 +997,57 @@ MUTATIONS: list[tuple[str, Callable[[], None], str | None]] = [
 ]
 
 
-def run_verifier() -> tuple[int, str]:
-    # A bounded run. If the verifier hangs, the mutation fails loudly instead of the suite
-    # hanging with it - and the tree is still restored, because the timeout unwinds here.
-    try:
-        result = subprocess.run(
-            [sys.executable, str(VERIFIER)],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=VERIFIER_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired as expired:
-        stdout = expired.stdout or b""
-        stderr = expired.stderr or b""
-        output = (stdout + stderr).decode("utf-8", errors="replace")
-        return 1, f"the verifier did not finish within {VERIFIER_TIMEOUT}s\n{output}"
-    return result.returncode, result.stdout + result.stderr
-
-
-def git_status() -> str:
-    result = subprocess.run(
-        ["git", "status", "--porcelain"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stdout.strip()
-
-
-# The only files a mutation may touch. The restore writes these back byte for byte - it does NOT
-# use `git checkout`, which would revert every uncommitted change in the tree, including the
-# work being tested.
-MUTABLE = [
-    PARKED,
-    DECISIONS,
-    OPEN_ITEMS,
-    AUDIT_README,
-    VENDORED,
-    MEASUREMENTS,
-    ACCEPTANCE,
-    CITATIONS,
-    INTERNAL_HPP,
-    FORMAT_HPP,
-]
-
-
-def snapshot() -> dict[Path, bytes | None]:
-    return {path: path.read_bytes() if path.exists() else None for path in MUTABLE}
-
-
-def write_atomically(path: Path, content: bytes) -> None:
-    """Write a file so that an interruption can never leave it truncated.
-
-    `path.write_bytes` opens with "wb", which truncates first and writes second. A signal
-    arriving between the two leaves a zero-byte file - and that is exactly what happened here:
-    the test was interrupted mid-restore and left `PARKED.md` empty. The file is written to a
-    sibling temporary path and then moved into place with `os.replace`, which is atomic on
-    POSIX: the target is either the old file or the new one, never a half-written one.
-    """
-    temporary = path.with_name(path.name + ".restore-tmp")
-    try:
-        with temporary.open("wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def restore(
-    saved: dict[Path, bytes | None],
-    *,
-    probe: Path = PROBE,
-    writer: Callable[[Path, bytes], None] = write_atomically,
-) -> int | None:
-    """Restore every mutable file while deferring SIGINT and SIGTERM until the loop finishes.
-
-    Returns the first deferred signal number (if any) so the caller can stop cleanly once all
-    files are back on disk.
-    """
-    deferred: int | None = None
-    previous: list[tuple[int, Any]] = []
-
-    def defer(signum: int, _frame: Any) -> None:
-        nonlocal deferred
-        if deferred is None:
-            deferred = signum
-
-    try:
-        for signal_number in (signal.SIGTERM, signal.SIGINT):
-            try:
-                previous.append((signal_number, signal.signal(signal_number, defer)))
-            except (ValueError, OSError):
-                pass
-        for path, content in saved.items():
-            if content is None:
-                path.unlink(missing_ok=True)
-            else:
-                writer(path, content)
-        probe.unlink(missing_ok=True)
-    finally:
-        for signal_number, handler in previous:
-            try:
-                signal.signal(signal_number, handler)
-            except (ValueError, OSError):
-                pass
-    return deferred
-
-
-class Interrupted(BaseException):
-    """Raised from the signal handler, so that the restore still runs."""
-
-
-def install_signal_handlers() -> None:
-    """Make SIGTERM and SIGINT unwind through the `finally`, so the tree is restored.
-
-    By default a SIGTERM terminates the process immediately: no `finally`, no restore, and the
-    mutation stays in the tree. That is how a tracked file was left empty once already.
-    """
-
-    def handler(signum, frame):
-        raise Interrupted(f"interrupted by signal {signum}")
-
-    for signal_number in (signal.SIGTERM, signal.SIGINT):
-        try:
-            signal.signal(signal_number, handler)
-        except (ValueError, OSError):
-            # Not the main thread, or the platform does not allow it. The atomic write still
-            # protects the tree; only the promptness of the restore is lost.
-            pass
-
-
-def git_dir() -> Path:
-    result = subprocess.run(
-        ["git", "rev-parse", "--git-dir"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    raw = Path(result.stdout.strip())
-    return raw if raw.is_absolute() else (REPO_ROOT / raw).resolve()
-
-
-@contextmanager
-def mutation_lock():
-    """Serialize in-place tree mutations per worktree so concurrent audit runs cannot race."""
-    lock_path = git_dir() / "audit-mutation.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-
 def main() -> int:
-    install_signal_handlers()
-    try:
-        with mutation_lock():
-            return _run_suite()
-    except Interrupted as error:
-        print(f"\n  {error}")
-        return 130
-
-
-def _run_suite() -> int:
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, _interrupt)
     print(f"{len(MUTATIONS)} mutations, each of which must make the verifier fail\n")
 
     passed = 0
-    failures = []
-    interrupted = None
-    invariant_problems = check_measure_invariants()
-    if invariant_problems:
-        for problem in invariant_problems:
-            print(f"  FAIL  measure invariants: {problem}")
-            failures.append(f"measure invariants: {problem}")
-    else:
-        print("  ok    measure depfile-guard and fallback invariants")
+    failures: list[str] = []
+    interrupted: Interrupted | None = None
 
-    for expected, mutate, detail in MUTATIONS:
-        mutate_name = getattr(mutate, "__name__", repr(mutate))
-        label = f"{expected} ({mutate_name})" if detail else expected
-        before = git_status()
-        saved = snapshot()
-        try:
-            mutate()
-            code, output = run_verifier()
-            # The verifier prints "  FAIL  <name>" for a failing check and "  ok    <name>" for a
-            # passing one, so the name alone is not enough to tell which happened.
-            fired = f"FAIL  {expected}" in output and (
-                detail is None or detail in output
-            )
-            if code != 0 and fired:
-                print(f"  ok    {label}")
-                passed += 1
-            else:
-                print(f"  FAIL  {label}")
-                if code == 0:
-                    failures.append(f"{label}: the verifier exited 0")
-                else:
-                    failures.append(
-                        f"{label}: the verifier failed, but not on this check"
+    try:
+        invariant_problems = check_measure_invariants()
+        if invariant_problems:
+            for problem in invariant_problems:
+                print(f"  FAIL  measure invariants: {problem}")
+                failures.append(f"measure invariants: {problem}")
+        else:
+            print("  ok    measure and scratch-worktree invariants")
+
+        with scratch_worktree(REPO_ROOT) as worktree:
+            saved = snapshot_scratch(worktree)
+            for expected, mutate, detail in MUTATIONS:
+                mutate_name = getattr(mutate, "__name__", repr(mutate))
+                label = f"{expected} ({mutate_name})" if detail else expected
+                try:
+                    mutate(worktree)
+                    code, output = run_verifier(worktree)
+                    # The verifier prints "  FAIL  <name>" for a failing check and "  ok    <name>"
+                    # for a passing one, so the name alone is not enough to tell which happened.
+                    fired = f"FAIL  {expected}" in output and (
+                        detail is None or detail in output
                     )
-        except Interrupted as error:
-            # The tree is restored by the `finally` below; then the run stops, because the
-            # interruption is not a failure of the checker.
-            interrupted = error
-            print(f"  interrupted during: {label}")
-        finally:
-            deferred_signal = restore(saved)
-            if deferred_signal is not None and interrupted is None:
-                interrupted = Interrupted(f"interrupted by signal {deferred_signal}")
-        if git_status() != before:
-            failures.append(f"{label}: the tree was not restored")
-        if interrupted is not None:
-            break
+                    if code != 0 and fired:
+                        print(f"  ok    {label}")
+                        passed += 1
+                    else:
+                        print(f"  FAIL  {label}")
+                        if code == 0:
+                            failures.append(f"{label}: the verifier exited 0")
+                        else:
+                            failures.append(
+                                f"{label}: the verifier failed, but not on this check"
+                            )
+                finally:
+                    reset_scratch(worktree, saved)
+    except Interrupted as error:
+        interrupted = error
 
     print()
     if interrupted is not None:
         print(f"  {interrupted}")
-        print("  the tree was restored before the run stopped")
+        print("  scratch worktree removed; working tree was never modified")
         return 130
     if failures:
         for failure in failures:
@@ -617,7 +1055,7 @@ def _run_suite() -> int:
         print(f"\n{passed}/{len(MUTATIONS)} mutations detected")
         return 1
     print(
-        f"{passed}/{len(MUTATIONS)} mutations detected, and the tree was restored every time"
+        f"{passed}/{len(MUTATIONS)} mutations detected in a scratch worktree; working tree untouched"
     )
     return 0
 
