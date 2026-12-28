@@ -23,7 +23,7 @@ lychee = "0.24.2"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.
 node = "26.15.1"
 # Renovate itself, for its renovate-config-validator (hk step renovate-config). Runs on the node above.
-# aube's trust policy refuses @yarnpkg/libzip 3.2.2 (via @yarnpkg/core 4.9.1, which needs ^3.2.2):
+# aube's trust policy refuses @yarnpkg/libzip 3.2.2 (via @yarnpkg/core 4.9.3, which needs ^3.2.2):
 # yarnbot published 3.2.0 and 3.2.1 with npm provenance; a maintainer account published 3.2.2
 # without it. Its code change from 3.2.1, three parentPath fields in ZipFS.js, is in the source at
 # the upstream tag @yarnpkg/libzip/3.2.2 (yarnpkg/berry #6889, the TypeScript 5.9 bump), so that
