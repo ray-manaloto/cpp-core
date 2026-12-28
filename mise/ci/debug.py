@@ -257,7 +257,29 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
     check_tests(json.loads(listing)["tests"], passed)
 
 
-def run_preset(preset: str) -> None:
+def analyze_sources(driver: Path, build: Path, sources: set[Path], config: str) -> None:
+    # CMake also lists libc++'s std and std.compat modules from the toolchain.
+    units = sorted(path for path in sources if path.is_relative_to(ROOT))
+    if not units or not config.strip():
+        raise ValueError("clang-tidy needs project sources and the shared profile")
+    # The fork's module files and reflection flags need its own front end.
+    tidy = executable(driver.with_name("clang-tidy"))
+    failures = []
+    for unit in units:
+        # A failed matcher in one translation unit must not hide later findings.
+        name = unit.relative_to(ROOT)
+        print(f"Analyzing {name}", flush=True)
+        code = subprocess.run(
+            [tidy, "--quiet", "-p", build, "--config=" + config, unit], check=False
+        ).returncode
+        if code:
+            reason = f"signal {-code}" if code < 0 else f"exit {code}"
+            failures.append(f"{name} ({reason})")
+    if failures:
+        raise ValueError("clang-tidy failed for " + ", ".join(failures))
+
+
+def run_preset(preset: str, *, analyze: bool = False) -> None:
     print(f"Checking {preset}", flush=True)
     family = preset.removesuffix("-debug")
     vcpkg = installed("github:microsoft/vcpkg-tool")
@@ -323,6 +345,10 @@ def run_preset(preset: str) -> None:
         f"{count} project C++ commands use -std=c++26",
         flush=True,
     )
+    if analyze:
+        analyze_sources(
+            compiler.cxx, build, sources, os.environ["CPP_CORE_TIDY_CONFIG"]
+        )
 
 
 def clean_head() -> str:
@@ -375,12 +401,17 @@ def write_template(head: str, report: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--preset", help="CI only: run a single debug workflow")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preset", help="CI only: run a single debug workflow")
+    mode.add_argument("--analyze", action="store_true", help="run the hk analysis hook")
     args = parser.parse_args()
     os.chdir(ROOT)
     os.environ.update(
         MISE_AUTO_INSTALL="0", MISE_NOT_FOUND_AUTO_INSTALL="0", MISE_OFFLINE="1"
     )
+    if args.analyze:
+        run_preset("p2996-debug", analyze=True)
+        return
     if args.preset is not None:
         run_preset(args.preset)
         return

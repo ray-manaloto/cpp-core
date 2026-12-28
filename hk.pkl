@@ -9,7 +9,7 @@
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
-// hk-config v3.2.1, pinned to the commit. Only for the step script-reuse.
+// hk-config v3.2.1 supplies the shared clang-tidy profile and script-reuse.
 import
   "hk:/git/github.com/ray-manaloto/hk-config@3dd72e7212b6592797c04aa07b8301471db7b430/helpers.pkl"
 
@@ -286,6 +286,19 @@ steps {
 }
 
 hooks {
+  // The module is assembled in the build tree. The validated CMake source
+  // list includes that unit, whereas the tracked logging.cppm is a fragment.
+  ["cpp-analyze"] {
+    steps {
+      ["clang-tidy"] {
+        env { ["CPP_CORE_TIDY_CONFIG"] = helpers.clangTidyConfig }
+        check = new CommandSpec {
+          command = "python3 -I -B mise/ci/debug.py --analyze"
+          effect = "read"
+        }
+      }
+    }
+  }
   ["check"] {
     steps {
       ...lockCheck

@@ -93,6 +93,16 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
 
+### Static analysis
+
+Run `mise run cpp:analyze` to build and test `p2996-debug`, verify the compilation database
+against the CMake File API, then run the shared hk-config checks with the matching
+clang-p2996 `clang-tidy`. This includes the assembled logging module and the generated
+catalog. Each translation unit runs independently. Findings and analyzer crashes fail
+the command after it reports the remaining units. The compiler-free `hk check` stays separate.
+The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
+tracks the affected units and reproduction steps.
+
 ### Logging
 
 Two logging paths share one quill logger: the **module path** and the **catalog path**.
