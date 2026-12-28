@@ -107,10 +107,11 @@ class Evidence(unittest.TestCase):
         row = '[{"requested_version":"21.1","version":"21.10","active":true,"installed":true}]'
         with (
             patch.object(debug, "installed"),
-            patch.object(debug, "output", return_value=row),
+            patch.object(debug, "output", return_value=row) as out,
             self.assertRaisesRegex(ValueError, "exact installed"),
         ):
             debug.fork()
+        out.assert_called_once_with("mise", "ls", "--current", "--json", debug.FORK)
 
     def test_changed_head_prevents_guard_call(self):
         with (

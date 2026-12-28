@@ -13,6 +13,47 @@ run = "mise run hk_check ::: verify ::: doctor"
 description = "Run all CI checks in parallel"
 run = "mise run hk_check ::: verify ::: doctor"
 
+# The shared validate contract (same gate everywhere): CI runs this task, and global pre-push hooks
+# run the same halves (`hk` checks + `mise doctor project`). DOTFILES_DOCTOR_SCOPE=repo skips
+# live-host checks from the global config so the gate depends only on the branch, and asserts that
+# both `debug-presets` and `hk-validate` actually ran and passed.
+[validate]
+description = "Repo validity gate: hk check --all, mise/ci unit tests, and repo-scoped mise doctor project"
+shell = "bash -eo pipefail -c"
+run = [
+  "hk check --all",
+  "python3 -I -B -m unittest discover -s mise/ci -p test_debug.py",
+  '''
+DOTFILES_DOCTOR_SCOPE=repo mise doctor project --json | python3 -I -B -c '
+import json, sys
+data = json.load(sys.stdin)
+errors = data.get("errors") or []
+raw_checks = data.get("checks")
+if not isinstance(raw_checks, list):
+    sys.exit("mise doctor project returned malformed checks list")
+failed = [
+    c for c in raw_checks
+    if c.get("status") not in ("pass", "skipped", "warn")
+]
+for check in failed:
+    name = check.get("name", "<unknown>")
+    status = check.get("status", "<unknown>")
+    msg = check.get("message") or ""
+    hint = check.get("hint") or ""
+    print(f"FAIL {name} ({status}): {msg} {hint}".strip(), file=sys.stderr)
+if errors:
+    sys.exit(f"mise doctor project reported errors: {errors}")
+if failed:
+    sys.exit(f"{len(failed)} project doctor check(s) failed")
+for name in ("debug-presets", "hk-validate"):
+    statuses = [c.get("status") for c in raw_checks if c.get("name") == name]
+    if statuses != ["pass"]:
+        sys.exit(f"required project doctor check {name!r} statuses={statuses!r}")
+print(f"mise doctor project passed ({len(raw_checks)} checks; debug-presets=pass, hk-validate=pass)")
+'
+''',
+]
+
 # Lint via hk
 [lint]
 description = "Lint all files with hk"

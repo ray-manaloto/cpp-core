@@ -14,7 +14,7 @@
 
 #:schema https://mise.jdx.dev/schema/mise.json
 
-min_version = "2026.11.13"
+min_version = "2026.12.18"
 
 # Per cpp-core's D102 (2026-11-24, derived from the user-global tools rule; overturns 2026-11-15), developer
 # tools live at user/global
@@ -124,3 +124,11 @@ if ver(hk) < ver(floor):
 '''
 hint = "Import hk:/Config.pkl and hk:/Builtins.pkl in hk.pkl, and keep the global mise hk pin at or above min_hk_version."
 timeout = "5s"
+
+# Config validity is a doctor check so the pre-push `mise doctor project` that dotfiles-v2's global
+# git config runs in every repo enforces it too (shared validate contract, same gate everywhere).
+[doctor.checks.hk-validate]
+description = "hk.pkl evaluates cleanly with zero warnings"
+run = "hk validate --deny-warnings"
+hint = "Run `hk validate --deny-warnings` to see the errors or warnings."
+timeout = "60s"

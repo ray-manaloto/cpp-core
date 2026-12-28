@@ -4,11 +4,11 @@
 # ref: https://mise.jdx.dev/configuration.html
 #:schema https://mise.jdx.dev/schema/mise.json
 
-min_version = "2026.11.13"
+min_version = "2026.12.18"
 
 [tools]
 # CMake workflow presets and their standalone vcpkg toolchain.
-cmake = "4.5.1"
+cmake = "4.5.2"
 ninja = "1.13.2"
 "github:microsoft/vcpkg-tool" = { version = "2026-11-30", additional_asset_patterns = [
   "vcpkg-standalone-bundle.tar.gz",
@@ -17,32 +17,32 @@ ninja = "1.13.2"
 
 betterleaks = "2.0.3"
 hk = "2.19.0"
-arbitre = "3.1.0"
-kingfisher = "2.18.1"
+arbitre = "3.2.0"
+kingfisher = "2.25.0"
 lychee = "0.24.2"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.
-node = "26.13.1"
+node = "26.15.1"
 # Renovate itself, for its renovate-config-validator (hk step renovate-config). Runs on the node above.
-# aube's trust policy refuses @yarnpkg/libzip 3.2.2 (via @yarnpkg/core 4.9.1, which needs ^3.2.2):
+# aube's trust policy refuses @yarnpkg/libzip 3.2.2 (via @yarnpkg/core 4.9.3, which needs ^3.2.2):
 # yarnbot published 3.2.0 and 3.2.1 with npm provenance; a maintainer account published 3.2.2
 # without it. Its code change from 3.2.1, three parentPath fields in ZipFS.js, is in the source at
 # the upstream tag @yarnpkg/libzip/3.2.2 (yarnpkg/berry #6889, the TypeScript 5.9 bump), so that
 # one version, and no other, is exempt. The dependency graph is locked under .github/ci/.mise/locks/.
-"npm:renovate" = { version = "44.239.1", trust_policy_excludes = [
+"npm:renovate" = { version = "45.57.0", trust_policy_excludes = [
   "@yarnpkg/libzip@3.2.2",
 ] }
-osv-scanner = "2.7.1"
-pkl = "0.33.1"
-prettier = "3.10.1"
-ruff = { version = "0.17.5", minimum_release_age = "0s" }
-rumdl = { version = "0.3.4", minimum_release_age = "0s" }
-shellcheck = { version = "0.11.0", minimum_release_age = "0s" }
-shfmt = { version = "3.14.1", minimum_release_age = "0s" }
-tombi = "1.11.2"
-ty = { version = "0.0.104", minimum_release_age = "0s" }
-typos = "1.52.2"
-uv = "0.13.9"
-zizmor = "1.32.0"
+osv-scanner = "2.8.1"
+pkl = "0.33.2"
+prettier = "3.10.3"
+ruff = { version = "0.17.8", minimum_release_age = "0s" }
+rumdl = { version = "0.4.4", minimum_release_age = "0s" }
+shellcheck = { version = "0.12.0", minimum_release_age = "0s" }
+shfmt = { version = "3.15.0", minimum_release_age = "0s" }
+tombi = "1.12.10"
+ty = { version = "1.5.0", minimum_release_age = "0s" }
+typos = "1.53.0"
+uv = "0.14.0"
+zizmor = "1.33.1"
 
 [settings]
 lockfile = true
