@@ -615,12 +615,9 @@ def measure() -> dict:
             "library_lines_cited_specifically": library_cited,
             "library_lines_cited_whole_file": library_whole_file,
             "library_lines_seen": library_seen,
-            "specific_share": round(library_cited / library_total, 3)
-            if library_total
-            else 0,
-            "seen_share": round(library_seen / library_total, 3)
-            if library_total
-            else 0,
+            # Acceptance must see even a single unread line.
+            "specific_share": library_cited / library_total if library_total else 0,
+            "seen_share": library_seen / library_total if library_total else 0,
             "per_file": dict(sorted(citation_totals.items())),
         },
         "dependencies": include_closure("logging"),

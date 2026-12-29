@@ -55,6 +55,7 @@ CITATIONS_REL = Path("docs/cxx26-features-audit/citations.json")
 INTERNAL_HPP_REL = Path("include/cpp-core/logging/internal.hpp")
 FORMAT_HPP_REL = Path("modules/logging/format.hpp")
 PROBE_REL = Path("scripts/_privacy_probe.tmp")
+MODULE_PROBE_REL = Path("modules/exec/_audit_probe.cpp")
 EXEC_PROBE = Path("build/exec-probe")
 
 MUTABLE_RELS = (
@@ -68,6 +69,7 @@ MUTABLE_RELS = (
     CITATIONS_REL,
     INTERNAL_HPP_REL,
     FORMAT_HPP_REL,
+    MODULE_PROBE_REL,
     EXEC_PROBE / "CMakeCache.txt",
     EXEC_PROBE / "exec.ddi.d",
 )
@@ -200,6 +202,11 @@ def mutate_acceptance(root: Path) -> None:
         '      "kind": "ceiling",\n'
         '      "threshold": 0,',
     )
+
+
+def mutate_unread_module(root: Path) -> None:
+    # One uncited line must lower reading coverage even in a large library.
+    (root / MODULE_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
 
 
 def mutate_exec_headers(root: Path) -> None:
@@ -1043,6 +1050,7 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     ("the committed registry is up to date", mutate_registry, None),
     ("the committed measurement baseline is up to date", mutate_measurements, None),
     ("the acceptance bar holds", mutate_acceptance, None),
+    ("the acceptance bar holds", mutate_unread_module, "audit.read_coverage_share:"),
     (
         "the acceptance bar holds",
         mutate_exec_headers,

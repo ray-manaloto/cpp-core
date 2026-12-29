@@ -22,6 +22,7 @@ module;
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
 #elif defined(__APPLE__)
 #include <sys/event.h>
@@ -69,6 +70,54 @@ int probe(int fd, bool writing = false) noexcept {
   if (rc < 0 || (p.revents & (POLLNVAL | POLLERR)))
     return -1;
   return p.revents & ((writing ? POLLOUT : POLLIN) | POLLHUP);
+}
+
+#ifdef __APPLE__
+constexpr unsigned folder_loss = NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE;
+#endif
+
+// Like probe(), return a negative value on failure, zero for a stale hint
+// and a positive value for a change. Only the owner reads this descriptor.
+int folder_event(int fd) noexcept {
+#ifdef __linux__
+  // Drain at least the queued batch, including any trailing watch loss.
+  // A continuous stream of new events must not monopolize the owner.
+  int remaining{};
+  int result;
+  do {
+    result = ::ioctl(fd, FIONREAD, &remaining);
+  } while (result < 0 && errno == EINTR);
+  while (result >= 0 && remaining > 0) {
+    alignas(inotify_event) char events[4096];
+    auto const got = ::read(fd, events, sizeof(events));
+    if (got < 0 && errno == EINTR)
+      continue;
+    if (got <= 0)
+      return got < 0 && errno != EAGAIN ? -1 : result;
+    for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
+      inotify_event event{};
+      std::memcpy(&event, events + pos, sizeof(event));
+      if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
+        return -1;
+      pos += static_cast<long>(sizeof(event) + event.len);
+    }
+    remaining -= static_cast<int>(got);
+    result = 1;
+  }
+  return result;
+#elif defined(__APPLE__)
+  struct kevent event{};
+  timespec timeout{};
+  int got;
+  do {
+    got = ::kevent(fd, nullptr, 0, &event, 1, &timeout);
+  } while (got < 0 && errno == EINTR);
+  if (got < 0 && errno == EAGAIN)
+    return 0;
+  if (got > 0 && ((event.flags & EV_ERROR) || (event.fflags & folder_loss)))
+    return -1;
+  return got;
+#endif
 }
 
 struct action {
@@ -379,34 +428,13 @@ struct loop::impl {
         return;
       }
       if (a.index == limits.handles + 2) {
-        // A directory notification belongs to this wait. Do not leave it
-        // readable for a follower that rearms before another change.
-        int const fd = ch.stream->native_handle();
-        long got{};
-        do {
-#ifdef __linux__
-          alignas(inotify_event) char events[4096];
-          got = ::read(fd, events, sizeof(events));
-          for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
-            inotify_event event{};
-            std::memcpy(&event, events + pos, sizeof(event));
-            if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
-              ch.lost = true;
-            pos += static_cast<long>(sizeof(event) + event.len);
-          }
-#elif defined(__APPLE__)
-          struct kevent event{};
-          timespec timeout{};
-          got = ::kevent(fd, nullptr, 0, &event, 1, &timeout);
-          if (got > 0 && ((event.flags & EV_ERROR) || (event.fflags & (NOTE_RENAME | NOTE_DELETE))))
-            ch.lost = true;
-#endif
-        } while (got < 0 && errno == EINTR);
-        if (!got || (got < 0 && errno == EAGAIN)) {
+        auto const change = folder_event(ch.stream->native_handle());
+        if (!change) {
           watch(a);
           return;
         }
-        if (got < 0 || ch.lost) {
+        if (change < 0) {
+          ch.lost = true;
           a.slot.finish(id, error::bad_handle);
           return;
         }
@@ -582,8 +610,7 @@ auto loop::folder(char const *path) noexcept -> registration {
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
   if (directory.fd < 0)
     return {io_error()};
-  int fd = observe(static_cast<uintptr_t>(directory.fd), EVFILT_VNODE,
-                   NOTE_WRITE | NOTE_DELETE | NOTE_RENAME);
+  int fd = observe(static_cast<uintptr_t>(directory.fd), EVFILT_VNODE, NOTE_WRITE | folder_loss);
   if (fd < 0)
     return {io_error()};
 #endif

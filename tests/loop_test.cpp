@@ -15,6 +15,7 @@ import com.rsm.exec;
 #include <poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -46,6 +47,8 @@ namespace {
 // Apply each fault only to the calling test thread and the selected operation.
 thread_local int refuse_descriptor = -1;
 thread_local int poll_failure{};
+thread_local int folder_failure{};
+thread_local int change_after_read = -1;
 thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
 } // namespace
 extern "C" {
@@ -71,11 +74,22 @@ int __wrap_poll(pollfd *fds, nfds_t count, int timeout) {
   return __real_poll(fds, count, timeout);
 }
 ssize_t __wrap_read(int fd, void *data, std::size_t size) {
+  if (folder_failure && size == 4096) {
+    errno = folder_failure;
+    folder_failure = 0;
+    return -1;
+  }
   if (drain_notification && size == 4096) {
     drain_notification = false;
     (void)__real_read(fd, data, size);
   }
-  return __real_read(fd, data, size);
+  auto const got = __real_read(fd, data, size);
+  if (got > 0 && size == 4096 && change_after_read >= 0) {
+    if (::mkdirat(change_after_read, "during", 0700))
+      std::abort();
+    change_after_read = -1;
+  }
+  return got;
 }
 int __wrap_socketpair(int domain, int type, int protocol, int *fds) {
   if (refuse_socketpair) {
@@ -378,7 +392,16 @@ suite loop_tests = [] {
     drain_notification = true;
     expect(reactor.run_one() == error::none && !drain_notification && !changed.out.calls);
     expect(::unlinkat(dir, "entry", 0) == 0);
-    expect(reactor.run_one() == error::none && changed.ended());
+    change_after_read = dir;
+    folder_failure = EINTR;
+    expect(reactor.run_one() == error::none && !folder_failure && change_after_read == -1 &&
+           changed.ended());
+    pending follow(reactor.read(folder.key));
+    expect(reactor.poll() == error::none && follow.ended());
+    pending next(reactor.read(folder.key));
+    expect(::unlinkat(dir, "during", AT_REMOVEDIR) == 0);
+    folder_failure = EIO;
+    expect(reactor.run_one() == error::none && !folder_failure && next.ended(error::bad_handle));
     expect(reactor.remove(folder.key) == error::none);
     ::close(dir);
     ::rmdir(path);
@@ -453,6 +476,46 @@ suite loop_tests = [] {
     count_allocations = false;
     expect(e == error::none && observed == 1 && out.calls == 1 && !heap_requests);
     expect(reactor.remove(h.key) == error::none);
+  };
+
+  "a folder burst belongs to one wait including a final removal"_test = [] {
+    for (bool remove : {false, true}) {
+      char path[] = "/tmp/exec-burst-XXXXXX";
+      if (!::mkdtemp(path))
+        std::abort();
+      int dir = ::open(path, O_RDONLY | O_DIRECTORY);
+      loop reactor({});
+      auto watch = reactor.folder(path);
+      expect(watch.result == error::none);
+      pending first(reactor.read(watch.key));
+      // Alternating create/delete cannot coalesce. On Linux this queues
+      // more than one 4 KiB read, before the optional loss of the watch.
+      for (int i = 0; i < 80; ++i) {
+        int fd = ::openat(dir, "entry", O_CREAT | O_EXCL | O_WRONLY, 0600);
+        if (fd < 0 || ::close(fd) || ::unlinkat(dir, "entry", 0))
+          std::abort();
+      }
+      ::close(dir);
+      if (remove)
+        expect(::rmdir(path) == 0);
+      heap_requests = 0;
+      count_allocations = true;
+      auto e = reactor.poll();
+      pending next(reactor.read(watch.key));
+      auto again = reactor.poll();
+      count_allocations = false;
+      expect(e == error::none && again == error::none && !heap_requests);
+      expect(first.ended(remove ? error::bad_handle : error::none));
+      if (remove) {
+        expect(next.ended(error::bad_handle));
+      } else {
+        expect(!next.out.calls);
+        expect(::rmdir(path) == 0);
+        expect(reactor.poll() == error::none && next.ended(error::bad_handle));
+      }
+      expect(reactor.remove(watch.key) == error::none);
+      reactor.close();
+    }
   };
 
   "losing the watched folder ends the wait with an error"_test = [] {
