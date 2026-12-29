@@ -1,7 +1,7 @@
 # hk-based checks (already parallelized by hk)
 
 [hk_check]
-alias = "hk:check"
+alias = ["hk:check", "lint"]
 description = "Run all hk checks (format + lint)"
 run = "hk check --all"
 
