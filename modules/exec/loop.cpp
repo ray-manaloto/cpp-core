@@ -97,8 +97,8 @@ template <class T> struct reserved {
   explicit reserved(action &a) noexcept : where(&a) {}
   template <class U> reserved(reserved<U> other) noexcept : where(other.where) {}
   auto allocate(std::size_t n) -> T * {
-    if (alignof(T) > alignof(std::max_align_t) || n > sizeof(action::data) / sizeof(T) ||
-        n > where->limit / sizeof(T))
+    auto const bytes = where->limit < sizeof(action::data) ? where->limit : sizeof(action::data);
+    if (alignof(T) > alignof(std::max_align_t) || n > bytes / sizeof(T))
       throw short_wait{where->kind};
     return reinterpret_cast<T *>(where->data);
   }
