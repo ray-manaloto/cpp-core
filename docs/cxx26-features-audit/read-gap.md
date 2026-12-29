@@ -354,7 +354,7 @@ describes.
 | `tests/loop_test.cpp:1003-1069` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
 | `tests/loop_test.cpp:1070-1119` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
 | `tests/loop_test.cpp:1120-1164` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
-| `tests/loop_test.cpp:1165-1290` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. |
+| `tests/loop_test.cpp:1165-1293` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. |
 
 ## 12. What the pass changed in the other parts
 

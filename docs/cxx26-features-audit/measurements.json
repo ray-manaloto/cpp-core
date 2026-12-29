@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 4036,
+    "library_lines_cited_specifically": 4039,
     "library_lines_cited_whole_file": 1512,
-    "library_lines_seen": 4036,
-    "library_source_lines": 4036,
+    "library_lines_seen": 4039,
+    "library_source_lines": 4039,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -231,8 +231,8 @@
         "whole_file_cited": true
       },
       "tests/loop_test.cpp": {
-        "cited_lines": 1290,
-        "source_lines": 1290,
+        "cited_lines": 1293,
+        "source_lines": 1293,
         "whole_file_cited": false
       },
       "vcpkg.json": {
@@ -453,9 +453,9 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 1581,
-    "all_test_to_production_ratio": 0.895,
-    "code_lines": 3248,
+    "all_test_lines": 1584,
+    "all_test_to_production_ratio": 0.897,
+    "code_lines": 3251,
     "consumer_test_files": 2,
     "consumer_test_lines": 99,
     "consumer_test_per_file": {
@@ -482,12 +482,12 @@
       "src/reflection_demo.cpp": 15,
       "tests/exec_test.cpp": 144,
       "tests/logging_test.cpp": 116,
-      "tests/loop_test.cpp": 1222
+      "tests/loop_test.cpp": 1225
     },
     "production_code_lines": 1766,
     "test_files": 3,
-    "test_lines": 1482,
-    "test_to_library_ratio": 0.456
+    "test_lines": 1485,
+    "test_to_library_ratio": 0.457
   },
   "macros": {
     "cib_call_site_list": [

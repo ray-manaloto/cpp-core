@@ -1187,7 +1187,10 @@ suite loop_tests = [] {
            !wait.out.calls);
     expect(::rmdir(path) == 0);
     struct stat st{};
-    expect(::fstat(held, &st) == 0 && st.st_nlink == 0);
+    expect(::fstat(held, &st) == 0);
+#ifdef __linux__
+    expect(st.st_nlink == 0);
+#endif
     expect(::stat(path, &st) < 0 && errno == ENOENT);
     pending guard(reactor.safety_after(150));
     expect(reactor.run_one() == error::none);
