@@ -21,7 +21,7 @@ template <class Source> struct sender {
                                      execution::set_stopped_t()>;
   Source source;
 
-  template <class Receiver> struct operation {
+  template <class Receiver> struct operation : completion {
     using operation_state_concept = execution::operation_state_tag;
 
     struct interrupt {
@@ -34,12 +34,12 @@ template <class Source> struct sender {
     Receiver receiver;
     std::optional<execution::stop_callback_for_t<token, interrupt>> callback;
 
-    static bool stopped(void *state) noexcept {
+    static bool stopped(completion *state) noexcept {
       auto &self = *static_cast<operation *>(state);
       return execution::get_stop_token(execution::get_env(self.receiver)).stop_requested();
     }
 
-    static void finish(void *state, error result) noexcept {
+    static void finish(completion *state, error result) noexcept {
       auto &self = *static_cast<operation *>(state);
       self.callback.reset(); // A later stop cannot touch this source.
       if (result == error::cancelled) {
@@ -58,14 +58,15 @@ template <class Source> struct sender {
         finish(this, error::cancelled);
         return;
       }
-      source.start({this, finish, stopped});
+      source.start(*this);
     }
   };
 
   template <execution::receiver Receiver> auto connect(Receiver receiver) const
     noexcept(std::is_nothrow_copy_constructible_v<Source> &&
              std::is_nothrow_move_constructible_v<Receiver>) -> operation<Receiver> {
-    return {source, std::move(receiver), {}};
+    using state = operation<Receiver>;
+    return {{state::finish, state::stopped}, source, std::move(receiver), {}};
   }
 };
 

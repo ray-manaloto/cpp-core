@@ -66,6 +66,7 @@ suite exec_tests = [] {
     auto second = ex::connect(wait, receiver{b});
     auto third = ex::connect(wait, receiver{c});
     ex::start(first);
+    expect(!place.stopping());
     ex::start(second);
     expect(b.failure == loop::error::already_waiting);
     expect(place.cancel());
@@ -123,6 +124,35 @@ suite exec_tests = [] {
     place.reset();
     stop.request_stop();
     expect(out.stops == 1 && out.values == 0);
+  };
+
+  "a receiver cannot arm a place during destruction"_test = [] {
+    std::optional<loop::wait_slot> place{std::in_place};
+    outcome first, second;
+    auto wait = loop::sender{place->wait()};
+    auto rearm = ex::connect(wait, receiver{second});
+    auto op =
+      ex::connect(wait | ex::upon_stopped([&]() noexcept { ex::start(rearm); }), receiver{first});
+    ex::start(op);
+    place.reset();
+    expect(first.values == 1 && second.failure == loop::error::closed);
+  };
+
+  "reused storage resumes its tickets and refuses to wrap"_test = [] {
+    std::optional<loop::wait_slot> place{std::in_place, ~0ULL - 2};
+    outcome out;
+    auto first = ex::connect(loop::sender{place->wait()}, receiver{out});
+    ex::start(first);
+    auto const old = place->ticket();
+    expect(place->finish(old));
+    place.emplace(old.generation);
+    auto next = ex::connect(loop::sender{place->wait()}, receiver{out});
+    ex::start(next);
+    expect(!place->finish(old) && place->finish(place->ticket()));
+    auto last = ex::connect(loop::sender{place->wait()}, receiver{out});
+    ex::start(last);
+    expect(!place->pending() && !place->stopping());
+    expect(out.values == 2 && out.failure == loop::error::exhausted);
   };
 };
 

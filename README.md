@@ -108,7 +108,9 @@ After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)`
 
 Create, start, finish and destroy each `wait_slot` on its owning thread. The slot and the
 connected operation must stay at stable addresses until delivery. Keep the ticket from
-the start of a wait for its completion. A stop request can come from another thread.
+the start of a wait for its completion. When reconstructing a slot in the same storage
+while old answers can still arrive, pass its last ticket's generation to the constructor.
+A stop request can come from another thread.
 The owner still finishes the cancelled wait, then the receiver can reuse its place.
 
 ### Logging

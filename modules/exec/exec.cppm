@@ -15,16 +15,17 @@ enum class error {
 
 // A reactor retains this reference, never the receiver or its captures.
 struct completion {
-  void *state;
-  void (*deliver)(void *operation, error result) noexcept;
-  bool (*stop_requested)(void *operation) noexcept;
+  void (*deliver)(completion *operation, error result) noexcept;
+  bool (*stop_requested)(completion *operation) noexcept;
 
-  void operator()(error result) const noexcept { deliver(state, result); }
+  void operator()(error result) noexcept { deliver(this, result); }
 };
 
 class wait_slot {
 public:
   wait_slot() = default;
+  // If reusing the same storage, resume after its last issued ticket.
+  explicit wait_slot(unsigned long long last) noexcept : generation_(last) {}
   wait_slot(wait_slot const &) = delete;
   auto operator=(wait_slot const &) -> wait_slot & = delete;
 
@@ -42,14 +43,14 @@ public:
   };
 
   [[nodiscard]] auto ticket() const noexcept -> id { return {this, generation_}; }
-  [[nodiscard]] bool pending() const noexcept { return current_.state != nullptr; }
+  [[nodiscard]] bool pending() const noexcept { return current_ != nullptr; }
   [[nodiscard]] bool stopping() const noexcept {
-    return pending() && (cancelled_ || current_.stop_requested(current_.state));
+    return pending() && (cancelled_ || current_->stop_requested(current_));
   }
 
   // The caller keeps the operation alive until delivery. A cancelled engine wait
   // still owns its place until the engine acknowledges it.
-  [[nodiscard]] auto arm(completion next) noexcept -> error {
+  [[nodiscard]] auto arm(completion &next) noexcept -> error {
     if (owner_ != thread()) {
       return error::wrong_thread;
     }
@@ -63,7 +64,7 @@ public:
       return error::exhausted;
     }
     ++generation_;
-    current_ = next;
+    current_ = &next;
     return error::none;
   }
 
@@ -83,15 +84,15 @@ public:
     if (stopping()) {
       result = error::cancelled;
     }
-    current_ = {};
+    current_ = nullptr;
     cancelled_ = false;
-    previous(result); // May immediately arm this place again or destroy it.
+    (*previous)(result); // May immediately arm this place again or destroy it.
     return true;
   }
 
   struct source {
     wait_slot *slot;
-    void start(completion next) const noexcept {
+    void start(completion &next) const noexcept {
       if (auto e = slot->arm(next); e != error::none) {
         next(e);
       }
@@ -108,7 +109,7 @@ private:
   }
 
   void const *const owner_ = thread();
-  completion current_{};
+  completion *current_{};
   unsigned long long generation_{};
   bool cancelled_{};
   bool closing_{};
