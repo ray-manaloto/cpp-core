@@ -99,7 +99,9 @@ See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dep
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
 `cmake --workflow --preset p2996-exec-debug` for `exec` alone. To build both together, configure
 a separate build directory with `-DCPP_CORE_COMPONENTS='logging;exec'`. The audit measures each
-component in its own build directory so the logging header count stays comparable.
+component in its own build directory. Each compiler checks the separate header ceilings
+in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
+identify which library supplied the new headers and which feature uses them.
 
 After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
 `cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.

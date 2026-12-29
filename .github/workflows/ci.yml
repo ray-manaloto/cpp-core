@@ -148,6 +148,8 @@ jobs:
         run: |
           python3 -I -B mise/ci/debug.py --preset "$PRESET"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
+      - name: Check the logging and exec header ceilings for this compiler
+        run: python3 -I -B scripts/measure.py --header-ceilings
       - name: Verify installed logging and exec packages separately
         env:
           MISE_AUTO_INSTALL: "0"

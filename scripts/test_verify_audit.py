@@ -16,6 +16,7 @@ Stdlib only. No compiler, no CMake, no network.
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import secrets
@@ -54,6 +55,7 @@ CITATIONS_REL = Path("docs/cxx26-features-audit/citations.json")
 INTERNAL_HPP_REL = Path("include/cpp-core/logging/internal.hpp")
 FORMAT_HPP_REL = Path("modules/logging/format.hpp")
 PROBE_REL = Path("scripts/_privacy_probe.tmp")
+EXEC_PROBE = Path("build/exec-probe")
 
 MUTABLE_RELS = (
     PARKED_REL,
@@ -66,6 +68,8 @@ MUTABLE_RELS = (
     CITATIONS_REL,
     INTERNAL_HPP_REL,
     FORMAT_HPP_REL,
+    EXEC_PROBE / "CMakeCache.txt",
+    EXEC_PROBE / "exec.ddi.d",
 )
 
 
@@ -195,6 +199,21 @@ def mutate_acceptance(root: Path) -> None:
         '"metric": "api.exported_functions_untested",\n'
         '      "kind": "ceiling",\n'
         '      "threshold": 0,',
+    )
+
+
+def mutate_exec_headers(root: Path) -> None:
+    bar = json.loads((root / ACCEPTANCE_REL).read_bytes())
+    ceiling = next(
+        rule["threshold"]
+        for rule in bar["constraints"]
+        if rule["metric"] == "exec_dependencies.reached_headers"
+    )
+    tree = root / EXEC_PROBE
+    tree.mkdir(parents=True)
+    (tree / "CMakeCache.txt").write_text("CPP_CORE_COMPONENTS:STRING=exec\n")
+    (tree / "exec.ddi.d").write_text(
+        " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(ceiling + 1))
     )
 
 
@@ -684,11 +703,24 @@ def check_measure_invariants() -> list[str]:
     # Configure-only fallback must not crash acceptance_metrics() with missing depfile keys.
     snapshot_now = measure.measure()
     snapshot_now["dependencies"] = fallback_77
+    snapshot_now["exec_dependencies"] = dep_107
     metrics = measure.acceptance_metrics(snapshot_now)
     if "dependencies.reached_headers" in metrics:
         problems.append(
             "configure-only fallback unexpectedly populated depfile acceptance metrics"
         )
+    if metrics.get("exec_dependencies.reached_headers") != 107:
+        problems.append("exec acceptance depends on a logging build")
+    # An unbuilt checkout defers artifact checks. A compiler job must have
+    # both sets of depfiles, even when a configure-only fallback is available.
+    snapshot_now["exec_dependencies"] = unavailable
+    for required in (False, True):
+        report = measure.check_acceptance(snapshot_now, header_ceilings=required)
+        for component in ("dependencies", "exec_dependencies"):
+            key = f"{component}.reached_headers"
+            missing = f"{key}: missing build depfiles" in report["violations"]
+            if missing != required:
+                problems.append(f"wrong missing depfile policy for {key}")
 
     # Foreign headers (including third-party .hpp headers, slash-containing .h headers,
     # non-header tracked files, and untracked files) must not be silently dropped or
@@ -1011,6 +1043,11 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     ("the committed registry is up to date", mutate_registry, None),
     ("the committed measurement baseline is up to date", mutate_measurements, None),
     ("the acceptance bar holds", mutate_acceptance, None),
+    (
+        "the acceptance bar holds",
+        mutate_exec_headers,
+        "exec_dependencies.reached_headers:",
+    ),
     (
         "the acceptance bar holds",
         mutate_internal_header_include,

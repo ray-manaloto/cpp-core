@@ -678,10 +678,13 @@ def acceptance_metrics(current: dict) -> dict:
         metrics["dependencies.distinct_closure_sizes"] = dependencies[
             "distinct_closure_sizes"
         ]
+    exec_deps = current["exec_dependencies"]
+    if exec_deps.get("available") and exec_deps.get("per_tree"):
+        metrics["exec_dependencies.reached_headers"] = exec_deps["reached_headers"]
     return metrics
 
 
-def check_acceptance(current: dict) -> dict:
+def check_acceptance(current: dict, *, header_ceilings: bool = False) -> dict:
     """Evaluate the acceptance bar against the tree.
 
     A violation is a constraint that is measurable and not met. A deferred metric is one that
@@ -703,6 +706,26 @@ def check_acceptance(current: dict) -> dict:
     satisfied: list[str] = []
     targets: list[str] = []
     deferred: list[str] = []
+
+    # A CI build job has one compiler. Both component counts must be present
+    # there, while comparisons between compilers belong to the full audit.
+    if header_ceilings:
+        ceilings = {
+            rule["metric"]: rule
+            for rule in bar["constraints"]
+            if rule["kind"] == "ceiling"
+        }
+        bar = {"constraints": []}
+        for name in (
+            "dependencies.reached_headers",
+            "exec_dependencies.reached_headers",
+        ):
+            if name not in ceilings:
+                violations.append(f"{name}: missing ceiling")
+            elif name not in metrics:
+                violations.append(f"{name}: missing build depfiles")
+            else:
+                bar["constraints"].append(ceilings[name])
 
     for constraint in bar.get("constraints", []):
         name = constraint["metric"]
@@ -821,10 +844,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="exit non-zero if the baseline is stale"
     )
-    parser.add_argument(
+    gate = parser.add_mutually_exclusive_group()
+    gate.add_argument(
         "--acceptance",
         action="store_true",
         help="exit non-zero if the acceptance bar is violated",
+    )
+    gate.add_argument(
+        "--header-ceilings",
+        action="store_true",
+        help="require both component builds and check their header ceilings",
     )
     args = parser.parse_args(argv)
 
@@ -833,10 +862,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # The bar is evaluated on its own, and it does not need the baseline to exist: a standard is
     # checked against the tree, not against a snapshot of the tree.
-    if args.acceptance:
-        report = check_acceptance(current)
+    if args.acceptance or args.header_ceilings:
+        report = check_acceptance(current, header_ceilings=args.header_ceilings)
         print(
-            "THE ACCEPTANCE BAR - what the project must not lose, and where it is headed"
+            "THE COMPONENT HEADER CEILINGS"
+            if args.header_ceilings
+            else "THE ACCEPTANCE BAR - what the project must not lose, and where it is headed"
         )
         if report["violations"]:
             print(f"  {len(report['violations'])} VIOLATION(S):")
@@ -847,6 +878,8 @@ def main(argv: list[str] | None = None) -> int:
         print("  the constraints:")
         for entry in report["satisfied"]:
             print(f"    {entry}")
+        if args.header_ceilings:
+            return 1 if report["violations"] else 0
         print("  the targets - direction of travel, not gates:")
         for target in report["targets"]:
             print(f"    {target}")
