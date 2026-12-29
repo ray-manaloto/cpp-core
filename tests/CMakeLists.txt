@@ -8,6 +8,11 @@ if(TARGET cpp-core::exec)
   add_executable(cpp-core-loop-tests loop_test.cpp)
   target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CPP_CORE_SANITIZER STREQUAL "tsan" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+      # The static TSan runtime defines the same new/delete symbols as the allocation monitor.
+      target_link_options(cpp-core-loop-tests PRIVATE -shared-libsan -frtlib-add-rpath)
+    endif()
+
     target_compile_definitions(cpp-core-loop-tests PRIVATE CPP_CORE_WRAP_CALLS=1)
     foreach(
       _fn
