@@ -524,6 +524,23 @@ message(
   "[audit:package:${CPP_CORE_PRESET}] positive control (missing optional component allowed) PASS"
 )
 
+# A supported component is unavailable when its own dependency is absent.
+_run_consumer_configure(
+  "${_scratch_real}/build-optional-no-dep"
+  _rc
+  _log
+  "-DCPP_CORE_STAGE=${_stage_moved}"
+  "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+  "-DCPP_CORE_REQUIRED_COMPONENTS="
+  "-DCPP_CORE_OPTIONAL_COMPONENTS=${_component}"
+  "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=${_component}"
+  "-DCMAKE_DISABLE_FIND_PACKAGE_${_dependency}=ON"
+)
+if(NOT _rc EQUAL 0)
+  _fail("Optional component without ${_dependency} broke package discovery:\n${_log}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional component without ${_dependency} PASS")
+
 # 9. Negative control 5: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")
 file(COPY "${_stage_moved}/" DESTINATION "${_stage_broken}")

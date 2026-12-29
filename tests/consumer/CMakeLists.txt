@@ -41,6 +41,21 @@ if(CPP_CORE_EXPECTED_CONFIG)
   endif()
 endif()
 
+if(CPP_CORE_EXPECT_MISSING_OPTIONAL)
+  if(
+    NOT DEFINED cpp-core_${CPP_CORE_EXPECT_MISSING_OPTIONAL}_FOUND
+    OR cpp-core_${CPP_CORE_EXPECT_MISSING_OPTIONAL}_FOUND
+  )
+    message(
+      FATAL_ERROR
+      "Expected optional component '${CPP_CORE_EXPECT_MISSING_OPTIONAL}' to be unavailable"
+    )
+  endif()
+  if(NOT _req_components)
+    return()
+  endif()
+endif()
+
 list(GET _req_components 0 _component)
 if(_component STREQUAL "exec")
   set(_dependency stdexec)
@@ -64,15 +79,6 @@ endif()
 
 if(NOT TARGET cpp-core::${_component})
   message(FATAL_ERROR "find_package(cpp-core) did not define TARGET cpp-core::${_component}")
-endif()
-
-if(CPP_CORE_EXPECT_MISSING_OPTIONAL)
-  if(cpp-core_${CPP_CORE_EXPECT_MISSING_OPTIONAL}_FOUND)
-    message(
-      FATAL_ERROR
-      "Optional component '${CPP_CORE_EXPECT_MISSING_OPTIONAL}' was unexpectedly marked FOUND"
-    )
-  endif()
 endif()
 
 add_executable(installed-${_component} installed_${_component}.cpp)
