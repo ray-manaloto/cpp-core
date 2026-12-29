@@ -309,10 +309,10 @@ describes.
 | Lines | Responsibility | What the reading found |
 |---|---|---|
 | `modules/exec/exec.cppm:1-42` | Completion reference, result and slot lifetime | The owner holds one pointer to the caller's operation. Closing prevents a handler from arming the dying slot again. Reconstructed storage can resume the last generation. |
-| `modules/exec/exec.cppm:43-91` | Arm, cancel and finish | The slot address and generation identify a wait. A duplicate cannot replace it. Cancellation holds its place until completion, which clears it before delivery. |
-| `modules/exec/exec.cppm:92-120` | Manual source and ownership | The source points to a stable slot. The thread-local address identifies its owner while the thread lives. |
-| `modules/exec/exec.cppm:121-162` | Capacity, handle and source | The caller chooses counts and five operation sizes. A handle identifies its loop, position and generation. Each source describes a wait without moving the receiver into the loop. |
-| `modules/exec/exec.cppm:163-201` | Registration and dispatch | The owner loans descriptors and delegates process and folder watches to the loop. The safety timer has its own slot. Only the implementation sees the engine. |
+| `modules/exec/exec.cppm:43-84` | Arm, cancel and finish | The slot address and generation identify a wait. A duplicate cannot replace it. Cancellation holds its place until the owner finishes it. |
+| `modules/exec/exec.cppm:85-129` | Manual source and delivery | The source points to a stable slot. The owner consumes a pending notification only if it wins the final stop check, then clears the slot before the receiver can rearm it. |
+| `modules/exec/exec.cppm:130-171` | Capacity, handle and source | The caller chooses counts and five operation sizes. A handle identifies its loop, position and generation. Each source describes a wait without moving the receiver into the loop. |
+| `modules/exec/exec.cppm:172-211` | Registration and dispatch | The owner loans descriptors and delegates process and folder watches to the loop. The safety timer has its own slot. Only the implementation sees the engine. |
 | `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. A stop can wake a const source from another thread. |
 | `modules/exec/include/cpp-core/exec.hpp:37-73` | Delivery and connection | A stop before start leaves the slot free. Completion detaches the callback before handing control to the receiver. |
 | `tests/exec_test.cpp:1-59` | Receiver and composition | A chain rearms one place inside a join. A 4 KiB capture remains in caller storage. A stale ticket cannot finish the second wait. |
@@ -325,31 +325,35 @@ describes.
 
 | Lines | Responsibility | What the reading found |
 |---|---|---|
-| `modules/exec/loop.cpp:1-74` | Private dependencies and descriptor checks | Nine temporary descriptors test available room. A zero-time poll retries interruption and checks both directions for a writer. |
-| `modules/exec/loop.cpp:75-122` | Directory notifications | The Linux reader takes the queued byte count and scans the batch for watch loss. The Mac reader checks deletion, rename and revocation. A stale hint leaves the wait pending. |
-| `modules/exec/loop.cpp:123-161` | Handler storage | Each action has its own aligned buffer. An allocation that does not fit during construction identifies the wait kind. |
-| `modules/exec/loop.cpp:162-224` | Service lifetime | Descriptor and timer objects detach before their services die. Storage remains alive while the context discards any queued handlers. |
-| `modules/exec/loop.cpp:225-279` | Startup | A socket pair, a timer and the signal set exercise all five handler types. The loop drains the trial and starts its wake reader. |
-| `modules/exec/loop.cpp:280-324` | Registration and reuse | A stale handle fails lookup. Removal releases the descriptor at once. A retiring wait retains its position until completion. |
-| `modules/exec/loop.cpp:325-375` | Timer and wait admission | Real delays saturate before converting to native ticks. The injected clock drives its own deadlines. Process and directory watches only accept reads. |
-| `modules/exec/loop.cpp:376-416` | Stop requests | The owner checks stop tokens and the injected clock. A wake prompts a second check. Cancelled waits finish once with their original tickets. |
-| `modules/exec/loop.cpp:417-445` | Readiness | The owner probes again after delivery from the engine. An opposite-direction cancellation can require a new wait. A discarded folder watch reports an error. |
-| `modules/exec/loop.cpp:446-497` | Shutdown and creation failures | Close drains pending operations. Construction returns an error for insufficient storage, unavailable descriptors or a bad signal. |
-| `modules/exec/loop.cpp:498-554` | Owner and wake paths | A stop writes a hint through the nonblocking socket. The owner dispatches callbacks and validates the key before detaching a descriptor. |
-| `modules/exec/loop.cpp:555-624` | Platform watches | Linux uses pidfd and inotify. The Mac path registers process exit or directory changes on an inner kqueue. The caller reaps the child. |
-| `tests/loop_test.cpp:1-156` | Allocation and failure controls | The test counts C++ allocations. Linux also wraps C allocation and selected system calls for deterministic failure cases. |
-| `tests/loop_test.cpp:157-236` | Fixtures | The socket pair owns both ends. The receiver records thread, outcome and call count. The allocation counter sees a real heap request. |
-| `tests/loop_test.cpp:237-304` | Startup and lifetime | Invalid limits and foreign handles fail. Closing inside a callback drains other waits, and destruction detaches the stop callback. |
-| `tests/loop_test.cpp:305-378` | Reserved resources | Tests fill the ordinary timer pool, rearm the independent deadline and signal, and cancel one direction while the other waits. |
-| `tests/loop_test.cpp:379-460` | Kernel failure cases | A drained hint leaves the wait pending. A change after the read reaches the next wait and a hard read failure ends it with an error. Repeatedly rejecting a registration must leave the pool reusable without allocating. Interrupted probes and wakes retry. |
-| `tests/loop_test.cpp:461-480` | Early event | Readiness survives a change between the probe and registration with a large capture. |
-| `tests/loop_test.cpp:481-520` | Directory burst | Eighty create and delete pairs exercise multiple reads. Removal at the end of the batch takes precedence. Rearming after a surviving burst waits for a fresh change. |
-| `tests/loop_test.cpp:521-570` | Watch loss and unsupported descriptors | Losing the watched directory reports an error. A worker requests stop while the owner dispatches. A pollable descriptor can still fail registration. |
-| `tests/loop_test.cpp:571-635` | Allocation limits | Eight reads and eight timers start in a handler. A thousand registrations turn over. Each undersized place fails at startup. |
-| `tests/loop_test.cpp:636-712` | Descriptor lifetime | A child probes the eight and nine descriptor boundary. Late stops cannot reach a recycled descriptor, and closing preserves borrowed handles. |
-| `tests/loop_test.cpp:713-779` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
-| `tests/loop_test.cpp:780-829` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
-| `tests/loop_test.cpp:830-874` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
+| `modules/exec/loop.cpp:1-76` | Private dependencies and descriptor checks | Nine temporary descriptors test available room. The nonblocking poll retries interruption and checks both directions for a writer. A pending socket error permits the caller to inspect the socket. |
+| `modules/exec/loop.cpp:77-125` | Directory notifications | The Linux reader checks the whole queued batch for watch loss, including overflow. The Mac reader checks deletion, rename and revocation. A stale hint leaves the wait pending. |
+| `modules/exec/loop.cpp:126-167` | Handler storage | Each action has an aligned buffer and a pending notification flag. Only construction can reject a short buffer. A kernel watch limit maps to the same error as descriptor exhaustion. |
+| `modules/exec/loop.cpp:168-238` | Service lifetime | The scheduler makes completions visible to nested calls. Descriptor and timer objects detach before their services die. Their storage survives disposal of queued handlers. |
+| `modules/exec/loop.cpp:239-301` | Startup | The loop exercises all five waits, drains them and checks the storage for posting events it has already observed. It then starts its wake reader. |
+| `modules/exec/loop.cpp:302-347` | Registration and reuse | A stale handle fails lookup. A new registration clears any retained change. Removing the handle releases the descriptor at once and the slot after the last wait ends. |
+| `modules/exec/loop.cpp:348-412` | Timer and wait admission | Real delays saturate before conversion. The injected clock drives its own deadlines. Retained events and positive Mac readiness probes schedule a callback using the reserved buffer. |
+| `modules/exec/loop.cpp:413-455` | Stop requests | The owner checks stop tokens and the injected clock. A wake prompts a second check. A dequeued signal survives cancellation. |
+| `modules/exec/loop.cpp:456-485` | Readiness | The owner rechecks descriptor readiness after delivery. An opposite-direction cancellation can require a new wait. A drained folder change survives cancellation. Losing the watch reports an error. |
+| `modules/exec/loop.cpp:486-537` | Shutdown and creation failures | Close drains pending operations. Construction returns an error for insufficient storage, unavailable descriptors or a bad signal. |
+| `modules/exec/loop.cpp:538-598` | Owner and wake paths | A nonblocking pass limits the number of callbacks by capacity. A stop sends a hint through the wake socket. The owner validates the key before detaching a descriptor. |
+| `modules/exec/loop.cpp:599-680` | Platform watches | Linux uses pidfd and inotify. The Mac registers an inner kqueue. If the child already exited, a nonreaping status check lets the loop mark the watch readable. The caller still collects the exit status. |
+| `tests/loop_test.cpp:1-183` | Allocation and failure controls | Linux wraps C allocations and selected system calls to inject errors, queue overflow and a stop after reading a directory batch. The test also counts C++ allocations. |
+| `tests/loop_test.cpp:184-263` | Fixtures | The socket pair owns both ends. The receiver records thread, outcome and call count. The allocation counter sees a real heap request. |
+| `tests/loop_test.cpp:264-331` | Startup and lifetime | Invalid limits and foreign handles fail. Closing inside a callback drains other waits, and destruction detaches the stop callback. |
+| `tests/loop_test.cpp:332-371` | Reserved resources | Tests fill the ordinary timer pool and rearm the independent deadline and signal. |
+| `tests/loop_test.cpp:372-422` | Signals and children | A queued signal survives cancellation and reaches one receiver. A child signal stays in the child. Registering an exited child preserves its status for the caller. |
+| `tests/loop_test.cpp:423-499` | Dispatch and rearming | A self-rearming timer must yield. The Mac test waits on a file at EOF. Cancelling a write leaves the read pending. Invalid watches leave room for valid ones. |
+| `tests/loop_test.cpp:500-582` | Watch and socket failures | Tests inject an overflow, a stop during a read and a kernel limit. A real socket reset leaves buffered data available both before and after arming. |
+| `tests/loop_test.cpp:583-625` | Nested dispatch | Rejected descriptor reads must reach a nested dispatcher. Closing in a receiver must drain all eight pending reads before returning. |
+| `tests/loop_test.cpp:625-706` | Kernel failure cases | A drained hint leaves the wait pending. A change after the read reaches the next wait and a hard read failure ends it with an error. Repeatedly rejecting a registration must leave the pool reusable without allocating. Interrupted probes and wakes retry. |
+| `tests/loop_test.cpp:707-726` | Early event | Readiness survives a change between the probe and registration with a large capture. |
+| `tests/loop_test.cpp:727-766` | Directory burst | Eighty create and delete pairs exercise multiple reads. Removal at the end of the batch takes precedence. Rearming after a surviving burst waits for a fresh change. |
+| `tests/loop_test.cpp:767-816` | Watch loss and unsupported descriptors | Losing the watched directory reports an error. A worker requests stop while the owner dispatches. A pollable descriptor can still fail registration. |
+| `tests/loop_test.cpp:817-881` | Allocation limits | Eight reads and eight timers start in a handler. A thousand registrations turn over. Each undersized place fails at startup. |
+| `tests/loop_test.cpp:882-958` | Descriptor lifetime | A child probes the eight and nine descriptor boundary. Late stops cannot reach a recycled descriptor, and closing preserves borrowed handles. |
+| `tests/loop_test.cpp:959-1025` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
+| `tests/loop_test.cpp:1026-1075` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
+| `tests/loop_test.cpp:1076-1120` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
 
 ## 12. What the pass changed in the other parts
 

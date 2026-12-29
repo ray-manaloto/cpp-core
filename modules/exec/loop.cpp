@@ -26,6 +26,7 @@ module;
 #include <sys/syscall.h>
 #elif defined(__APPLE__)
 #include <sys/event.h>
+#include <sys/wait.h>
 #endif
 
 module com.rsm.exec;
@@ -67,9 +68,10 @@ int probe(int fd, bool writing = false) noexcept {
   do {
     rc = ::poll(&p, 1, 0);
   } while (rc < 0 && errno == EINTR);
-  if (rc < 0 || (p.revents & (POLLNVAL | POLLERR)))
+  if (rc < 0 || (p.revents & POLLNVAL))
     return -1;
-  return p.revents & ((writing ? POLLOUT : POLLIN) | POLLHUP);
+  // A socket can still have readable data alongside a pending error.
+  return p.revents & ((writing ? POLLOUT : POLLIN) | POLLHUP | POLLERR);
 }
 
 #ifdef __APPLE__
@@ -97,7 +99,8 @@ int folder_event(int fd) noexcept {
     for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
       inotify_event event{};
       std::memcpy(&event, events + pos, sizeof(event));
-      if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
+      // An overflow may have discarded the only watch-loss notification.
+      if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT | IN_Q_OVERFLOW))
         return -1;
       pos += static_cast<long>(sizeof(event) + event.len);
     }
@@ -126,6 +129,7 @@ struct action {
   unsigned limit{};
   wait_kind kind{};
   unsigned index{};
+  bool notified{};
 
   void init(capacity const &limits, wait_kind k, unsigned i = 0) noexcept {
     kind = k;
@@ -155,8 +159,10 @@ template <class T> struct reserved {
   bool operator==(reserved const &) const = default;
 };
 
-auto io_error() noexcept -> error {
-  return errno == EMFILE || errno == ENFILE || errno == ENOMEM ? error::no_room : error::bad_handle;
+auto io_error(int reason = errno) noexcept -> error {
+  return reason == EMFILE || reason == ENFILE || reason == ENOMEM || reason == ENOSPC
+           ? error::no_room
+           : error::bad_handle;
 }
 
 struct loop::impl {
@@ -180,7 +186,7 @@ struct loop::impl {
     impl *context;
     action *wait;
     wait_slot::id id;
-    void operator()(code ec, int = 0) const noexcept { context->complete(*wait, id, ec); }
+    void operator()(code ec = {}, int = 0) const noexcept { context->complete(*wait, id, ec); }
   };
 
   loop &outer;
@@ -191,9 +197,13 @@ struct loop::impl {
   std::unique_ptr<alarm[]> alarms{new alarm[limits.timers + 1]};
   std::unique_ptr<wait_slot[]> followers{new wait_slot[limits.followers]};
   action signal, helper;
+  // A nested run_one or close must see work posted by the outer receiver.
+  // Disable the scheduler's thread-private continuation queue.
   net::io_context io{net::config_from_string{
-    "scheduler.concurrency_hint=1\nreactor.preallocated_io_objects=" + std::to_string(count + 2) +
-    "\ntimer.heap_reserve=" + std::to_string(limits.timers + 1)}};
+    "scheduler.concurrency_hint=1\n"
+    "scheduler.assume_continuation=0\n"
+    "reactor.preallocated_io_objects=" +
+    std::to_string(count + 2) + "\ntimer.heap_reserve=" + std::to_string(limits.timers + 1)}};
   net::signal_set signals{io};
   descriptor interrupt{io};
   owned_fd output;
@@ -214,6 +224,10 @@ struct loop::impl {
 
   auto bound(action &a) {
     return net::bind_allocator(reserved<std::byte>{a}, handler{this, &a, a.slot.ticket()});
+  }
+
+  void post(action &a) {
+    io.get_executor().post(handler{this, &a, a.slot.ticket()}, reserved<std::byte>{a});
   }
 
   void watch(action &a) {
@@ -272,6 +286,14 @@ struct loop::impl {
     interrupt.cancel();
     io.run();
     io.restart();
+    // Also validate every place used to post an already observed event.
+    post(signal);
+    post(ch.read);
+#ifdef __APPLE__
+    post(ch.write);
+#endif
+    io.run();
+    io.restart();
     interrupt.async_wait(descriptor::wait_read, bound(helper));
     active = true;
     return error::none;
@@ -298,8 +320,9 @@ struct loop::impl {
       code ec;
       ch.stream->assign(fd, ec);
       if (ec)
-        return {error::bad_handle};
+        return {io_error(ec.value())};
       ch.lost = false;
+      ch.read.notified = false;
       return {error::none, {&outer, i, ++ch.generation}};
     }
     return {error::no_room};
@@ -358,18 +381,32 @@ struct loop::impl {
         return error::bad_handle;
       if (auto e = signal.slot.arm(op); e != error::none)
         return e;
-      signals.async_wait(bound(signal));
+      if (signal.notified)
+        post(signal);
+      else
+        signals.async_wait(bound(signal));
       return error::none;
     }
     auto *ch = lookup(s.key);
     bool writing = s.kind == wait_kind::write;
     if (!ch || ch->lost || (writing && ch->owned.fd >= 0) ||
-        (s.kind != wait_kind::read && !writing) || probe(ch->stream->native_handle(), writing) < 0)
+        (s.kind != wait_kind::read && !writing))
+      return error::bad_handle;
+    int const ready = probe(ch->stream->native_handle(), writing);
+    if (ready < 0)
       return error::bad_handle;
     auto &item = writing ? ch->write : ch->read;
     if (auto e = item.slot.arm(op); e != error::none)
       return e;
-    watch(item);
+    bool immediate = item.notified;
+#ifdef __APPLE__
+    // At EOF poll reports a readable file, but kqueue has no bytes to report.
+    immediate = immediate || ready;
+#endif
+    if (immediate)
+      post(item);
+    else
+      watch(item);
     return error::none;
   }
 
@@ -406,6 +443,8 @@ struct loop::impl {
     if (!a.slot.pending() || id != a.slot.ticket())
       return;
     ++callbacks;
+    if (a.kind == wait_kind::signal && !ec)
+      a.notified = true;
     if (closing || a.slot.stopping()) {
       a.slot.finish(id, error::cancelled);
       return;
@@ -414,7 +453,7 @@ struct loop::impl {
       a.slot.finish(id, error::bad_handle);
       return;
     }
-    if (a.kind == wait_kind::read || a.kind == wait_kind::write) {
+    if (!a.notified && (a.kind == wait_kind::read || a.kind == wait_kind::write)) {
       auto &ch = channels[a.index];
       // A cancelled opposite direction or a stale ready event after descriptor
       // reuse cannot satisfy this wait. Recheck readiness on the new owner.
@@ -438,9 +477,10 @@ struct loop::impl {
           a.slot.finish(id, error::bad_handle);
           return;
         }
+        a.notified = true;
       }
     }
-    a.slot.finish(id);
+    a.slot.deliver(id, error::none, &a.notified);
   }
 
   void shutdown() noexcept {
@@ -499,7 +539,11 @@ auto loop::poll() noexcept -> error {
   if (auto e = ready(); e != error::none)
     return e;
   state_->sweep();
-  state_->io.poll();
+  // Allow a full set of ready waits, including the safety timer, signal,
+  // signal pipe and wake socket. A self-rearming receiver cannot own the pass.
+  auto budget = 2ULL * state_->count + state_->limits.timers + 4;
+  while (budget && state_->io.poll_one())
+    --budget;
   return error::none;
 }
 auto loop::run_one() noexcept -> error {
@@ -581,6 +625,18 @@ auto loop::process(int child) noexcept -> registration {
   int fd = static_cast<int>(::syscall(SYS_pidfd_open, child, 0));
 #elif defined(__APPLE__)
   int fd = observe(static_cast<uintptr_t>(child), EVFILT_PROC, NOTE_EXIT);
+  if (fd < 0 && errno == ESRCH) {
+    // A child may already be a zombie. Confirm it without reaping it and
+    // expose the same readable inner kqueue as for an observed exit.
+    siginfo_t info{};
+    int rc;
+    do {
+      rc = ::waitid(P_PID, child, &info, WEXITED | WNOHANG | WNOWAIT);
+    } while (rc < 0 && errno == EINTR);
+    if (rc || info.si_pid != child)
+      return {error::bad_handle};
+    fd = observe(static_cast<uintptr_t>(child), EVFILT_USER, NOTE_TRIGGER);
+  }
 #endif
   if (fd < 0)
     return {io_error()};

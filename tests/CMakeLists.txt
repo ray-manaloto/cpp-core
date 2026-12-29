@@ -17,7 +17,18 @@ if(TARGET cpp-core::exec)
     foreach(
       _fn
       IN
-      ITEMS malloc calloc realloc aligned_alloc posix_memalign epoll_ctl poll read socketpair write
+      ITEMS
+        malloc
+        calloc
+        realloc
+        aligned_alloc
+        posix_memalign
+        epoll_ctl
+        inotify_add_watch
+        poll
+        read
+        socketpair
+        write
     )
       target_link_options(cpp-core-loop-tests PRIVATE "LINKER:--wrap=${_fn}")
     endforeach()

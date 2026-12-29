@@ -126,20 +126,30 @@ for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal 
 Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
 Keep the operation and its receiver's state alive through completion. A wake can be a
 hint, so check the receiver's state again after each `run_one()`. Use `poll()` for a
-nonblocking pass. Only the owning thread drives, closes or destroys the loop. A stop
+nonblocking pass. Each pass limits the number of handlers according to the loop's
+capacity so a receiver that keeps rearming can yield to the caller.
+Only the owning thread drives, closes or destroys the loop. A stop
 from another thread wakes the owner, which delivers the cancellation. `close()` drains
 pending waits before returning.
 
 - `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
   One read and one write can wait together. A cancelled operation retains its place
-  until delivery. `gateway(fd)` has a separate spare place for replacing a socket.
+  until delivery. A pending socket error counts as readiness. The caller can still
+  read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
-  checks the directory contents. Losing the directory reports `bad_handle`.
+  checks the directory contents. An exited child can still be registered until it
+  is reaped. Losing the directory or overflowing its event queue reports `bad_handle`.
+  Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
   `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
-  for `signal()`. Zero disables signal waits.
+  for `signal()`. Zero disables signal waits. If cancellation wins after the loop
+  dequeues a signal or directory change, the next wait receives that notification.
+- After `fork()`, the child must call an exec function or `_exit()` without using the
+  inherited loop. Its inherited handler ignores the dedicated signal until exec.
+  To change that behavior, block the signal around the fork and restore the
+  desired disposition in the child before unblocking it.
 - Construction checks for nine free descriptors and runs the five wait types once.
   Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
   returns `place_too_small` and `short_place()` identifies the wait type.

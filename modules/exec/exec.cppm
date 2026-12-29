@@ -80,17 +80,7 @@ public:
   }
 
   bool finish(id which, error result = error::none) noexcept {
-    if (owner_ != thread() || !pending() || which != ticket()) {
-      return false;
-    }
-    auto const previous = current_;
-    if (stopping()) {
-      result = error::cancelled;
-    }
-    current_ = nullptr;
-    cancelled_ = false;
-    (*previous)(result); // May immediately arm this place again or destroy it.
-    return true;
+    return deliver(which, result, nullptr);
   }
 
   struct source {
@@ -106,6 +96,26 @@ public:
   [[nodiscard]] auto wait() noexcept -> source { return {this}; }
 
 private:
+  friend class loop;
+
+  // A drained notification belongs to the next receiver if cancellation
+  // wins. Consume it at the last stop check, before any reentrant start.
+  bool deliver(id which, error result, bool *notification) noexcept {
+    if (owner_ != thread() || !pending() || which != ticket()) {
+      return false;
+    }
+    auto const previous = current_;
+    if (stopping()) {
+      result = error::cancelled;
+    } else if (notification) {
+      *notification = false;
+    }
+    current_ = nullptr;
+    cancelled_ = false;
+    (*previous)(result); // May immediately arm this place again or destroy it.
+    return true;
+  }
+
   static auto thread() noexcept -> void const * {
     static thread_local char key;
     return &key;

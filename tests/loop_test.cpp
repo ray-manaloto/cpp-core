@@ -8,7 +8,9 @@ import com.rsm.exec;
 #include <climits>
 #include <csignal>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <new>
 #include <optional>
@@ -23,6 +25,7 @@ import com.rsm.exec;
 #include <sys/event.h>
 #elif defined(__linux__)
 #include <sys/epoll.h>
+#include <sys/inotify.h>
 #endif
 
 namespace {
@@ -46,6 +49,9 @@ void *allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t))
 namespace {
 // Apply each fault only to the calling test thread and the selected operation.
 thread_local int refuse_descriptor = -1;
+thread_local int refusal = EBADF;
+thread_local bool refuse_watch{}, overflow{};
+thread_local com::rsm::exec::execution::inplace_stop_source *stop_after_read{};
 thread_local int poll_failure{};
 thread_local int folder_failure{};
 thread_local int change_after_read = -1;
@@ -53,6 +59,7 @@ thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
 } // namespace
 extern "C" {
 int __real_epoll_ctl(int, int, int, epoll_event *);
+int __real_inotify_add_watch(int, char const *, std::uint32_t);
 int __real_poll(pollfd *, nfds_t, int);
 ssize_t __real_read(int, void *, std::size_t);
 int __real_socketpair(int, int, int, int *);
@@ -60,10 +67,17 @@ ssize_t __real_write(int, void const *, std::size_t);
 
 int __wrap_epoll_ctl(int queue, int op, int fd, epoll_event *event) {
   if (op == EPOLL_CTL_ADD && fd == refuse_descriptor) {
-    errno = EBADF;
+    errno = refusal;
     return -1;
   }
   return __real_epoll_ctl(queue, op, fd, event);
+}
+int __wrap_inotify_add_watch(int fd, char const *path, std::uint32_t mask) {
+  if (refuse_watch) {
+    errno = ENOSPC;
+    return -1;
+  }
+  return __real_inotify_add_watch(fd, path, mask);
 }
 int __wrap_poll(pollfd *fds, nfds_t count, int timeout) {
   if (poll_failure && count == 1 && timeout == 0) {
@@ -84,6 +98,19 @@ ssize_t __wrap_read(int fd, void *data, std::size_t size) {
     (void)__real_read(fd, data, size);
   }
   auto const got = __real_read(fd, data, size);
+  if (got > 0 && size == 4096 && overflow) {
+    overflow = false;
+    inotify_event event{};
+    event.wd = -1;
+    event.mask = IN_Q_OVERFLOW;
+    std::memcpy(data, &event, sizeof(event));
+    return sizeof(event);
+  }
+  if (got > 0 && size == 4096 && stop_after_read) {
+    auto *stop = stop_after_read;
+    stop_after_read = nullptr;
+    std::thread([stop] { stop->request_stop(); }).join();
+  }
   if (got > 0 && size == 4096 && change_after_read >= 0) {
     if (::mkdirat(change_after_read, "during", 0700))
       std::abort();
@@ -342,6 +369,100 @@ suite loop_tests = [] {
     expect(::sigaction(SIGUSR1, nullptr, &after) == 0 && before.sa_handler == after.sa_handler);
   };
 
+  "a signal queued before cancellation reaches the next wait once"_test = [] {
+    loop reactor({.signal = SIGUSR1});
+    // Let the service dequeue the signal before it gets a receiver.
+    expect(::raise(SIGUSR1) == 0 && reactor.poll() == error::none);
+    pending first(reactor.signal());
+    first.stop.request_stop();
+    expect(reactor.poll() == error::none && first.ended(error::cancelled));
+    heap_requests = 0;
+    count_allocations = true;
+    pending second(reactor.signal());
+    auto e = reactor.poll();
+    count_allocations = false;
+    expect(e == error::none && second.ended() && !heap_requests);
+    pending third(reactor.signal());
+    expect(reactor.poll() == error::none && !third.out.calls);
+    reactor.close();
+  };
+
+  "a signal raised in a forked child does not wake the parent"_test = [] {
+    loop reactor({.signal = SIGUSR1});
+    pending parent(reactor.signal());
+    auto child = spawn();
+    if (!child)
+      _exit(::raise(SIGUSR1) == 0 ? 0 : 1);
+    int status{};
+    expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+    expect(reactor.poll() == error::none && !parent.out.calls);
+    expect(::raise(SIGUSR1) == 0 && reactor.poll() == error::none && parent.ended());
+    reactor.close();
+  };
+
+  "a child that exited before registration stays available to waitpid"_test = [] {
+    auto child = spawn();
+    if (!child)
+      _exit(7);
+    siginfo_t info{};
+    expect(::waitid(P_PID, child, &info, WEXITED | WNOWAIT) == 0 && info.si_pid == child);
+    loop reactor({.handles = 1});
+    heap_requests = 0;
+    count_allocations = true;
+    auto h = reactor.process(child);
+    pending done(reactor.read(h.key));
+    auto e = reactor.poll();
+    count_allocations = false;
+    expect(h.result == error::none && e == error::none && done.ended() && !heap_requests);
+    expect(reactor.remove(h.key) == error::none);
+    reactor.close();
+    int status{};
+    expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 7);
+  };
+
+  "poll yields even when the receiver continuously rearms a ready wait"_test = [] {
+    struct repeat : io::completion {
+      loop::source source;
+      unsigned calls{};
+      static void again(io::completion *op, error result) noexcept {
+        auto &self = *static_cast<repeat *>(op);
+        // Stop the old, unbounded implementation without hanging the suite.
+        if (result == error::none && ++self.calls < 64)
+          self.source.start(self);
+      }
+    };
+    loop reactor({.timers = 1});
+    repeat timer{{repeat::again, [](io::completion *) noexcept { return false; }},
+                 reactor.after(0)};
+    timer.source.start(timer);
+    expect(reactor.poll() == error::none && timer.calls && timer.calls < 64);
+    auto before = timer.calls;
+    expect(reactor.poll() == error::none && timer.calls > before);
+    reactor.close();
+  };
+
+#ifdef __APPLE__
+  "a regular file at EOF still completes its readable wait"_test = [] {
+    char path[] = "/tmp/exec-eof-XXXXXX";
+    int fd = ::mkstemp(path);
+    if (fd < 0 || ::unlink(path))
+      std::abort();
+    pollfd p{fd, POLLIN, 0};
+    expect(::poll(&p, 1, 0) == 1 && (p.revents & POLLIN));
+    loop reactor({.handles = 1});
+    auto h = reactor.add(fd);
+    heap_requests = 0;
+    count_allocations = true;
+    pending read(reactor.read(h.key));
+    bool queued = !read.out.calls;
+    auto e = reactor.poll();
+    count_allocations = false;
+    expect(h.result == error::none && queued && e == error::none && read.ended() && !heap_requests);
+    reactor.close();
+    ::close(fd);
+  };
+#endif
+
   "an aborted write must rearm the still unreadable direction"_test = [] {
     pair p;
     loop reactor({.handles = 1});
@@ -377,6 +498,131 @@ suite loop_tests = [] {
   };
 
 #ifdef CPP_CORE_WRAP_CALLS
+  "losing even one folder notification invalidates the watch"_test = [] {
+    char path[] = "/tmp/exec-overflow-XXXXXX";
+    if (!::mkdtemp(path))
+      std::abort();
+    loop reactor({});
+    auto folder = reactor.folder(path);
+    pending first(reactor.read(folder.key));
+    // Replace the watch-loss batch by the only event a full queue retains.
+    overflow = true;
+    expect(::rmdir(path) == 0 && reactor.poll() == error::none && !overflow);
+    expect(first.ended(error::bad_handle));
+    pending later(reactor.read(folder.key));
+    expect(later.ended(error::bad_handle));
+    reactor.close();
+  };
+
+  "a stop during a folder read leaves the change for the next wait"_test = [] {
+    char path[] = "/tmp/exec-stop-XXXXXX";
+    if (!::mkdtemp(path))
+      std::abort();
+    int dir = ::open(path, O_RDONLY | O_DIRECTORY);
+    loop reactor({});
+    auto folder = reactor.folder(path);
+    pending first(reactor.read(folder.key));
+    stop_after_read = &first.stop;
+    expect(::mkdirat(dir, "entry", 0700) == 0 && reactor.poll() == error::none && !stop_after_read);
+    stop_after_read = nullptr;
+    expect(first.ended(error::cancelled));
+    pending second(reactor.read(folder.key));
+    expect(reactor.poll() == error::none && second.ended());
+    pending later(reactor.read(folder.key));
+    expect(reactor.poll() == error::none && !later.out.calls);
+    reactor.close();
+    ::unlinkat(dir, "entry", AT_REMOVEDIR);
+    ::close(dir);
+    ::rmdir(path);
+  };
+
+  "kernel watch limits report no room and leave both slots available"_test = [] {
+    pair p;
+    loop reactor({.handles = 1});
+    refuse_watch = true;
+    expect(reactor.folder(".").result == error::no_room);
+    refuse_watch = false;
+    expect(reactor.folder(".").result == error::none);
+    refuse_descriptor = p.fd[0];
+    for (int code : {ENOSPC, ENOMEM}) {
+      refusal = code;
+      expect(reactor.add(p.fd[0]).result == error::no_room);
+    }
+    refusal = EBADF;
+    refuse_descriptor = -1;
+    expect(reactor.add(p.fd[0]).result == error::none);
+  };
+
+  "a valid socket with a pending error still delivers the last bytes"_test = [] {
+    for (bool early : {true, false}) {
+      pair p;
+      loop reactor({.handles = 1});
+      auto reset = [&] {
+        // Unread data at the closing peer leaves ECONNRESET on this endpoint.
+        p.send();
+        expect(::write(p.fd[0], "y", 1) == 1);
+        ::close(p.fd[1]);
+        p.fd[1] = -1;
+        pollfd item{p.fd[0], POLLIN, 0};
+        expect(::poll(&item, 1, 0) == 1 && (item.revents & POLLERR));
+      };
+      if (early)
+        reset();
+      auto h = reactor.add(p.fd[0]);
+      pending read(reactor.read(h.key)), write(reactor.write(h.key));
+      if (!early)
+        reset();
+      expect(h.result == error::none && reactor.poll() == error::none && read.ended() &&
+             write.ended());
+      char last{};
+      expect(::read(p.fd[0], &last, 1) == 1 && last == 'x');
+      reactor.close();
+    }
+  };
+
+  "a nested run_one sees an immediate descriptor completion"_test = [] {
+    int fd = ::open("/dev/null", O_RDONLY);
+    std::optional<pending> read, fallback;
+    loop reactor({.handles = 1, .timers = 1});
+    auto h = reactor.add(fd);
+    bool visible{};
+    result trigger;
+    auto nested = io::sender{reactor.after(0)} | ex::then([&]() noexcept {
+                    read.emplace(reactor.read(h.key));
+                    // If the immediate error is hidden, this timer bounds the regression.
+                    fallback.emplace(reactor.safety_after(50));
+                    visible = reactor.run_one() == error::none && read->ended(error::bad_handle) &&
+                              !fallback->out.calls;
+                  });
+    auto op = ex::connect(std::move(nested), receiver{trigger});
+    ex::start(op);
+    expect(h.result == error::none && reactor.run_one() == error::none && visible);
+    reactor.close();
+    ::close(fd);
+  };
+
+  "close in a handler drains even immediately rejected reads"_test = [] {
+    std::array<int, 8> files{};
+    std::array<std::optional<pending>, 8> reads{};
+    loop reactor({.handles = 8, .timers = 1});
+    for (auto &fd : files)
+      fd = ::open("/dev/null", O_RDONLY);
+    unsigned drained{};
+    result trigger;
+    auto closing = io::sender{reactor.after(0)} | ex::then([&]() noexcept {
+                     for (unsigned i = 0; i < files.size(); ++i)
+                       reads[i].emplace(reactor.read(reactor.add(files[i]).key));
+                     reactor.close();
+                     for (auto &read : reads)
+                       drained += read->ended(error::cancelled);
+                   });
+    auto op = ex::connect(std::move(closing), receiver{trigger});
+    ex::start(op);
+    expect(reactor.run_one() == error::none && drained == reads.size()) << drained;
+    for (int fd : files)
+      ::close(fd);
+  };
+
   "a hint with no remaining notification waits for the next change"_test = [] {
     char path[] = "/tmp/exec-empty-XXXXXX";
     if (!::mkdtemp(path))

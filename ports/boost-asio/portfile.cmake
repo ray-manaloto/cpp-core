@@ -1,5 +1,5 @@
 # Based on microsoft/vcpkg 245d37306671ea67d8f313081a81aae8079f8916, ports/boost-asio.
-# See LICENSE.vcpkg. The second patch returns failed registrations to the epoll pool.
+# See LICENSE.vcpkg and ports/README.md for the two runtime fixes.
 
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
@@ -10,6 +10,7 @@ vcpkg_from_github(
     PATCHES
         0001-add-options.patch
         return-epoll-slot.patch
+        signal-pipe-owner.patch
 )
 
 set(FEATURE_OPTIONS "")
