@@ -414,10 +414,13 @@ def include_closure(component: str) -> dict:
         if closure is not None:
             closures.append(closure)
 
-    roots = [
-        p for tree in trees for p in sorted(tree.glob("vcpkg_installed/*/include"))
-    ]
-    resolved = resolved_closure(roots[0]) if component == "logging" and roots else None
+    resolved = None
+    if component == "logging":
+        for tree in trees:
+            roots = sorted(tree.glob("vcpkg_installed/*/include"))
+            if roots:
+                resolved = resolved_closure(roots[0])
+                break
 
     if not closures:
         if resolved is None:
@@ -612,12 +615,9 @@ def measure() -> dict:
             "library_lines_cited_specifically": library_cited,
             "library_lines_cited_whole_file": library_whole_file,
             "library_lines_seen": library_seen,
-            "specific_share": round(library_cited / library_total, 3)
-            if library_total
-            else 0,
-            "seen_share": round(library_seen / library_total, 3)
-            if library_total
-            else 0,
+            # Acceptance must see even a single unread line.
+            "specific_share": library_cited / library_total if library_total else 0,
+            "seen_share": library_seen / library_total if library_total else 0,
             "per_file": dict(sorted(citation_totals.items())),
         },
         "dependencies": include_closure("logging"),

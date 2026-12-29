@@ -16,5 +16,13 @@ auto main() -> int {
   loop::wait_slot slot;
   auto op = ex::connect(loop::sender{slot.wait()}, receiver{calls});
   ex::start(op);
-  return slot.finish(slot.ticket()) && calls == 1 ? 0 : 1;
+  if (!slot.finish(slot.ticket()) || calls != 1)
+    return 1;
+
+  loop::loop reactor({.timers = 1});
+  auto timer = ex::connect(loop::sender{reactor.after(0)}, receiver{calls});
+  ex::start(timer);
+  auto result = reactor.poll();
+  reactor.close();
+  return result == loop::error::none && calls == 2 ? 0 : 2;
 }

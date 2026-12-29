@@ -1,0 +1,36 @@
+diff --git a/include/boost/asio/detail/impl/signal_set_service.ipp b/include/boost/asio/detail/impl/signal_set_service.ipp
+--- a/include/boost/asio/detail/impl/signal_set_service.ipp
++++ b/include/boost/asio/detail/impl/signal_set_service.ipp
+@@ -48,5 +48,8 @@ struct signal_state
+   // The write end of the pipe used for signal notifications.
+   int write_descriptor_;
+
++  // A child must not post to a pipe inherited from its parent.
++  volatile sig_atomic_t pipe_owner_;
++
+   // Whether the signal state has been prepared for a fork.
+   bool fork_prepared_;
+@@ -65,5 +68,5 @@ signal_state* get_signal_state()
+ {
+   static signal_state state = {
+-    BOOST_ASIO_STATIC_MUTEX_INIT, -1, -1, false, 0,
++    BOOST_ASIO_STATIC_MUTEX_INIT, -1, -1, 0, false, 0,
+     { 0 }, { signal_set_base::flags_t() } };
+   return &state;
+@@ -81,6 +84,9 @@ void BOOST_ASIO_VERSIONED_NAME(signal_handler)(int signal_number)
+   int saved_errno = errno;
+   signal_state* state = get_signal_state();
+-  signed_size_type result = ::write(state->write_descriptor_,
+-      &signal_number, sizeof(signal_number));
+-  (void)result;
++  if (state->pipe_owner_ == ::getpid())
++  {
++    signed_size_type result = ::write(state->write_descriptor_,
++        &signal_number, sizeof(signal_number));
++    (void)result;
++  }
+   errno = saved_errno;
+@@ -764,2 +770,3 @@ void signal_set_service::open_descriptors()
+     state->write_descriptor_ = pipe_fds[1];
++    state->pipe_owner_ = ::getpid();
+     ::fcntl(state->write_descriptor_, F_SETFL, O_NONBLOCK);

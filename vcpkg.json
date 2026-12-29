@@ -13,7 +13,10 @@
     },
     "exec": {
       "description": "Event loop senders",
-      "dependencies": ["stdexec"]
+      "dependencies": [
+        "stdexec",
+        { "name": "boost-asio", "default-features": false }
+      ]
     }
   }
 }

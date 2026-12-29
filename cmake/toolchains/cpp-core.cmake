@@ -197,3 +197,19 @@ set(CMAKE_C_FLAGS_INIT "${_cpp_core_common}")
 foreach(_kind EXE SHARED MODULE)
   set(CMAKE_${_kind}_LINKER_FLAGS_INIT "${_cpp_core_link_flags}")
 endforeach()
+
+# Point macOS builds (including non-Apple compilers such as clang-p2996) at the active SDK.
+if(
+  CMAKE_HOST_APPLE
+  AND (NOT CMAKE_SYSTEM_NAME OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  AND NOT CMAKE_OSX_SYSROOT
+)
+  execute_process(
+    COMMAND xcrun --show-sdk-path
+    OUTPUT_VARIABLE _cpp_core_sdk
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  set(CMAKE_OSX_SYSROOT "${_cpp_core_sdk}" CACHE PATH "macOS SDK" FORCE)
+  list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CMAKE_OSX_SYSROOT)
+endif()
