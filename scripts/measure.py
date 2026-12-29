@@ -250,23 +250,31 @@ DEPFILE_GLOB = "*.ddi.d"
 HEADER_TOKEN = re.compile(r"[^\s:\\]+\.(?:h|hpp|hxx|hh|ipp|tpp|inl)")
 
 
-def build_trees(component: str) -> list[Path]:
-    """Compare like builds only. Trees predating component selection built logging."""
-    trees = []
-    for path in sorted((REPO_ROOT / "build").glob("*")):
-        if not path.is_dir():
-            continue
+def build_trees(component: str) -> dict[Path, list[Path]]:
+    """Assign each depfile to the nearest CMake build, even in a group of builds."""
+    build = REPO_ROOT / "build"
+    # Cache-less depfiles from the original logging builds belong to build/<name>.
+    roots = {path for path in build.glob("*") if path.is_dir()}
+    roots.update(cache.parent for cache in build.rglob("CMakeCache.txt"))
+    trees: dict[Path, list[Path]] = {}
+    for path in sorted(roots):
         cache = path / "CMakeCache.txt"
         text = cache.read_text(encoding="utf-8") if cache.is_file() else ""
+        project = re.search(r"^CMAKE_PROJECT_NAME:[^=]+=(.*)$", text, re.MULTILINE)
+        if project and project[1] != "cpp-core":
+            continue
         selected = re.search(r"^CPP_CORE_COMPONENTS:[^=]+=(.*)$", text, re.MULTILINE)
         if (selected[1] if selected else "logging") == component:
-            trees.append(path)
+            trees[path] = []
+    for depfile in sorted(build.rglob(DEPFILE_GLOB)):
+        owner = next((p for p in depfile.parents if p in roots), None)
+        if owner is not None and owner in trees:
+            trees[owner].append(depfile)
     return trees
 
 
-def depfile_closure(tree: Path) -> dict | None:
+def depfile_closure(tree: Path, depfiles: list[Path]) -> dict | None:
     """The third-party headers the compiler recorded, for one build tree."""
-    depfiles = sorted(tree.rglob(DEPFILE_GLOB))
     if not depfiles:
         return None
 
@@ -305,7 +313,7 @@ def depfile_closure(tree: Path) -> dict | None:
             path.name for path in roots[0].iterdir() if path.is_dir()
         )
     return {
-        "tree": tree.name,
+        "tree": tree.relative_to(REPO_ROOT / "build").as_posix(),
         "translation_units": len(depfiles),
         "reached_headers": len(reached),
         "installed_headers": installed,
@@ -401,8 +409,8 @@ def include_closure(component: str) -> dict:
     """
     closures = []
     trees = build_trees(component)
-    for tree in trees:
-        closure = depfile_closure(tree)
+    for tree, depfiles in trees.items():
+        closure = depfile_closure(tree, depfiles)
         if closure is not None:
             closures.append(closure)
 

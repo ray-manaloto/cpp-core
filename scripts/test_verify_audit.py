@@ -624,19 +624,26 @@ def check_measure_invariants() -> list[str]:
             ("old", "", 2),
             ("second", "logging", 2),
             ("alpha", "exec", 3),
-            ("beta", "exec", 4),
-            ("combined", "logging;exec", 5),
+            ("group/beta", "exec", 4),
+            ("group/combined", "logging;exec", 5),
+            ("second/also-exec", "exec", 6),
+            ("group/combined/consumer", "logging", 7),
         ):
             tree = Path(tmp) / "build" / name
             tree.mkdir(parents=True)
             if components:
                 (tree / "CMakeCache.txt").write_text(
                     f"CPP_CORE_COMPONENTS:STRING={components}\n"
+                    + (
+                        "CMAKE_PROJECT_NAME:STATIC=client\n"
+                        if tree.name == "consumer"
+                        else ""
+                    )
                 )
             (tree / "unit.ddi.d").write_text(
                 " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(count))
             )
-        for component, counts in (("logging", [2, 2]), ("exec", [3, 4])):
+        for component, counts in (("logging", [2, 2]), ("exec", [3, 4, 6])):
             deps = measure.include_closure(component)
             if [t["reached_headers"] for t in deps["per_tree"]] != counts or deps[
                 "reached_headers"
