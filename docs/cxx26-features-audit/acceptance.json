@@ -47,7 +47,14 @@
       "metric": "dependencies.reached_headers",
       "kind": "ceiling",
       "threshold": 106,
-      "why": "The third-party headers the project's compiled closure reaches, as recorded by the compiler's own depfiles. Nine build trees - two compilers, five configurations - independently agree on 106. A rise means the project is pulling in more than it needs.",
+      "why": "The third-party headers the logging build reaches, as recorded by the compiler's depfiles. Nine logging build trees across two compilers and five configurations agreed on 106. Review increases to identify which dependency and use require them.",
+      "measurable_now": true
+    },
+    {
+      "metric": "exec_dependencies.reached_headers",
+      "kind": "ceiling",
+      "threshold": 106,
+      "why": "Exec uses stdexec for the sender protocol and ut for its tests. Their headers vary by compiler, so use the largest count from the separate exec builds. Review increases against the libraries and features that require them.",
       "measurable_now": true
     },
     {

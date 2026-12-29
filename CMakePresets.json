@@ -5,5 +5,51 @@
     "major": 3,
     "minor": 31,
     "patch": 0
-  }
+  },
+  "configurePresets": [
+    {
+      "name": "gcc16-exec-debug",
+      "inherits": "gcc16-debug",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "exec" }
+    },
+    {
+      "name": "p2996-exec-debug",
+      "inherits": "p2996-debug",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "exec" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "gcc16-exec-debug", "configurePreset": "gcc16-exec-debug" },
+    { "name": "p2996-exec-debug", "configurePreset": "p2996-exec-debug" }
+  ],
+  "testPresets": [
+    {
+      "name": "gcc16-exec-debug",
+      "inherits": "gcc16-debug",
+      "configurePreset": "gcc16-exec-debug"
+    },
+    {
+      "name": "p2996-exec-debug",
+      "inherits": "p2996-debug",
+      "configurePreset": "p2996-exec-debug"
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "gcc16-exec-debug",
+      "steps": [
+        { "type": "configure", "name": "gcc16-exec-debug" },
+        { "type": "build", "name": "gcc16-exec-debug" },
+        { "type": "test", "name": "gcc16-exec-debug" }
+      ]
+    },
+    {
+      "name": "p2996-exec-debug",
+      "steps": [
+        { "type": "configure", "name": "p2996-exec-debug" },
+        { "type": "build", "name": "p2996-exec-debug" },
+        { "type": "test", "name": "p2996-exec-debug" }
+      ]
+    }
+  ]
 }

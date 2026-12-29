@@ -304,6 +304,21 @@ describes.
 | `tests/consumer/installed_logging.cpp:64-77` | `main()` start: `setup()` and `set_level` / `current_level` checks for `level::warning` and `level::info` | verifies backend initialization and exact level round-tripping through the installed module, returning exit codes `1` or `2` on mismatch |
 | `tests/consumer/installed_logging.cpp:78-97` | stdout capture around `info("installed consumer check: answer={}", 42)` and `flush()`, substring check, and `return 0;` | fails with exit code `3` if stdout redirection fails or `4` if `"installed consumer check: answer=42"` is absent from the captured output, proving the installed archive and module format and emit a real log line |
 
+### 11.2 The exec component
+
+| Lines | Responsibility | What the reading found |
+|---|---|---|
+| `modules/exec/exec.cppm:1-42` | Completion reference, result and slot lifetime | The owner holds one pointer to the caller's operation. Closing prevents a handler from arming the dying slot again. Reconstructed storage can resume the last generation. |
+| `modules/exec/exec.cppm:43-91` | Arm, cancel and finish | The slot address and generation identify a wait. A duplicate cannot replace it. Cancellation holds its place until completion, which clears it before delivery. |
+| `modules/exec/exec.cppm:92-118` | Manual source and ownership | The source points to a stable slot. The thread-local address identifies its owner while the thread lives. |
+| `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. |
+| `modules/exec/include/cpp-core/exec.hpp:37-73` | Delivery and connection | A stop before start leaves the slot free. Completion detaches the callback before handing control to the receiver. |
+| `tests/exec_test.cpp:1-59` | Receiver and composition | A chain rearms one place inside a join. A 4 KiB capture remains in caller storage. A stale ticket cannot finish the second wait. |
+| `tests/exec_test.cpp:60-96` | Cancellation | The tests distinguish a duplicate from a wait still ending, and check a stop from another thread and a stop before start. |
+| `tests/exec_test.cpp:97-127` | Ownership and teardown | Another thread and a ticket from a different slot cannot finish the wait. A late stop after destruction produces no second call. |
+| `tests/exec_test.cpp:128-161` | Rearming and storage reuse | Destruction rejects an immediate rearm. A new lifetime in the same storage refuses an old ticket and reports exhaustion before the generation wraps. |
+| `tests/consumer/installed_exec.cpp:1-20` | Installed adapter | The consumer includes only the installed header, connects a receiver and checks one successful delivery with exceptions disabled. |
+
 ## 12. What the pass changed in the other parts
 
 | Part | What changed |

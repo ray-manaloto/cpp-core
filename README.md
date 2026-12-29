@@ -64,6 +64,7 @@ and it is deliberately conservative about what enters the module interface.
 | Path | What it is |
 |------|------------|
 | `modules/logging/` | The `com.rsm.logging` module: the logging library's public interface. |
+| `modules/exec/` | The `com.rsm.exec` module and its stdexec sender adapter. |
 | `include/cpp-core/logging/` | The headers that the module's implementation and the cib path share. |
 | `src/` | The application: the CIB demo (`app.cpp`), the reflection demo (`reflection_demo.cpp`) and the quill logger (`logging/quill_logger.cpp`). |
 | `tests/` | The tests, written with [ut](https://github.com/stephenberry/ut). |
@@ -92,6 +93,27 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 | clang-p2996 (libc++, reflection) | `p2996-debug` | `p2996-release` | `p2996-asan` | `p2996-tsan` | `p2996-iwyu` |
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
+
+### Execution
+
+The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. To build both together, configure
+a separate build directory with `-DCPP_CORE_COMPONENTS='logging;exec'`. The audit measures each
+component in its own build directory. Each compiler checks the separate header ceilings
+in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
+identify which library supplied the new headers and which feature uses them.
+
+After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
+`cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.
+`com::rsm::exec::execution` names the execution library. The
+[installed example](tests/consumer/installed_exec.cpp) connects a receiver and completes a wait.
+
+Create, start, finish and destroy each `wait_slot` on its owning thread. The slot and the
+connected operation must stay at stable addresses until delivery. Keep the ticket from
+the start of a wait for its completion. When reconstructing a slot in the same storage
+while old answers can still arrive, pass its last ticket's generation to the constructor.
+A stop request can come from another thread.
+The owner still finishes the cancelled wait, then the receiver can reuse its place.
 
 ### Logging
 
