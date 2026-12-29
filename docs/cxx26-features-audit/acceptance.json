@@ -53,8 +53,8 @@
     {
       "metric": "exec_dependencies.reached_headers",
       "kind": "ceiling",
-      "threshold": 106,
-      "why": "Exec uses stdexec for the sender protocol and ut for its tests. Their headers vary by compiler, so use the largest count from the separate exec builds. Review increases against the libraries and features that require them.",
+      "threshold": 352,
+      "why": "Exec uses stdexec for senders and ut for tests. The private loop uses Boost.Asio for readiness, reserved handlers, timers and signals, Boost.System for errors and Boost.Config, Boost.Assert and Boost.ThrowException for portability, assertions and exceptions. GCC reached 347 headers and clang-p2996 reached 352. Review increases against the libraries and features that require them.",
       "measurable_now": true
     },
     {

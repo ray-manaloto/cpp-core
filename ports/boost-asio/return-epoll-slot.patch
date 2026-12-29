@@ -1,0 +1,14 @@
+diff --git a/include/boost/asio/detail/impl/epoll_reactor.ipp b/include/boost/asio/detail/impl/epoll_reactor.ipp
+--- a/include/boost/asio/detail/impl/epoll_reactor.ipp
++++ b/include/boost/asio/detail/impl/epoll_reactor.ipp
+@@ -199,7 +199,9 @@ int epoll_reactor::register_descriptor(socket_type descriptor,
+       descriptor_data->registered_events_ = 0;
+       return 0;
+     }
+-    return errno;
++    const int error = errno;
++    cleanup_descriptor_data(descriptor_data);
++    return error;
+   }
+
+   return 0;

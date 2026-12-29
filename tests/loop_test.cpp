@@ -1,0 +1,811 @@
+import com.rsm.exec;
+
+#include <cpp-core/exec.hpp>
+#include <ut/ut.hpp>
+
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <fcntl.h>
+#include <new>
+#include <optional>
+#include <poll.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <sys/event.h>
+#elif defined(__linux__)
+#include <sys/epoll.h>
+#endif
+
+namespace {
+thread_local bool count_allocations = false;
+thread_local unsigned heap_requests{};
+thread_local bool fail_next_allocation{};
+void *allocate(std::size_t bytes, std::size_t align = alignof(std::max_align_t)) {
+  if (count_allocations)
+    ++heap_requests;
+  if (fail_next_allocation) {
+    fail_next_allocation = false;
+    throw std::bad_alloc();
+  }
+  void *p{};
+  if (::posix_memalign(&p, align, bytes ? bytes : 1))
+    throw std::bad_alloc();
+  return p;
+}
+} // namespace
+#ifdef CPP_CORE_WRAP_CALLS
+namespace {
+// Apply each fault only to the calling test thread and the selected operation.
+thread_local int refuse_descriptor = -1;
+thread_local int poll_failure{};
+thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
+} // namespace
+extern "C" {
+int __real_epoll_ctl(int, int, int, epoll_event *);
+int __real_poll(pollfd *, nfds_t, int);
+ssize_t __real_read(int, void *, std::size_t);
+int __real_socketpair(int, int, int, int *);
+ssize_t __real_write(int, void const *, std::size_t);
+
+int __wrap_epoll_ctl(int queue, int op, int fd, epoll_event *event) {
+  if (op == EPOLL_CTL_ADD && fd == refuse_descriptor) {
+    errno = EBADF;
+    return -1;
+  }
+  return __real_epoll_ctl(queue, op, fd, event);
+}
+int __wrap_poll(pollfd *fds, nfds_t count, int timeout) {
+  if (poll_failure && count == 1 && timeout == 0) {
+    errno = poll_failure;
+    poll_failure = 0;
+    return -1;
+  }
+  return __real_poll(fds, count, timeout);
+}
+ssize_t __wrap_read(int fd, void *data, std::size_t size) {
+  if (drain_notification && size == 4096) {
+    drain_notification = false;
+    (void)__real_read(fd, data, size);
+  }
+  return __real_read(fd, data, size);
+}
+int __wrap_socketpair(int domain, int type, int protocol, int *fds) {
+  if (refuse_socketpair) {
+    errno = EMFILE;
+    return -1;
+  }
+  return __real_socketpair(domain, type, protocol, fds);
+}
+ssize_t __wrap_write(int fd, void const *data, std::size_t size) {
+  if (interrupt_write && size == 1) {
+    interrupt_write = false;
+    errno = EINTR;
+    return -1;
+  }
+  return __real_write(fd, data, size);
+}
+
+void *__real_malloc(std::size_t);
+void *__real_calloc(std::size_t, std::size_t);
+void *__real_realloc(void *, std::size_t);
+void *__real_aligned_alloc(std::size_t, std::size_t);
+int __real_posix_memalign(void **, std::size_t, std::size_t);
+
+void *__wrap_malloc(std::size_t n) {
+  if (count_allocations)
+    ++heap_requests;
+  return __real_malloc(n);
+}
+void *__wrap_calloc(std::size_t n, std::size_t bytes) {
+  if (count_allocations)
+    ++heap_requests;
+  return __real_calloc(n, bytes);
+}
+void *__wrap_realloc(void *p, std::size_t bytes) {
+  if (count_allocations)
+    ++heap_requests;
+  return __real_realloc(p, bytes);
+}
+void *__wrap_aligned_alloc(std::size_t alignment, std::size_t bytes) {
+  if (count_allocations)
+    ++heap_requests;
+  return __real_aligned_alloc(alignment, bytes);
+}
+int __wrap_posix_memalign(void **p, std::size_t alignment, std::size_t bytes) {
+  if (count_allocations)
+    ++heap_requests;
+  return __real_posix_memalign(p, alignment, bytes);
+}
+}
+#endif
+
+void *operator new(std::size_t n) { return allocate(n); }
+void *operator new[](std::size_t n) { return allocate(n); }
+void *operator new(std::size_t n, std::align_val_t a) { return allocate(n, std::size_t(a)); }
+void *operator new[](std::size_t n, std::align_val_t a) { return allocate(n, std::size_t(a)); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+
+namespace {
+using namespace ut;
+namespace io = com::rsm::exec;
+namespace ex = io::execution;
+using io::error;
+using io::loop;
+
+auto spawn() -> pid_t {
+  auto pid = ::fork();
+  if (pid < 0) {
+    std::perror("fork");
+    std::abort();
+  }
+  return pid;
+}
+
+struct pair {
+  int fd[2]{-1, -1};
+  pair() {
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, fd))
+      std::abort();
+  }
+  ~pair() {
+    for (int f : fd)
+      if (f >= 0)
+        ::close(f);
+  }
+  void send() const {
+    if (::write(fd[1], "x", 1) != 1)
+      std::abort();
+  }
+};
+
+struct result {
+  int calls{};
+  error value{};
+  std::thread::id thread{};
+  void finish(error code) noexcept {
+    ++calls;
+    value = code;
+    thread = std::this_thread::get_id();
+  }
+};
+
+struct receiver {
+  using receiver_concept = ex::receiver_tag;
+  result &out;
+  ex::inplace_stop_token token{};
+  auto get_env() const noexcept { return ex::prop{ex::get_stop_token, token}; }
+  void set_value() && noexcept { out.finish(error::none); }
+  void set_error(error code) && noexcept { out.finish(code); }
+  void set_stopped() && noexcept { out.finish(error::cancelled); }
+};
+
+struct pending {
+  result out;
+  ex::inplace_stop_source stop;
+  ex::connect_result_t<io::sender<loop::source>, receiver> op;
+  explicit pending(loop::source wait)
+    : op(ex::connect(io::sender{wait}, receiver{out, stop.get_token()})) {
+    ex::start(op);
+  }
+  bool ended(error code = error::none) const {
+    return out.calls == 1 && out.value == code && out.thread == std::this_thread::get_id();
+  }
+};
+
+long long tick{};
+auto now() noexcept -> long long { return tick; }
+
+suite loop_tests = [] {
+  "the allocation monitor observes a real heap request"_test = [] {
+    heap_requests = 0;
+    count_allocations = true;
+    auto *p = ::operator new(17);
+    count_allocations = false;
+    ::operator delete(p);
+    expect(heap_requests > 0u);
+  };
+
+  "construction failures leave a queryable loop without a reactor"_test = [] {
+    loop too_many({.handles = ~0u});
+    expect(too_many.status() == error::no_room);
+    loop timers({.timers = ~0u});
+    expect(timers.status() == error::no_room);
+    loop followers({.followers = ~0u});
+    expect(followers.status() == error::no_room);
+    fail_next_allocation = true;
+    loop failed({});
+    expect(failed.status() == error::no_room && failed.poll() == error::no_room);
+    pending unavailable(failed.after(0));
+    expect(unavailable.ended(error::no_room));
+    failed.signal().wake();
+    loop invalid({.signal = -1});
+    expect(invalid.status() == error::bad_handle);
+  };
+
+  "a missing source or a handle from a different loop is an error"_test = [] {
+    loop::source empty{};
+    empty.wake();
+    pending orphan(empty);
+    expect(orphan.ended(error::bad_handle));
+    pair p;
+    loop first({.handles = 1}), second({.handles = 1});
+    auto h = first.add(p.fd[0]);
+    expect(h.result == error::none && first.gateway(p.fd[0]).result == error::already_waiting);
+    pending wrong(second.read(h.key)), disabled(first.signal());
+    expect(wrong.ended(error::bad_handle) && disabled.ended(error::bad_handle));
+    expect(second.remove(h.key) == error::bad_handle);
+    expect(first.remove(h.key) == error::none && first.remove(h.key) == error::bad_handle);
+    pending stale(first.read(h.key));
+    expect(stale.ended(error::bad_handle));
+  };
+
+  "closing from a completion drains other waits before returning"_test = [] {
+    pair p;
+    loop reactor({.handles = 1, .timers = 1, .signal = SIGUSR1});
+    auto h = reactor.add(p.fd[0]);
+    pending read(reactor.read(h.key)), signal(reactor.signal()),
+      safety(reactor.safety_after(60000));
+    bool drained{};
+    result trigger;
+    auto closing = io::sender{reactor.after(0)} | ex::then([&]() noexcept {
+                     reactor.close();
+                     drained = read.ended(error::cancelled) && signal.ended(error::cancelled) &&
+                               safety.ended(error::cancelled);
+                   });
+    auto op = ex::connect(std::move(closing), receiver{trigger});
+    heap_requests = 0;
+    count_allocations = true;
+    ex::start(op);
+    auto e = reactor.run_one();
+    count_allocations = false;
+    expect(e == error::none && drained && trigger.calls == 1 && !heap_requests);
+    expect(reactor.run_one() == error::closed && reactor.remove(h.key) == error::closed);
+    expect(reactor.folder(".").result == error::closed &&
+           reactor.process(1).result == error::closed &&
+           reactor.gateway(p.fd[0]).result == error::closed);
+  };
+
+  "destruction stops all pending operations before their callers release them"_test = [] {
+    std::optional<loop> reactor(std::in_place, io::capacity{.timers = 1});
+    pending wait(reactor->after(60000));
+    reactor.reset();
+    wait.stop.request_stop();
+    expect(wait.ended(error::cancelled));
+  };
+
+  "the safety look has its own timer at capacity and survives cancellation"_test = [] {
+    tick = LLONG_MAX - 2;
+    loop reactor({.timers = 1, .clock_ms = now});
+    heap_requests = 0;
+    count_allocations = true;
+    pending ordinary(reactor.after(LLONG_MAX)), excess(reactor.after(1));
+    pending safety(reactor.safety_after(1)), extra(reactor.safety_after(0));
+    safety.stop.request_stop();
+    auto e = reactor.poll();
+    count_allocations = false;
+    expect(e == error::none && !heap_requests && !ordinary.out.calls);
+    expect(safety.ended(error::cancelled) && extra.ended(error::no_room) &&
+           excess.ended(error::no_room));
+    pending next(reactor.safety_after(1));
+    ++tick;
+    expect(reactor.poll() == error::none && next.ended() && !ordinary.out.calls);
+    ++tick;
+    expect(reactor.poll() == error::none && ordinary.ended());
+    loop zero({});
+    pending disabled(zero.after(0)), due(zero.safety_after(-1));
+    expect(zero.poll() == error::none && disabled.ended(error::no_room) && due.ended());
+  };
+
+  "stopping a signal releases its slot and close removes the handler"_test = [] {
+    struct sigaction before{}, after{};
+    expect(::sigaction(SIGUSR1, nullptr, &before) == 0);
+    loop reactor({.signal = SIGUSR1});
+    pending first(reactor.signal()), duplicate(reactor.signal());
+    expect(duplicate.ended(error::already_waiting));
+    first.stop.request_stop();
+    pending early(reactor.signal());
+    expect(early.ended(error::still_ending));
+    expect(reactor.poll() == error::none && first.ended(error::cancelled));
+    pending again(reactor.signal());
+    expect(!again.out.calls && ::raise(SIGUSR1) == 0);
+    expect(reactor.run_one() == error::none && again.ended());
+    reactor.close();
+    expect(::sigaction(SIGUSR1, nullptr, &after) == 0 && before.sa_handler == after.sa_handler);
+  };
+
+  "an aborted write must rearm the still unreadable direction"_test = [] {
+    pair p;
+    loop reactor({.handles = 1});
+    auto h = reactor.add(p.fd[0]);
+    pending read(reactor.read(h.key)), write(reactor.write(h.key));
+    unsigned requests{};
+    std::thread worker([&] {
+      heap_requests = 0;
+      count_allocations = true;
+      write.stop.request_stop();
+      count_allocations = false;
+      requests = heap_requests;
+    });
+    worker.join();
+    expect(!requests && reactor.poll() == error::none && !read.out.calls &&
+           write.ended(error::cancelled));
+    p.send();
+    expect(reactor.run_one() == error::none && read.ended());
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+  "invalid and excess watches leave the folder and process slots usable"_test = [] {
+    loop reactor({});
+    expect(reactor.folder(nullptr).result == error::bad_handle);
+    expect(reactor.folder("/dev/null").result == error::bad_handle);
+    expect(reactor.process(INT_MAX).result == error::bad_handle);
+    expect(reactor.process(::getpid()).result == error::no_room);
+    auto h = reactor.folder(".");
+    expect(h.result == error::none && reactor.folder(".").result == error::no_room);
+    pending invalid(reactor.write(h.key));
+    expect(invalid.ended(error::bad_handle));
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+#ifdef CPP_CORE_WRAP_CALLS
+  "a hint with no remaining notification waits for the next change"_test = [] {
+    char path[] = "/tmp/exec-empty-XXXXXX";
+    if (!::mkdtemp(path))
+      std::abort();
+    int dir = ::open(path, O_RDONLY | O_DIRECTORY);
+    loop reactor({});
+    auto folder = reactor.folder(path);
+    pending changed(reactor.read(folder.key));
+    int file = ::openat(dir, "entry", O_CREAT | O_WRONLY, 0600);
+    if (file < 0 || folder.result != error::none)
+      std::abort();
+    ::close(file);
+    drain_notification = true;
+    expect(reactor.run_one() == error::none && !drain_notification && !changed.out.calls);
+    expect(::unlinkat(dir, "entry", 0) == 0);
+    expect(reactor.run_one() == error::none && changed.ended());
+    expect(reactor.remove(folder.key) == error::none);
+    ::close(dir);
+    ::rmdir(path);
+  };
+
+  "a failed kernel registration gives its reserved place back"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    refuse_descriptor = p.fd[0];
+    heap_requests = 0;
+    count_allocations = true;
+    bool refused = true;
+    for (int i = 0; i < 32; ++i)
+      refused = refused && reactor.add(p.fd[0]).result == error::bad_handle;
+    refuse_descriptor = -1;
+    auto good = reactor.add(p.fd[0]);
+    count_allocations = false;
+    expect(refused && good.result == error::none);
+    expect(!heap_requests) << heap_requests;
+    expect(reactor.remove(good.key) == error::none);
+  };
+
+  "the wake socket can run out of descriptors after preflight"_test = [] {
+    refuse_socketpair = true;
+    loop failed({});
+    refuse_socketpair = false;
+    expect(failed.status() == error::no_room);
+  };
+
+  "interrupted probes and wakes retry and a refused ready probe reports an error"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    poll_failure = EINTR;
+    auto h = reactor.add(p.fd[0]);
+    expect(h.result == error::none && !poll_failure);
+    pending read(reactor.read(h.key));
+    p.send();
+    poll_failure = EBADF;
+    expect(reactor.poll() == error::none && read.ended(error::bad_handle) && !poll_failure);
+    interrupt_write = true;
+    reactor.signal().wake();
+    expect(!interrupt_write && reactor.run_one() == error::none);
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+  "the allocation monitor intercepts the library's C calls"_test = [] {
+    auto *volatile allocate_bytes = &::malloc;
+    heap_requests = 0;
+    count_allocations = true;
+    auto *memory = allocate_bytes(17);
+    count_allocations = false;
+    std::free(memory);
+    expect(heap_requests == 1u);
+  };
+#endif
+
+  "an event between the first look and arming is not lost"_test = [] {
+    pair sockets;
+    loop reactor({.handles = 1});
+    auto h = reactor.add(sockets.fd[0]);
+    sockets.send();
+    result out;
+    int observed{};
+    auto sender =
+      io::sender{reactor.read(h.key)} |
+      ex::then([&, bytes = std::array<char, 4096>{}]() noexcept { observed += 1 + bytes.back(); });
+    heap_requests = 0;
+    count_allocations = true;
+    auto op = ex::connect(std::move(sender), receiver{out});
+    ex::start(op);
+    auto e = reactor.poll();
+    count_allocations = false;
+    expect(e == error::none && observed == 1 && out.calls == 1 && !heap_requests);
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+  "losing the watched folder ends the wait with an error"_test = [] {
+    char path[] = "/tmp/exec-deleted-XXXXXX";
+    if (!::mkdtemp(path))
+      std::abort();
+    loop reactor({});
+    auto dir = reactor.folder(path);
+    expect(dir.result == error::none);
+    pending wait(reactor.read(dir.key));
+    expect(::rmdir(path) == 0);
+    expect(reactor.run_one() == error::none && wait.ended(error::bad_handle));
+    pending later(reactor.read(dir.key));
+    expect(later.ended(error::bad_handle));
+    expect(reactor.remove(dir.key) == error::none);
+  };
+
+  "a stop sent while the owner is asleep releases its wait"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    auto h = reactor.add(p.fd[0]);
+    pending wait(reactor.read(h.key));
+    std::thread other([&] { wait.stop.request_stop(); });
+    expect(reactor.run_one() == error::none);
+    other.join();
+    expect(reactor.poll() == error::none && wait.ended(error::cancelled));
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+  "pollable but unwatchable descriptors fail without hanging"_test = [] {
+    loop reactor({.handles = 1});
+#ifdef __linux__
+    int fd = ::open("/dev/null", O_RDONLY);
+    auto h = reactor.add(fd);
+    if (h.result == error::none) {
+      pending read(reactor.read(h.key));
+      expect(reactor.poll() == error::none && read.ended(error::bad_handle));
+      expect(reactor.remove(h.key) == error::none);
+    } else {
+      expect(h.result == error::bad_handle);
+    }
+#elif defined(__APPLE__)
+    int fd = ::kqueue();
+    auto h = reactor.add(fd);
+    expect(h.result == error::none);
+    pending write(reactor.write(h.key));
+    expect(write.ended(error::bad_handle));
+    expect(reactor.remove(h.key) == error::none);
+#endif
+    ::close(fd);
+  };
+
+  "eight waits and the first signal and timer allocate nothing from inside a callback"_test = [] {
+    loop reactor({.handles = 8, .timers = 8, .signal = SIGUSR1});
+    std::array<pair, 8> sockets;
+    std::array<loop::registration, 8> objects;
+    std::array<std::optional<pending>, 8> reads, timers;
+    result started;
+    auto start = io::sender{reactor.after(0)} | ex::then([&]() noexcept {
+                   for (unsigned i = 0; i < sockets.size(); ++i) {
+                     objects[i] = reactor.add(sockets[i].fd[0]);
+                     reads[i].emplace(reactor.read(objects[i].key));
+                     timers[i].emplace(reactor.after(0));
+                     sockets[i].send();
+                   }
+                 });
+    auto op = ex::connect(std::move(start), receiver{started});
+    heap_requests = 0;
+    count_allocations = true;
+    pending signal(reactor.signal());
+    if (!signal.out.calls)
+      ::raise(SIGUSR1);
+    ex::start(op);
+    auto outcome = reactor.poll();
+    count_allocations = false;
+    expect(outcome == error::none && started.calls == 1 && signal.ended());
+    expect(heap_requests == 0u) << heap_requests;
+    for (unsigned i = 0; i < sockets.size(); ++i) {
+      expect(reads[i] && reads[i]->ended() && timers[i] && timers[i]->ended());
+      expect(reactor.remove(objects[i].key) == error::none);
+    }
+    reactor.close();
+  };
+  "a thousand handles advance the generation without allocating"_test = [] {
+    loop reactor({.handles = 1});
+    bool valid = true;
+    heap_requests = 0;
+    count_allocations = true;
+    for (unsigned i = 0; i < 1000 && valid; ++i) {
+      pair p;
+      auto h = reactor.add(p.fd[0]);
+      pending wait(reactor.read(h.key));
+      if (i % 2)
+        p.send();
+      else
+        valid = reactor.remove(h.key) == error::none;
+      valid = valid && reactor.poll() == error::none &&
+              wait.ended(i % 2 ? error::none : error::cancelled);
+      if (i % 2)
+        valid = valid && reactor.remove(h.key) == error::none;
+      if (!valid)
+        reactor.close();
+    }
+    count_allocations = false;
+    expect(valid);
+    expect(heap_requests == 0u) << heap_requests;
+  };
+
+  "creation reports the particular short place"_test = [] {
+    for (unsigned i = 0; i < 5; ++i) {
+      io::capacity limits{};
+      limits.bytes[i] = 1;
+      loop reactor(limits);
+      expect(reactor.status() == error::place_too_small && unsigned(reactor.short_place()) == i);
+    }
+  };
+
+  "the ninth available descriptor is sufficient for initialization"_test = [] {
+    auto child = spawn();
+    if (!child) {
+      rlimit limit{};
+      if (::getrlimit(RLIMIT_NOFILE, &limit))
+        _exit(2);
+      if (limit.rlim_cur > 64)
+        limit.rlim_cur = 64;
+      if (::setrlimit(RLIMIT_NOFILE, &limit))
+        _exit(3);
+      int spare[64];
+      unsigned n = 0;
+      while (n < 64) {
+        int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+          break;
+        spare[n++] = fd;
+      }
+      if (n < 9)
+        _exit(4);
+      for (unsigned i = 0; i < 8; ++i)
+        ::close(spare[--n]);
+      loop insufficient({});
+      if (insufficient.status() != error::no_room)
+        _exit(5);
+      ::close(spare[--n]);
+      loop enough({.handles = 2, .timers = 2, .signal = SIGUSR1});
+      if (enough.status() != error::none)
+        _exit(6);
+      enough.close();
+      _exit(0);
+    }
+    int status{};
+    expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status))
+      << status;
+  };
+
+  "a stop after removal touches no retired descriptor"_test = [] {
+    pair before, after;
+    loop reactor({.handles = 1});
+    auto h = reactor.add(before.fd[0]);
+    pending wait(reactor.read(h.key));
+    expect(reactor.remove(h.key) == error::none);
+    expect(::dup2(after.fd[0], before.fd[0]) == before.fd[0]);
+    error result{};
+    std::thread other([&] {
+      result = reactor.poll();
+      wait.stop.request_stop();
+    });
+    other.join();
+    expect(result == error::wrong_thread && !wait.out.calls);
+    expect(reactor.poll() == error::none && wait.ended(error::cancelled));
+    auto next = reactor.add(before.fd[0]);
+    expect(next.result == error::none);
+    pending second(reactor.read(next.key));
+    expect(reactor.poll() == error::none && !second.out.calls);
+    after.send();
+    expect(reactor.poll() == error::none && second.ended());
+    expect(reactor.remove(next.key) == error::none);
+  };
+
+  "closing cancels active timers signals and borrowed descriptors once"_test = [] {
+    pair p;
+    loop reactor({.handles = 1, .timers = 1, .signal = SIGUSR1});
+    auto h = reactor.add(p.fd[0]);
+    pending timer(reactor.after(60000)), signal(reactor.signal()), read(reactor.read(h.key));
+    heap_requests = 0;
+    count_allocations = true;
+    reactor.close();
+    reactor.close();
+    count_allocations = false;
+    expect(timer.ended(error::cancelled) && signal.ended(error::cancelled) &&
+           read.ended(error::cancelled) && !heap_requests);
+    expect(reactor.poll() == error::closed && reactor.add(p.fd[1]).result == error::closed);
+    expect(::fcntl(p.fd[0], F_GETFD) >= 0);
+  };
+
+  "descriptor exhaustion during creation or a later watch reports no room"_test = [] {
+    loop ready({.handles = 1});
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit))
+      std::abort();
+    auto empty = limit;
+    empty.rlim_cur = 0;
+    if (::setrlimit(RLIMIT_NOFILE, &empty))
+      std::abort();
+    loop refused({});
+    auto dir = ready.folder(".");
+    auto program = ready.process(::getpid());
+    if (::setrlimit(RLIMIT_NOFILE, &limit))
+      std::abort();
+    expect(refused.status() == error::no_room && dir.result == error::no_room &&
+           program.result == error::no_room);
+    auto next = ready.folder(".");
+    expect(next.result == error::none && ready.remove(next.key) == error::none);
+  };
+
+  "a long real timer cannot overflow into the past"_test = [] {
+    loop reactor({.timers = 1});
+    pending distant(reactor.after(LLONG_MAX));
+    expect(reactor.poll() == error::none && !distant.out.calls);
+    distant.stop.request_stop();
+    pending busy(reactor.after(0));
+    expect(busy.ended(error::no_room));
+    expect(reactor.poll() == error::none && distant.ended(error::cancelled));
+  };
+
+  "invalid descriptors fail at registration and before each direction"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    int fd = ::dup(p.fd[0]);
+    ::close(fd);
+    expect(reactor.add(-1).result == error::bad_handle);
+    expect(reactor.add(fd).result == error::bad_handle);
+    auto h = reactor.add(p.fd[0]);
+    expect(h.result == error::none);
+    ::close(p.fd[0]);
+    p.fd[0] = -1;
+    pending read(reactor.read(h.key)), write(reactor.write(h.key));
+    expect(read.ended(error::bad_handle) && write.ended(error::bad_handle));
+    expect(reactor.remove(h.key) == error::none);
+  };
+
+  "thread cancellation cannot steal a write or deliver twice"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    auto h = reactor.add(p.fd[0]);
+    expect(h.result == error::none && reactor.add(p.fd[1]).result == error::no_room);
+    pending read(reactor.read(h.key)), write(reactor.write(h.key)), duplicate(reactor.read(h.key));
+    expect(duplicate.ended(error::already_waiting));
+    std::thread worker([&] { read.stop.request_stop(); });
+    worker.join();
+    pending early(reactor.read(h.key));
+    expect(early.ended(error::still_ending) && !read.out.calls);
+    expect(reactor.poll() == error::none);
+    expect(read.ended(error::cancelled) && write.ended());
+    p.send();
+    pending again(reactor.read(h.key));
+    expect(reactor.poll() == error::none && again.ended());
+    expect(reactor.remove(h.key) == error::none);
+    again.stop.request_stop();
+    expect(reactor.poll() == error::none && read.ended(error::cancelled) && again.ended());
+  };
+
+  "old events cannot go to a recycled number"_test = [] {
+    loop reactor({.handles = 1});
+    pair previous, next;
+    int fd = previous.fd[0];
+    auto old = reactor.add(fd);
+    pending before(reactor.read(old.key));
+    previous.send();
+    expect(reactor.remove(old.key) == error::none);
+    expect(::dup2(next.fd[0], fd) == fd);
+    expect(reactor.add(fd).result == error::no_room);
+    expect(reactor.poll() == error::none && before.ended(error::cancelled));
+    auto fresh = reactor.add(fd);
+    pending stale(reactor.read(old.key)), current(reactor.read(fresh.key));
+    expect(stale.ended(error::bad_handle));
+    expect(reactor.poll() == error::none && !current.out.calls);
+    next.send();
+    expect(reactor.poll() == error::none && current.ended());
+    expect(reactor.remove(fresh.key) == error::none);
+  };
+
+  "a retiring gateway does not consume its replacement's place"_test = [] {
+    loop reactor({});
+    pair first, second;
+    auto old = reactor.gateway(first.fd[0]);
+    pending wait(reactor.read(old.key));
+    expect(reactor.remove(old.key) == error::none);
+    auto next = reactor.gateway(second.fd[0]);
+    expect(next.result == error::none && reactor.add(first.fd[1]).result == error::no_room);
+    pending replacement(reactor.read(next.key));
+    reactor.close();
+    expect(wait.ended(error::cancelled) && replacement.ended(error::cancelled));
+    pending late(reactor.read(next.key));
+    expect(late.ended(error::closed));
+  };
+
+  "controlled clock and first signal"_test = [] {
+    tick = 200;
+    loop reactor({.timers = 1, .signal = SIGUSR1, .clock_ms = now});
+    pending delay(reactor.after(2)), excess(reactor.after(1)), signal(reactor.signal());
+    expect(excess.ended(error::no_room));
+    ++tick;
+    expect(reactor.poll() == error::none && !delay.out.calls);
+    expect(!signal.out.calls && ::raise(SIGUSR1) == 0);
+    expect(reactor.run_one() == error::none && signal.ended());
+    ++tick;
+    expect(reactor.poll() == error::none && delay.ended());
+    pending due(reactor.after(0));
+    expect(reactor.poll() == error::none && due.ended());
+  };
+
+  "program exit and folder creation"_test = [] {
+    char path[] = "/tmp/exec-loop-XXXXXX";
+    if (!::mkdtemp(path))
+      std::abort();
+    int dir = ::open(path, O_RDONLY | O_DIRECTORY);
+    loop reactor({.handles = 1});
+    heap_requests = 0;
+    count_allocations = true;
+    auto folder = reactor.folder(path);
+    pending changed(reactor.read(folder.key));
+    int file = ::openat(dir, "sample", O_CREAT | O_WRONLY, 0600);
+    bool created = folder.result == error::none && file >= 0 && reactor.run_one() == error::none;
+    count_allocations = false;
+    expect(created && changed.ended() && !heap_requests);
+    expect(reactor.process(-1).result == error::bad_handle);
+    pending removed(reactor.read(folder.key));
+    expect(reactor.poll() == error::none && !removed.out.calls);
+    ::close(file);
+    ::unlinkat(dir, "sample", 0);
+    expect(reactor.run_one() == error::none && removed.ended());
+    expect(reactor.remove(folder.key) == error::none);
+    ::close(dir);
+    ::rmdir(path);
+    pair start;
+    auto child = spawn();
+    if (!child) {
+      char c{};
+      _exit(::read(start.fd[0], &c, 1) == 1 ? 0 : 1);
+    }
+    heap_requests = 0;
+    count_allocations = true;
+    auto program = reactor.process(child);
+    pending invalid(reactor.write(program.key));
+    pending done(reactor.read(program.key));
+    start.send();
+    bool exited = program.result == error::none && reactor.run_one() == error::none;
+    count_allocations = false;
+    expect(exited && invalid.ended(error::bad_handle) && done.ended() && !heap_requests);
+    int status{};
+    expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+    expect(reactor.remove(program.key) == error::none);
+  };
+};
+} // namespace
+int main() {}

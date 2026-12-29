@@ -258,6 +258,10 @@ set(
   "include/cpp-core"
   "intel::cib"
   "intel-cib"
+  "Boost::asio"
+  "boost_asio"
+  "boost-asio"
+  "BOOST_ASIO"
 )
 list(REMOVE_DUPLICATES _forbidden_cmake_tokens)
 
@@ -334,7 +338,10 @@ if(_component STREQUAL "exec")
   file(COPY "${_triplet_root}/share/ut" DESTINATION "${_deps_dir}/share")
   file(COPY "${_triplet_root}/include/ut" DESTINATION "${_deps_dir}/include")
   file(
-    COPY "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt" "${CMAKE_CURRENT_LIST_DIR}/../exec_test.cpp"
+    COPY
+      "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt"
+      "${CMAKE_CURRENT_LIST_DIR}/../exec_test.cpp"
+      "${CMAKE_CURRENT_LIST_DIR}/../loop_test.cpp"
     DESTINATION "${_consumer_src}/suite"
   )
   file(
@@ -519,7 +526,7 @@ if(NOT _rc EQUAL 0)
 endif()
 set(_expected_tests "installed-${_component}")
 if(_component STREQUAL "exec")
-  list(APPEND _expected_tests cpp-core-exec-tests)
+  list(APPEND _expected_tests cpp-core-exec-tests cpp-core-loop-tests)
 endif()
 foreach(_test IN LISTS _expected_tests)
   _require_passed("${_test}" "${_out}")

@@ -118,6 +118,32 @@ A stop request can come from another thread. A custom source must provide a `wak
 callable on a const source from that thread, before `start()` and during delivery.
 The owner still finishes the cancelled wait, then the receiver can reuse its place.
 
+#### Waiting on the operating system
+
+The private implementation uses Boost.Asio. Installed consumers link the archive
+and use stdexec through the sender adapter. See [the installed example](tests/consumer/installed_exec.cpp)
+for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal waits.
+Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
+Keep the operation and its receiver's state alive through completion. A wake can be a
+hint, so check the receiver's state again after each `run_one()`. Use `poll()` for a
+nonblocking pass. Only the owning thread drives, closes or destroys the loop. A stop
+from another thread wakes the owner, which delivers the cancellation. `close()` drains
+pending waits before returning.
+
+- `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
+  One read and one write can wait together. A cancelled operation retains its place
+  until delivery. `gateway(fd)` has a separate spare place for replacing a socket.
+- `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
+  `read(key)` on either. The loop owns these watches. The caller reaps its child or
+  checks the directory contents. Losing the directory reports `bad_handle`.
+- `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
+  timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
+  `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
+  for `signal()`. Zero disables signal waits.
+- Construction checks for nine free descriptors and runs the five wait types once.
+  Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
+  returns `place_too_small` and `short_place()` identifies the wait type.
+
 ### Logging
 
 Two logging paths share one quill logger: the **module path** and the **catalog path**.
