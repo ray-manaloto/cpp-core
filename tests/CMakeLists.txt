@@ -1,6 +1,16 @@
 # The tests. They use ut (https://github.com/stephenberry/ut), the same way glaze does.
 find_package(ut CONFIG REQUIRED)
 
+if(TARGET cpp-core::exec)
+  add_executable(cpp-core-exec-tests exec_test.cpp)
+  target_link_libraries(cpp-core-exec-tests PRIVATE cpp-core::exec ut::ut)
+  add_test(NAME cpp-core-exec-tests COMMAND cpp-core-exec-tests)
+endif()
+
+if(NOT TARGET cpp-core-logging)
+  return()
+endif()
+
 # The test code is an object library, so that the string catalog tooling can scan it for the
 # messages that need a catalog ID (see cmake/catalog.cmake).
 add_library(cpp-core-test-code OBJECT logging_test.cpp)

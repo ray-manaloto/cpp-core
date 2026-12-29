@@ -105,11 +105,12 @@ def module_interface() -> Path:
 
 
 def module_interface_inputs() -> list[Path]:
-    """The tracked files CMake assembles into the compiled/installed com.rsm.logging unit."""
+    """The assembled logging interface and the independently built exec interface."""
     return [
         REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp",
         REPO_ROOT / "modules" / "logging" / "format.hpp",
         module_interface(),
+        REPO_ROOT / "modules" / "exec" / "exec.cppm",
     ]
 
 
@@ -249,8 +250,18 @@ DEPFILE_GLOB = "*.ddi.d"
 HEADER_TOKEN = re.compile(r"[^\s:\\]+\.(?:h|hpp|hxx|hh|ipp|tpp|inl)")
 
 
-def build_trees() -> list[Path]:
-    return sorted(path for path in (REPO_ROOT / "build").glob("*") if path.is_dir())
+def build_trees(component: str) -> list[Path]:
+    """Compare like builds only. Trees predating component selection built logging."""
+    trees = []
+    for path in sorted((REPO_ROOT / "build").glob("*")):
+        if not path.is_dir():
+            continue
+        cache = path / "CMakeCache.txt"
+        text = cache.read_text(encoding="utf-8") if cache.is_file() else ""
+        selected = re.search(r"^CPP_CORE_COMPONENTS:[^=]+=(.*)$", text, re.MULTILINE)
+        if (selected[1] if selected else "logging") == component:
+            trees.append(path)
+    return trees
 
 
 def depfile_closure(tree: Path) -> dict | None:
@@ -301,11 +312,6 @@ def depfile_closure(tree: Path) -> dict | None:
         "installed_packages": installed_packages,
         "packages": dict(sorted(packages.items(), key=lambda item: -item[1])),
     }
-
-
-def install_root() -> Path | None:
-    candidates = sorted((REPO_ROOT / "build").glob("*/vcpkg_installed/*/include"))
-    return candidates[0] if candidates else None
 
 
 def resolved_closure(root: Path) -> dict:
@@ -380,27 +386,30 @@ def resolved_closure(root: Path) -> dict:
     }
 
 
-def include_closure() -> dict:
+def include_closure(component: str) -> dict:
     """The dependency closure, measured from the compiler's own record.
 
     The primary source is the depfiles the last build wrote: one per translation unit, listing
     every header the compiler actually opened. Reading a build artifact does not build
     anything - it is evidence about a build that already happened.
 
-    Every build tree is read, and the numbers are cross-checked: two compilers agreeing on the
-    closure is a stronger statement than either one alone.
+    Each component has its own measurements. Combined installations cannot provide
+    independent counts, so the debug gate builds each component separately.
 
     The fallback, for a tree with no depfiles, is to resolve the project's own `#include`
     lines. It is reported separately and labelled, because it is not the same measurement.
     """
     closures = []
-    for tree in build_trees():
+    trees = build_trees(component)
+    for tree in trees:
         closure = depfile_closure(tree)
         if closure is not None:
             closures.append(closure)
 
-    root = install_root()
-    resolved = resolved_closure(root) if root is not None else None
+    roots = [
+        p for tree in trees for p in sorted(tree.glob("vcpkg_installed/*/include"))
+    ]
+    resolved = resolved_closure(roots[0]) if component == "logging" and roots else None
 
     if not closures:
         if resolved is None:
@@ -432,7 +441,7 @@ def include_closure() -> dict:
         "trees_measured": len(closures),
         "trees_agreeing": len(counts) == 1,
         "distinct_closure_sizes": len(counts),
-        "reached_headers": closures[0]["reached_headers"],
+        "reached_headers": max(counts),
         "installed_headers": installed,
         "installed_packages": installed_packages,
         "unreached_packages": unreached,
@@ -603,7 +612,8 @@ def measure() -> dict:
             else 0,
             "per_file": dict(sorted(citation_totals.items())),
         },
-        "dependencies": include_closure(),
+        "dependencies": include_closure("logging"),
+        "exec_dependencies": include_closure("exec"),
         "macros": macros(),
     }
 
@@ -889,6 +899,17 @@ def main(argv: list[str] | None = None) -> int:
     if dep_note:
         print(f"\n  {dep_note}")
 
+    # stdexec includes different headers on the two compilers. Compare measured
+    # trees individually, even when only one compiler's artifacts are present.
+    previous = {
+        t["tree"]: t["reached_headers"]
+        for t in baseline.get("exec_dependencies", {}).get("per_tree", [])
+    }
+    for tree in current["exec_dependencies"].get("per_tree", []):
+        name, count = tree["tree"], tree["reached_headers"]
+        if name in previous and count != previous[name]:
+            stale.append(f"exec_dependencies.{name}: {previous[name]} -> {count}")
+
     if stale:
         print("\n  the baseline is stale:")
         for entry in stale:
@@ -992,7 +1013,7 @@ def print_summary(current: dict) -> None:
         for relative, gap, total in sorted(gaps, key=lambda item: -item[1]):
             print(f"      {relative:<45} {gap:4d} of {total:4d} lines")
 
-    print("\nTHE DEPENDENCY CLOSURE")
+    print("\nTHE LOGGING DEPENDENCY CLOSURE")
     if dependencies.get("available"):
         print(f"  source: {dependencies['source']}")
         print(
@@ -1033,6 +1054,15 @@ def print_summary(current: dict) -> None:
             )
     else:
         print("  not measured: there is no populated install tree")
+
+    print("\nTHE EXEC DEPENDENCY CLOSURE")
+    exec_deps = current["exec_dependencies"]
+    if exec_deps["available"]:
+        for tree in exec_deps["per_tree"]:
+            print(f"  {tree['tree']}: {tree['reached_headers']} third-party headers")
+        print(f"  maximum reached: {exec_deps['reached_headers']}")
+    else:
+        print("  not measured: no exec-only depfiles")
 
     print("\nWHAT THIS CANNOT MEASURE - it needs the build lane")
     for what, command in [

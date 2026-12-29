@@ -615,6 +615,34 @@ def check_measure_invariants() -> list[str]:
     """Pure logic checks for scripts/measure.py and scratch-worktree isolation."""
     problems: list[str] = []
 
+    # The cache controls measurement, including legacy trees and mixed builds.
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.object(measure, "REPO_ROOT", Path(tmp)),
+    ):
+        for name, components, count in (
+            ("old", "", 2),
+            ("second", "logging", 2),
+            ("alpha", "exec", 3),
+            ("beta", "exec", 4),
+            ("combined", "logging;exec", 5),
+        ):
+            tree = Path(tmp) / "build" / name
+            tree.mkdir(parents=True)
+            if components:
+                (tree / "CMakeCache.txt").write_text(
+                    f"CPP_CORE_COMPONENTS:STRING={components}\n"
+                )
+            (tree / "unit.ddi.d").write_text(
+                " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(count))
+            )
+        for component, counts in (("logging", [2, 2]), ("exec", [3, 4])):
+            deps = measure.include_closure(component)
+            if [t["reached_headers"] for t in deps["per_tree"]] != counts or deps[
+                "reached_headers"
+            ] != max(counts):
+                problems.append(f"incorrect {component} header counts: {deps}")
+
     dep_106 = {
         "available": True,
         "per_tree": [{"tree": "gcc16-debug"}],

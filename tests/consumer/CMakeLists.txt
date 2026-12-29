@@ -8,7 +8,7 @@ set(CPP_CORE_REQUIRED_COMPONENTS "logging" CACHE STRING "Required cpp-core compo
 set(CPP_CORE_OPTIONAL_COMPONENTS "" CACHE STRING "Optional cpp-core components")
 set(CPP_CORE_EXPECT_MISSING_OPTIONAL "" CACHE STRING "Optional component expected to be absent")
 set(CPP_CORE_EXPECTED_CONFIG "" CACHE FILEPATH "Canonical path expected for cpp-core_CONFIG")
-set(CPP_CORE_EXPECTED_DEPS_DIR "" CACHE PATH "Prefix expected to provide transitive quill_CONFIG")
+set(CPP_CORE_EXPECTED_DEPS_DIR "" CACHE PATH "Prefix expected to provide the public dependency")
 
 if(NOT CPP_CORE_STAGE)
   message(FATAL_ERROR "CPP_CORE_STAGE must be set to the moved cpp-core installation prefix")
@@ -41,23 +41,29 @@ if(CPP_CORE_EXPECTED_CONFIG)
   endif()
 endif()
 
+list(GET _req_components 0 _component)
+if(_component STREQUAL "exec")
+  set(_dependency stdexec)
+else()
+  set(_dependency quill)
+endif()
 if(CPP_CORE_EXPECTED_DEPS_DIR)
-  if(NOT DEFINED quill_CONFIG OR NOT EXISTS "${quill_CONFIG}")
-    message(FATAL_ERROR "Transitive quill_CONFIG was not set to an existing file")
+  if(NOT EXISTS "${${_dependency}_CONFIG}")
+    message(FATAL_ERROR "Transitive ${_dependency}_CONFIG was not set to an existing file")
   endif()
-  file(REAL_PATH "${quill_CONFIG}" _found_quill_config)
+  file(REAL_PATH "${${_dependency}_CONFIG}" _found_dependency)
   file(REAL_PATH "${CPP_CORE_EXPECTED_DEPS_DIR}" _expected_deps_real)
-  string(FIND "${_found_quill_config}" "${_expected_deps_real}/" _quill_in_deps)
-  if(NOT _quill_in_deps EQUAL 0)
+  string(FIND "${_found_dependency}" "${_expected_deps_real}/" _in_deps)
+  if(NOT _in_deps EQUAL 0)
     message(
       FATAL_ERROR
-      "quill_CONFIG resolved to '${_found_quill_config}', outside '${_expected_deps_real}'"
+      "${_dependency}_CONFIG resolved to '${_found_dependency}', outside '${_expected_deps_real}'"
     )
   endif()
 endif()
 
-if(NOT TARGET cpp-core::logging)
-  message(FATAL_ERROR "find_package(cpp-core) did not define TARGET cpp-core::logging")
+if(NOT TARGET cpp-core::${_component})
+  message(FATAL_ERROR "find_package(cpp-core) did not define TARGET cpp-core::${_component}")
 endif()
 
 if(CPP_CORE_EXPECT_MISSING_OPTIONAL)
@@ -69,18 +75,25 @@ if(CPP_CORE_EXPECT_MISSING_OPTIONAL)
   endif()
 endif()
 
-add_executable(installed-logging installed_logging.cpp)
+add_executable(installed-${_component} installed_${_component}.cpp)
 set_target_properties(
-  installed-logging
+  installed-${_component}
   PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
 )
-target_compile_features(installed-logging PRIVATE cxx_std_26)
-target_link_libraries(installed-logging PRIVATE cpp-core::logging)
+target_compile_features(installed-${_component} PRIVATE cxx_std_26)
+target_link_libraries(installed-${_component} PRIVATE cpp-core::${_component})
+if(_component STREQUAL "exec")
+  target_compile_options(installed-exec PRIVATE -fno-exceptions)
+endif()
 
 file(
   GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/target_file.txt"
-  CONTENT "$<TARGET_FILE:cpp-core::logging>\n"
+  CONTENT "$<TARGET_FILE:cpp-core::${_component}>\n"
 )
 
 enable_testing()
-add_test(NAME installed-logging COMMAND installed-logging)
+add_test(NAME installed-${_component} COMMAND installed-${_component})
+if(_component STREQUAL "exec")
+  set(CMAKE_CXX_EXTENSIONS OFF)
+  add_subdirectory(suite)
+endif()

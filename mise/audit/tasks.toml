@@ -58,8 +58,8 @@ run = "python3 scripts/check_overlay_drift.py --network"
 
 [audit_package]
 alias = "audit:package"
-description = "Install cpp-core::logging for a built preset and verify an isolated outside consumer"
-usage = 'arg "<preset>" help="Built preset to verify (gcc16-debug, gcc16-release, p2996-debug, p2996-release)"'
+description = "Install the built component and verify an isolated outside consumer"
+usage = 'arg "<preset>" help="Built logging debug or release preset, or gcc16-exec-debug or p2996-exec-debug"'
 run = 'cmake -DCPP_CORE_PRESET="${usage_preset}" -P tests/consumer/check.cmake'
 
 # Run the audit checks in order. Only the detached scratch worktree is mutated.
