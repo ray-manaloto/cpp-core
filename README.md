@@ -97,8 +97,10 @@ See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dep
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
-`cmake --workflow --preset p2996-exec-debug` for `exec` alone. To build both together, configure
-a separate build directory with `-DCPP_CORE_COMPONENTS='logging;exec'`. The audit measures each
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
+`p2996-mixed-debug` workflows build both. Run `mise run audit:package gcc16-mixed-debug` or
+`mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
+missing dependencies of unrequested and optional components. The audit measures each
 component in its own build directory. Each compiler checks the separate header ceilings
 in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
 identify which library supplied the new headers and which feature uses them.
@@ -112,7 +114,8 @@ Create, start, finish and destroy each `wait_slot` on its owning thread. The slo
 connected operation must stay at stable addresses until delivery. Keep the ticket from
 the start of a wait for its completion. When reconstructing a slot in the same storage
 while old answers can still arrive, pass its last ticket's generation to the constructor.
-A stop request can come from another thread.
+A stop request can come from another thread. A custom source must provide a `wake()`
+callable on a const source from that thread, before `start()` and during delivery.
 The owner still finishes the cancelled wait, then the receiver can reuse its place.
 
 ### Logging

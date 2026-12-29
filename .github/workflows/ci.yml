@@ -148,9 +148,10 @@ jobs:
         run: |
           python3 -I -B mise/ci/debug.py --preset "$PRESET"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
       - name: Check the logging and exec header ceilings for this compiler
         run: python3 -I -B scripts/measure.py --header-ceilings
-      - name: Verify installed logging and exec packages separately
+      - name: Verify separate and combined installations of logging and exec
         env:
           MISE_AUTO_INSTALL: "0"
           MISE_NOT_FOUND_AUTO_INSTALL: "0"
@@ -158,6 +159,7 @@ jobs:
         run: |
           mise run audit:package "$PRESET"
           mise run audit:package "${PRESET%-debug}-exec-debug"
+          mise run audit:package "${PRESET%-debug}-mixed-debug"
 
   ci:
     name: ci

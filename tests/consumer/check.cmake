@@ -14,6 +14,8 @@ set(
   p2996-release
   gcc16-exec-debug
   p2996-exec-debug
+  gcc16-mixed-debug
+  p2996-mixed-debug
 )
 if(NOT DEFINED CPP_CORE_PRESET OR NOT CPP_CORE_PRESET IN_LIST _allowed_presets)
   message(
@@ -122,17 +124,21 @@ foreach(_req _cxx_compiler _build_type _vcpkg_triplet _vcpkg_installed_dir)
 endforeach()
 
 set(_triplet_root "${_vcpkg_installed_dir}/${_vcpkg_triplet}")
-if(CPP_CORE_PRESET MATCHES "-exec-")
+if(CPP_CORE_PRESET MATCHES "-(exec|mixed)-")
   set(_component exec)
   set(_dependency stdexec)
 else()
   set(_component logging)
   set(_dependency quill)
 endif()
-if(NOT _configured_components STREQUAL _component)
+set(_expected_components "${_component}")
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  set(_expected_components "logging;exec")
+endif()
+if(NOT _configured_components STREQUAL _expected_components)
   message(
     FATAL_ERROR
-    "Expected ${_component} only, got '${_configured_components}' in ${_cache_file}"
+    "Expected '${_expected_components}', got '${_configured_components}' in ${_cache_file}"
   )
 endif()
 if(NOT EXISTS "${_triplet_root}/share/${_dependency}/${_dependency}-config.cmake")
@@ -312,9 +318,17 @@ if(_scanned_files EQUAL 0)
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] metadata scan clean (${_scanned_files} files)")
 
-# 3. Copy only the selected dependency and the consumer sources.
-file(COPY "${_triplet_root}/share/${_dependency}" DESTINATION "${_deps_dir}/share")
-file(COPY "${_triplet_root}/include/${_dependency}" DESTINATION "${_deps_dir}/include")
+# 3. Copy only public dependencies and the consumer sources.
+foreach(_part IN LISTS _expected_components)
+  if(_part STREQUAL "exec")
+    set(_dep stdexec)
+  else()
+    set(_dep quill)
+  endif()
+  file(COPY "${_triplet_root}/share/${_dep}" DESTINATION "${_deps_dir}/share")
+  file(COPY "${_triplet_root}/include/${_dep}" DESTINATION "${_deps_dir}/include")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_${_part}.cpp" DESTINATION "${_consumer_src}")
+endforeach()
 if(_component STREQUAL "exec")
   # Build the same tests from a fresh source tree against the moved package.
   file(COPY "${_triplet_root}/share/ut" DESTINATION "${_deps_dir}/share")
@@ -334,7 +348,6 @@ if(_component STREQUAL "exec")
 endif()
 file(MAKE_DIRECTORY "${_consumer_src}")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" DESTINATION "${_consumer_src}")
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_${_component}.cpp" DESTINATION "${_consumer_src}")
 
 # Common isolated configure arguments (no producer toolchain, no env search paths, no registries).
 set(
@@ -391,6 +404,72 @@ function(_run_consumer_configure build_dir out_rc out_log)
   set(${out_log} "${_out}\n${_err}" PARENT_SCOPE)
 endfunction()
 
+function(_require_passed test_name output)
+  if(NOT output MATCHES "Test +#[0-9]+: ${test_name} +[.]+ +Passed")
+    _fail("Expected a passing installed test named ${test_name} in:\n${output}")
+  endif()
+  message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${test_name} PASS")
+endfunction()
+
+# A combined installation must let a consumer use either component alone.
+function(_check_selection required other dependency)
+  foreach(_mode IN ITEMS unrequested unavailable available)
+    set(_args "")
+    if(NOT _mode STREQUAL "unrequested")
+      list(APPEND _args "-DCPP_CORE_OPTIONAL_COMPONENTS=${other}")
+    endif()
+    if(NOT _mode STREQUAL "available")
+      list(
+        APPEND _args
+        "-DCMAKE_DISABLE_FIND_PACKAGE_${dependency}=ON"
+        "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=${other}"
+      )
+    endif()
+    set(_dir "${_scratch_real}/${required}-${_mode}")
+    _run_consumer_configure(
+      "${_dir}" _rc _log
+      "-DCPP_CORE_STAGE=${_stage_moved}"
+      "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+      "-DCPP_CORE_EXPECTED_CONFIG=${_expected_config}"
+      "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
+      "-DCPP_CORE_REQUIRED_COMPONENTS=${required}"
+      ${_args}
+    )
+    if(NOT _rc EQUAL 0)
+      _fail("Required ${required} with ${other} ${_mode} failed:\n${_log}")
+    endif()
+    if(_mode STREQUAL "unavailable")
+      execute_process(
+        COMMAND
+          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "installed-${required}"
+          --parallel 3
+        RESULT_VARIABLE _rc
+      )
+      if(NOT _rc EQUAL 0)
+        _fail("Could not build ${required} without ${dependency}")
+      endif()
+      execute_process(
+        COMMAND
+          ${_clean_env} "${CMAKE_CTEST_COMMAND}" --test-dir "${_dir}" --no-tests=error
+          --output-on-failure -R "^installed-${required}$"
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _out
+        ERROR_VARIABLE _err
+      )
+      if(NOT _rc EQUAL 0)
+        _fail("Could not run ${required} without ${dependency}:\n${_out}\n${_err}")
+      endif()
+      _require_passed("installed-${required}" "${_out}")
+    endif()
+    message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${required} with ${other} ${_mode} PASS")
+  endforeach()
+endfunction()
+
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  _check_selection(exec logging quill)
+  _check_selection(logging exec stdexec)
+endif()
+
 # 4. Positive outside consumer test.
 set(_build_ok "${_scratch_real}/build-ok")
 _run_consumer_configure(
@@ -443,10 +522,7 @@ if(_component STREQUAL "exec")
   list(APPEND _expected_tests cpp-core-exec-tests)
 endif()
 foreach(_test IN LISTS _expected_tests)
-  if(NOT _out MATCHES "Test +#[0-9]+: ${_test} +[.]+ +Passed")
-    _fail("Expected a passing installed test named ${_test} in:\n${_out}")
-  endif()
-  message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${_test} PASS")
+  _require_passed("${_test}" "${_out}")
 endforeach()
 message(
   STATUS

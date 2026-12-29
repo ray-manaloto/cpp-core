@@ -414,10 +414,13 @@ def include_closure(component: str) -> dict:
         if closure is not None:
             closures.append(closure)
 
-    roots = [
-        p for tree in trees for p in sorted(tree.glob("vcpkg_installed/*/include"))
-    ]
-    resolved = resolved_closure(roots[0]) if component == "logging" and roots else None
+    resolved = None
+    if component == "logging":
+        for tree in trees:
+            roots = sorted(tree.glob("vcpkg_installed/*/include"))
+            if roots:
+                resolved = resolved_closure(roots[0])
+                break
 
     if not closures:
         if resolved is None:

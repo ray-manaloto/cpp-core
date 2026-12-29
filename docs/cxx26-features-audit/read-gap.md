@@ -311,7 +311,7 @@ describes.
 | `modules/exec/exec.cppm:1-42` | Completion reference, result and slot lifetime | The owner holds one pointer to the caller's operation. Closing prevents a handler from arming the dying slot again. Reconstructed storage can resume the last generation. |
 | `modules/exec/exec.cppm:43-91` | Arm, cancel and finish | The slot address and generation identify a wait. A duplicate cannot replace it. Cancellation holds its place until completion, which clears it before delivery. |
 | `modules/exec/exec.cppm:92-118` | Manual source and ownership | The source points to a stable slot. The thread-local address identifies its owner while the thread lives. |
-| `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. |
+| `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. A stop can wake a const source from another thread. |
 | `modules/exec/include/cpp-core/exec.hpp:37-73` | Delivery and connection | A stop before start leaves the slot free. Completion detaches the callback before handing control to the receiver. |
 | `tests/exec_test.cpp:1-59` | Receiver and composition | A chain rearms one place inside a join. A 4 KiB capture remains in caller storage. A stale ticket cannot finish the second wait. |
 | `tests/exec_test.cpp:60-96` | Cancellation | The tests distinguish a duplicate from a wait still ending, and check a stop from another thread and a stop before start. |

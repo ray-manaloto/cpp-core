@@ -12,8 +12,8 @@ namespace com::rsm::exec {
 
 namespace execution = ::stdexec;
 
-// A source is a small, copyable wait description. Only wake() may run on a
-// foreign thread. It must be safe to call before start() and during delivery.
+// A source is a small, copyable wait description. Its wake() must be callable
+// on a const source from another thread, even before start() and during delivery.
 template <class Source> struct sender {
   using sender_concept = execution::sender_tag;
   using completion_signatures =
