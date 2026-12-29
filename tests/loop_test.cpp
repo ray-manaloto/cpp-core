@@ -1,3 +1,6 @@
+import com.rsm.exec;
+
+#include <cpp-core/exec.hpp>
 #include <ut/ut.hpp>
 
 #include <array>
@@ -21,11 +24,10 @@
 #ifdef __APPLE__
 #include <sys/event.h>
 #elif defined(__linux__)
+#include <pthread.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #endif
-
-#include <cpp-core/exec.hpp>
 
 namespace {
 thread_local bool count_allocations = false;
@@ -56,12 +58,31 @@ thread_local int poll_failure{};
 thread_local int folder_failure{};
 thread_local int change_after_read = -1;
 thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
+thread_local int realpath_failure{};
+thread_local bool realpath_long_name{};
+thread_local bool watch_signal_reset{}, saw_signal_reset{}, signal_blocked_during_reset{},
+  raise_during_reset{};
+char *fake_realpath(char *resolved) {
+  if (realpath_failure != 0) {
+    errno = realpath_failure;
+    realpath_failure = 0;
+    return nullptr;
+  }
+  realpath_long_name = false;
+  std::memcpy(resolved, "/tmp/", 5);
+  std::memset(resolved + 5, 'a', NAME_MAX + 1);
+  resolved[5 + NAME_MAX + 1] = '\0';
+  return resolved;
+}
 } // namespace
 extern "C" {
 int __real_epoll_ctl(int, int, int, epoll_event *);
 int __real_inotify_add_watch(int, char const *, std::uint32_t);
 int __real_poll(pollfd *, nfds_t, int);
 ssize_t __real_read(int, void *, std::size_t);
+char *__real_realpath(char const *, char *);
+char *__real___realpath_chk(char const *, char *, std::size_t);
+int __real_sigaction(int, struct sigaction const *, struct sigaction *);
 int __real_socketpair(int, int, int, int *);
 ssize_t __real_write(int, void const *, std::size_t);
 
@@ -117,6 +138,29 @@ ssize_t __wrap_read(int fd, void *data, std::size_t size) {
     change_after_read = -1;
   }
   return got;
+}
+char *__wrap_realpath(char const *path, char *resolved) {
+  if (resolved && (realpath_failure != 0 || realpath_long_name))
+    return fake_realpath(resolved);
+  return __real_realpath(path, resolved);
+}
+char *__wrap___realpath_chk(char const *path, char *resolved, std::size_t len) {
+  if (resolved && (realpath_failure != 0 || realpath_long_name))
+    return fake_realpath(resolved);
+  return __real___realpath_chk(path, resolved, len);
+}
+int __wrap_sigaction(int signum, struct sigaction const *act, struct sigaction *oldact) {
+  int const rc = __real_sigaction(signum, act, oldact);
+  if (rc == 0 && watch_signal_reset && signum == SIGUSR1 && act && act->sa_handler == SIG_DFL) {
+    sigset_t current{};
+    bool const blocked =
+      ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 && sigismember(&current, SIGUSR1) == 1;
+    saw_signal_reset = true;
+    signal_blocked_during_reset = blocked;
+    if (blocked && raise_during_reset)
+      ::pthread_kill(::pthread_self(), SIGUSR1);
+  }
+  return rc;
 }
 int __wrap_socketpair(int domain, int type, int protocol, int *fds) {
   if (refuse_socketpair) {
@@ -1169,12 +1213,20 @@ suite loop_tests = [] {
     };
     auto check_case = [](int mode) {
       restore_guard guard;
+      static volatile sig_atomic_t custom_hits = 0;
       struct sigaction custom{}, now{};
-      custom.sa_handler = +[](int) {};
-      ::sigemptyset(&custom.sa_mask);
+      custom.sa_handler = +[](int) { custom_hits = custom_hits + 1; };
+      expect(sigemptyset(&custom.sa_mask) == 0);
       custom.sa_flags = SA_RESTART;
       if (::sigaction(SIGUSR1, &custom, nullptr) != 0)
         std::abort();
+#ifdef CPP_CORE_WRAP_CALLS
+      watch_signal_reset = true;
+      saw_signal_reset = false;
+      signal_blocked_during_reset = false;
+      raise_during_reset = (mode == 0);
+      custom_hits = 0;
+#endif
       if (mode == 0) {
         loop reactor({.signal = SIGUSR1});
         expect(reactor.status() == error::none);
@@ -1190,6 +1242,14 @@ suite loop_tests = [] {
         refuse_socketpair = false;
         expect(failed.status() == error::no_room);
       }
+      watch_signal_reset = false;
+      raise_during_reset = false;
+      expect(saw_signal_reset && signal_blocked_during_reset);
+      if (mode == 0)
+        expect(custom_hits == 1);
+      sigset_t after_mask{};
+      expect(::pthread_sigmask(SIG_SETMASK, nullptr, &after_mask) == 0 &&
+             sigismember(&after_mask, SIGUSR1) == 0);
 #endif
       expect(::sigaction(SIGUSR1, nullptr, &now) == 0 && now.sa_handler == custom.sa_handler &&
              (now.sa_flags & SA_RESTART));
@@ -1198,6 +1258,31 @@ suite loop_tests = [] {
     check_case(1);
 #ifdef CPP_CORE_WRAP_CALLS
     check_case(2);
+#endif
+  };
+
+  "root folder stays valid and unresolved or oversized paths fail closed"_test = [] {
+    loop reactor({.handles = 1});
+    auto root = reactor.folder("/");
+    expect(root.result == error::none && reactor.remove(root.key) == error::none);
+#ifdef CPP_CORE_WRAP_CALLS
+    int before_fd = ::dup(0);
+    if (before_fd < 0)
+      std::abort();
+    ::close(before_fd);
+    realpath_failure = ENOENT;
+    expect(reactor.folder(".").result == error::bad_handle);
+    realpath_failure = ENOMEM;
+    expect(reactor.folder(".").result == error::no_room);
+    realpath_long_name = true;
+    expect(reactor.folder(".").result == error::bad_handle);
+    int after_fd = ::dup(0);
+    if (after_fd < 0)
+      std::abort();
+    ::close(after_fd);
+    expect(after_fd == before_fd);
+    auto ok = reactor.folder(".");
+    expect(ok.result == error::none && reactor.remove(ok.key) == error::none);
 #endif
   };
 };

@@ -242,10 +242,18 @@ struct loop::impl {
   void release_signal() noexcept {
     code ec;
     signals.cancel(ec);
+    sigset_t mask{}, prior{};
+    bool blocked{};
+    if (restore_signal_) {
+      blocked = sigemptyset(&mask) == 0 && sigaddset(&mask, limits.signal) == 0 &&
+                ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
+    }
     signals.clear(ec);
     if (restore_signal_) {
       restore_signal_ = false;
       ::sigaction(limits.signal, &saved_signal_, nullptr);
+      if (blocked)
+        ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
     }
   }
 
@@ -722,8 +730,15 @@ auto loop::folder(char const *path) noexcept -> registration {
           ::close(fd);
           return {e};
         }
+      } else {
+        ::close(fd);
+        return {error::bad_handle};
       }
     }
+  } else {
+    auto e = io_error();
+    ::close(fd);
+    return {e};
   }
 #elif defined(__APPLE__)
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);

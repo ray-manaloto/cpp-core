@@ -1,15 +1,12 @@
 #pragma once
 
-// Include headers before importing the module so GCC does not merge header
-// declarations after a module import.
+// Keep standard headers out of the module interface.
+import com.rsm.exec;
 #include <stdexec/execution.hpp>
 
 #include <optional>
 #include <type_traits>
 #include <utility>
-
-// Keep standard headers out of the module interface.
-import com.rsm.exec;
 
 namespace com::rsm::exec {
 
