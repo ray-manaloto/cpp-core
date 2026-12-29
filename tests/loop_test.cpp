@@ -1,6 +1,3 @@
-import com.rsm.exec;
-
-#include <cpp-core/exec.hpp>
 #include <ut/ut.hpp>
 
 #include <array>
@@ -28,6 +25,8 @@ import com.rsm.exec;
 #include <sys/inotify.h>
 #endif
 
+#include <cpp-core/exec.hpp>
+
 namespace {
 thread_local bool count_allocations = false;
 thread_local unsigned heap_requests{};
@@ -50,7 +49,8 @@ namespace {
 // Apply each fault only to the calling test thread and the selected operation.
 thread_local int refuse_descriptor = -1;
 thread_local int refusal = EBADF;
-thread_local bool refuse_watch{}, overflow{};
+thread_local int refuse_watch{};
+thread_local bool overflow{};
 thread_local com::rsm::exec::execution::inplace_stop_source *stop_after_read{};
 thread_local int poll_failure{};
 thread_local int folder_failure{};
@@ -73,7 +73,7 @@ int __wrap_epoll_ctl(int queue, int op, int fd, epoll_event *event) {
   return __real_epoll_ctl(queue, op, fd, event);
 }
 int __wrap_inotify_add_watch(int fd, char const *path, std::uint32_t mask) {
-  if (refuse_watch) {
+  if (refuse_watch > 0 && --refuse_watch == 0) {
     errno = ENOSPC;
     return -1;
   }
@@ -539,9 +539,11 @@ suite loop_tests = [] {
   "kernel watch limits report no room and leave both slots available"_test = [] {
     pair p;
     loop reactor({.handles = 1});
-    refuse_watch = true;
+    refuse_watch = 1;
     expect(reactor.folder(".").result == error::no_room);
-    refuse_watch = false;
+    refuse_watch = 2;
+    expect(reactor.folder(".").result == error::no_room);
+    refuse_watch = 0;
     expect(reactor.folder(".").result == error::none);
     refuse_descriptor = p.fd[0];
     for (int code : {ENOSPC, ENOMEM}) {
@@ -1114,6 +1116,89 @@ suite loop_tests = [] {
     int status{};
     expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
     expect(reactor.remove(program.key) == error::none);
+  };
+
+  "a removed directory with a held fd wakes the waiter"_test = [] {
+    char parent[] = "/tmp/exec-held-parent-XXXXXX";
+    if (!::mkdtemp(parent))
+      std::abort();
+    int parent_fd = ::open(parent, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    if (parent_fd < 0 || ::mkdirat(parent_fd, "watched", 0700) != 0)
+      std::abort();
+    int sibling = ::openat(parent_fd, "other", O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+    if (sibling < 0)
+      std::abort();
+    ::close(sibling);
+    char path[PATH_MAX];
+    std::snprintf(path, sizeof(path), "%s/watched", parent);
+    int held = ::open(path, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    if (held < 0)
+      std::abort();
+    loop reactor({});
+    auto dir = reactor.folder(path);
+    expect(dir.result == error::none);
+    pending wait(reactor.read(dir.key));
+    expect(::chmod(path, 0700) == 0 && reactor.poll() == error::none && !wait.out.calls);
+    expect(::unlinkat(parent_fd, "other", 0) == 0 && reactor.poll() == error::none &&
+           !wait.out.calls);
+    expect(::rmdir(path) == 0);
+    struct stat st{};
+    expect(::fstat(held, &st) == 0 && st.st_nlink == 0);
+    expect(::stat(path, &st) < 0 && errno == ENOENT);
+    pending guard(reactor.safety_after(150));
+    expect(reactor.run_one() == error::none);
+    expect(wait.ended(error::bad_handle) && !guard.out.calls);
+    ::close(held);
+    expect(reactor.poll() == error::none && wait.ended(error::bad_handle));
+    pending later(reactor.read(dir.key));
+    expect(later.ended(error::bad_handle));
+    expect(reactor.remove(dir.key) == error::none);
+    reactor.close();
+    ::close(parent_fd);
+    ::rmdir(parent);
+  };
+
+  "a dedicated signal with a previous action is restored on close and startup failure"_test = [] {
+    struct restore_guard {
+      struct sigaction previous{};
+      restore_guard() {
+        if (::sigaction(SIGUSR1, nullptr, &previous) != 0)
+          std::abort();
+      }
+      ~restore_guard() { ::sigaction(SIGUSR1, &previous, nullptr); }
+    };
+    auto check_case = [](int mode) {
+      restore_guard guard;
+      struct sigaction custom{}, now{};
+      custom.sa_handler = +[](int) {};
+      ::sigemptyset(&custom.sa_mask);
+      custom.sa_flags = SA_RESTART;
+      if (::sigaction(SIGUSR1, &custom, nullptr) != 0)
+        std::abort();
+      if (mode == 0) {
+        loop reactor({.signal = SIGUSR1});
+        expect(reactor.status() == error::none);
+        reactor.close();
+      } else if (mode == 1) {
+        loop failed({.signal = SIGUSR1, .bytes = {1, 256, 256, 256, 256}});
+        expect(failed.status() == error::place_too_small);
+      }
+#ifdef CPP_CORE_WRAP_CALLS
+      if (mode == 2) {
+        refuse_socketpair = true;
+        loop failed({.signal = SIGUSR1});
+        refuse_socketpair = false;
+        expect(failed.status() == error::no_room);
+      }
+#endif
+      expect(::sigaction(SIGUSR1, nullptr, &now) == 0 && now.sa_handler == custom.sa_handler &&
+             (now.sa_flags & SA_RESTART));
+    };
+    check_case(0);
+    check_case(1);
+#ifdef CPP_CORE_WRAP_CALLS
+    check_case(2);
+#endif
   };
 };
 } // namespace

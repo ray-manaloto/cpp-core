@@ -9,6 +9,7 @@ module;
 #include <cerrno>
 #include <chrono>
 #include <climits>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -21,6 +22,7 @@ module;
 #include <thread>
 #include <unistd.h>
 #ifdef __linux__
+#include <cstdlib>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
@@ -78,9 +80,18 @@ int probe(int fd, bool writing = false) noexcept {
 constexpr unsigned folder_loss = NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE;
 #endif
 
+struct folder_watch {
+#ifdef __linux__
+  int watch{-1};
+  int parent{-1};
+  std::size_t name_len{};
+  char name[NAME_MAX + 1]{};
+#endif
+};
+
 // Like probe(), return a negative value on failure, zero for a stale hint
 // and a positive value for a change. Only the owner reads this descriptor.
-int folder_event(int fd) noexcept {
+int folder_event(int fd, folder_watch const &watch) noexcept {
 #ifdef __linux__
   // Drain at least the queued batch, including any trailing watch loss.
   // A continuous stream of new events must not monopolize the owner.
@@ -100,15 +111,28 @@ int folder_event(int fd) noexcept {
       inotify_event event{};
       std::memcpy(&event, events + pos, sizeof(event));
       // An overflow may have discarded the only watch-loss notification.
-      if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT | IN_Q_OVERFLOW))
+      if ((event.mask & IN_Q_OVERFLOW) ||
+          (event.wd == watch.watch &&
+           (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))))
         return -1;
+      if (event.wd == watch.watch) {
+        result = 1;
+      } else if (event.wd == watch.parent && (event.mask & (IN_DELETE | IN_MOVED_FROM)) &&
+                 event.len > 0) {
+        auto const *entry = events + pos + sizeof(event);
+        auto const avail = static_cast<std::size_t>(got - pos - long(sizeof(event)));
+        auto const bound = event.len < avail ? std::size_t(event.len) : avail;
+        if (::strnlen(entry, bound) == watch.name_len &&
+            std::memcmp(entry, watch.name, watch.name_len) == 0)
+          return -1;
+      }
       pos += static_cast<long>(sizeof(event) + event.len);
     }
     remaining -= static_cast<int>(got);
-    result = 1;
   }
   return result;
 #elif defined(__APPLE__)
+  (void)watch;
   struct kevent event{};
   timespec timeout{};
   int got;
@@ -207,10 +231,23 @@ struct loop::impl {
   net::signal_set signals{io};
   descriptor interrupt{io};
   owned_fd output;
+  folder_watch folder_watch_{};
+  struct sigaction saved_signal_{};
+  bool restore_signal_{};
   bool active{}, closing{};
   unsigned long long callbacks{};
 
   impl(loop &self, capacity cap) : outer(self), limits(cap) {}
+
+  void release_signal() noexcept {
+    code ec;
+    signals.cancel(ec);
+    signals.clear(ec);
+    if (restore_signal_) {
+      restore_signal_ = false;
+      ::sigaction(limits.signal, &saved_signal_, nullptr);
+    }
+  }
 
   ~impl() {
     // Descriptors and timers need live services to detach. The blocks they
@@ -220,6 +257,7 @@ struct loop::impl {
       channels[i].stream.reset();
     for (unsigned i = 0; i <= limits.timers; ++i)
       alarms[i].timer.reset();
+    release_signal();
   }
 
   auto bound(action &a) {
@@ -249,8 +287,13 @@ struct loop::impl {
     }
     signal.init(limits, wait_kind::signal);
     helper.init(limits, wait_kind::helper);
-    if (limits.signal)
+    if (limits.signal) {
+      struct sigaction prior{};
+      bool const had = ::sigaction(limits.signal, nullptr, &prior) == 0;
       signals.add(limits.signal);
+      saved_signal_ = prior;
+      restore_signal_ = had;
+    }
     int sockets[2];
 #ifdef __linux__
     constexpr int type = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
@@ -467,7 +510,7 @@ struct loop::impl {
         return;
       }
       if (a.index == limits.handles + 2) {
-        auto const change = folder_event(ch.stream->native_handle());
+        auto const change = folder_event(ch.stream->native_handle(), folder_watch_);
         if (!change) {
           watch(a);
           return;
@@ -494,8 +537,7 @@ struct loop::impl {
     }
     for (unsigned i = 0; i <= limits.timers; ++i)
       alarms[i].timer->cancel();
-    signals.cancel(ec);
-    signals.clear(ec);
+    release_signal();
     io.poll();
   }
 };
@@ -655,12 +697,33 @@ auto loop::folder(char const *path) noexcept -> registration {
   int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
   if (fd < 0)
     return {io_error()};
-  if (::inotify_add_watch(fd, path,
-                          IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO |
-                            IN_MOVE_SELF | IN_DELETE_SELF) < 0) {
+  folder_watch watch{};
+  watch.watch = ::inotify_add_watch(fd, path,
+                                    IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM |
+                                      IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF);
+  if (watch.watch < 0) {
     auto e = io_error();
     ::close(fd);
     return {e};
+  }
+  char resolved[PATH_MAX];
+  if (::realpath(path, resolved)) {
+    if (auto *slash = std::strrchr(resolved, '/'); slash && slash[1] != '\0') {
+      auto const *base = slash + 1;
+      auto const len = std::strlen(base);
+      if (len < sizeof(watch.name)) {
+        std::memcpy(watch.name, base, len + 1);
+        watch.name_len = len;
+        *slash = '\0';
+        watch.parent = ::inotify_add_watch(fd, slash == resolved ? "/" : resolved,
+                                           IN_ONLYDIR | IN_DELETE | IN_MOVED_FROM);
+        if (watch.parent < 0) {
+          auto e = io_error();
+          ::close(fd);
+          return {e};
+        }
+      }
+    }
   }
 #elif defined(__APPLE__)
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
@@ -672,6 +735,9 @@ auto loop::folder(char const *path) noexcept -> registration {
 #endif
   auto result = state_->adopt(fd, index, index + 1);
   if (result.result == error::none) {
+#ifdef __linux__
+    state_->folder_watch_ = watch;
+#endif
     state_->channels[index].directory.reset(directory.fd);
     directory.fd = -1;
   }

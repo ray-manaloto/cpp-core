@@ -1,13 +1,12 @@
 // The same sender works with a manually completed wait and with a reactor.
-import com.rsm.exec;
-
-#include <cpp-core/exec.hpp>
 #include <ut/ut.hpp>
 
 #include <array>
 #include <optional>
 #include <thread>
 #include <type_traits>
+
+#include <cpp-core/exec.hpp>
 
 namespace {
 
