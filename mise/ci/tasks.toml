@@ -4,12 +4,9 @@
 description = "Run all hk checks + audit verification in parallel"
 run = "mise run hk_check ::: verify"
 
-[check_ci]
-description = "Run CI checks (hk + audit + doctor) in parallel"
-run = "mise run hk_check ::: verify ::: doctor"
-
 # CI integration - runs in parallel
 [ci]
+alias = "check_ci"
 description = "Run all CI checks in parallel"
 run = "mise run hk_check ::: verify ::: doctor"
 
@@ -53,11 +50,6 @@ print(f"mise doctor project passed ({len(raw_checks)} checks; debug-presets=pass
 '
 ''',
 ]
-
-# Lint via hk
-[lint]
-description = "Lint all files with hk"
-run = "hk check --all"
 
 [cpp_debug]
 alias = "cpp:debug"
