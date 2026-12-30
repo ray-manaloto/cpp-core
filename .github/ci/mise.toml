@@ -17,6 +17,8 @@ ninja = "1.13.2"
 
 betterleaks = "2.0.3"
 hk = "2.19.0"
+# The shared vcpkg-baseline step reads both manifest and registry JSON.
+jq = "1.8.2"
 arbitre = "3.2.0"
 kingfisher = "2.25.0"
 lychee = "0.24.2"

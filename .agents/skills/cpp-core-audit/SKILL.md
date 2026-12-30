@@ -21,8 +21,11 @@ Read `docs/cxx26-features-audit/AGENTS.md` first. Run commands from the reposito
 
 ## Baselines
 
-- Run `mise run audit:measure` to regenerate `measurements.json` from the tree with
-  `scripts/measure.py --write`. It measures the tree. The authored acceptance file sets the bar.
+- Run `mise run audit:measure` to inspect the tree and `mise run audit:measure -- --write`
+  to regenerate `measurements.json`. The dependency sections include local build trees.
+  To reproduce the checked-in set, start in a clean worktree and run the `gcc16-debug`,
+  `p2996-debug`, `gcc16-exec-debug` and `p2996-exec-debug` workflows before writing the
+  baseline. Run optional workflows such as `p2996-rtsan` afterwards.
 - Review changed source ranges and update the citations before running `mise run audit:anchor`.
   `citations.json` records each range and the hash of every cited source line.
 - `mise run audit:verify` catches stale measurements, changed or missing cited lines,

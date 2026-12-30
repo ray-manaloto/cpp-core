@@ -257,9 +257,38 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
     check_tests(json.loads(listing)["tests"], passed)
 
 
-def run_preset(preset: str) -> None:
+def analyze_sources(driver: Path, build: Path, sources: set[Path], config: str) -> None:
+    # CMake also lists libc++'s std and std.compat modules from the toolchain.
+    units = sorted(path for path in sources if path.is_relative_to(ROOT))
+    if not units or not config.strip():
+        raise ValueError("clang-tidy needs project sources and the shared profile")
+    # The fork's module files and reflection flags need its own front end.
+    tidy = executable(driver.with_name("clang-tidy"))
+    failures = []
+    for unit in units:
+        # A failed matcher in one translation unit must not hide later findings.
+        name = unit.relative_to(ROOT)
+        print(f"Analyzing {name}", flush=True)
+        code = subprocess.run(
+            [tidy, "--quiet", "-p", build, "--config=" + config, unit], check=False
+        ).returncode
+        if code:
+            reason = f"signal {-code}" if code < 0 else f"exit {code}"
+            failures.append(f"{name} ({reason})")
+    if failures:
+        raise ValueError("clang-tidy failed for " + ", ".join(failures))
+
+
+def run_preset(preset: str, *, analyze: bool = False) -> None:
     print(f"Checking {preset}", flush=True)
-    family = preset.removesuffix("-debug")
+    family, _, variant = preset.partition("-")
+    components = {
+        "debug": "logging",
+        "exec-debug": "exec",
+        "mixed-debug": "logging;exec",
+    }
+    if family not in {"gcc16", "p2996"} or variant not in components:
+        raise ValueError(f"unsupported debug preset {preset}")
     vcpkg = installed("github:microsoft/vcpkg-tool")
     override = os.environ.get("VCPKG_ROOT")
     if override and Path(override).resolve() != vcpkg.resolve():
@@ -271,13 +300,11 @@ def run_preset(preset: str) -> None:
     env.pop("CPP_CORE_CC", None)
     env.pop("CPP_CORE_CXX", None)
     env.pop("CLICOLOR_FORCE", None)
-    if preset == "gcc16-debug":
+    if family == "gcc16":
         compiler = gcc()
-    elif preset == "p2996-debug":
+    else:
         compiler = fork()
         env.update(CPP_CORE_CC=str(compiler.c), CPP_CORE_CXX=str(compiler.cxx))
-    else:
-        raise ValueError(f"unsupported debug preset {preset}")
     # vcpkg also detects the host. Only the GCC job installs versioned GCC in CI.
     cc, cxx = (
         ("gcc-16", "g++-16")
@@ -298,6 +325,7 @@ def run_preset(preset: str) -> None:
         "CMAKE_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/vcpkg-host.cmake",
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/cpp-core.cmake",
         "CPP_CORE_COMPILER": family,
+        "CPP_CORE_COMPONENTS": components[variant],
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": triplet(family),
     }
@@ -323,6 +351,10 @@ def run_preset(preset: str) -> None:
         f"{count} project C++ commands use -std=c++26",
         flush=True,
     )
+    if analyze:
+        analyze_sources(
+            compiler.cxx, build, sources, os.environ["CPP_CORE_TIDY_CONFIG"]
+        )
 
 
 def clean_head() -> str:
@@ -375,12 +407,17 @@ def write_template(head: str, report: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--preset", help="CI only: run a single debug workflow")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preset", help="CI only: run a single debug workflow")
+    mode.add_argument("--analyze", action="store_true", help="run the hk analysis hook")
     args = parser.parse_args()
     os.chdir(ROOT)
     os.environ.update(
         MISE_AUTO_INSTALL="0", MISE_NOT_FOUND_AUTO_INSTALL="0", MISE_OFFLINE="1"
     )
+    if args.analyze:
+        run_preset("p2996-mixed-debug", analyze=True)
+        return
     if args.preset is not None:
         run_preset(args.preset)
         return
@@ -393,6 +430,8 @@ def main() -> None:
         raise ValueError("empty CI debug matrix")
     for preset in presets:
         run_preset(preset)
+        run_preset(preset.removesuffix("-debug") + "-exec-debug")
+        run_preset(preset.removesuffix("-debug") + "-mixed-debug")
         if template and clean_head() != head:
             raise ValueError(f"HEAD changed during {preset}")
     subprocess.run(

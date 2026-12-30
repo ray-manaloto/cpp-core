@@ -2,43 +2,63 @@ cmake_minimum_required(VERSION 3.31)
 
 include(cmake/prelude.cmake)
 
+# Select the dependency set before project() runs the vcpkg toolchain.
+set(
+  CPP_CORE_COMPONENTS
+  "logging"
+  CACHE STRING
+  "Components to build (logging, exec, or logging;exec)"
+)
+if(NOT CPP_CORE_COMPONENTS)
+  message(FATAL_ERROR "Select at least one cpp-core component")
+endif()
+set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
+set(VCPKG_MANIFEST_FEATURES ${CPP_CORE_COMPONENTS})
+
 project(cpp-core VERSION 0.1.0 LANGUAGES CXX)
 
 include(cmake/project-is-top-level.cmake)
 include(cmake/variables.cmake)
 
-find_package(intel-cib CONFIG REQUIRED CONFIGS intel-cib-config.cmake)
-find_package(quill CONFIG REQUIRED CONFIGS quill-config.cmake)
+include(GNUInstallDirs)
+if("logging" IN_LIST CPP_CORE_COMPONENTS)
+  find_package(intel-cib CONFIG REQUIRED CONFIGS intel-cib-config.cmake)
+  find_package(quill CONFIG REQUIRED CONFIGS quill-config.cmake)
+endif()
 
 # The modular libraries: each library is a C++ module.
 add_subdirectory(modules)
-get_target_property(CPP_CORE_LOGGING_ASSEMBLED_MODULE cpp-core-logging CPP_CORE_ASSEMBLED_MODULE)
+if(TARGET cpp-core-logging)
+  get_target_property(CPP_CORE_LOGGING_ASSEMBLED_MODULE cpp-core-logging CPP_CORE_ASSEMBLED_MODULE)
 
-# The application. The log calls live in an object library (and not in main.cpp), so that the
-# string catalog tooling can scan them for the catalog IDs (see cmake/catalog.cmake).
-add_library(cpp-core-app OBJECT src/app.cpp src/reflection_demo.cpp)
-target_compile_features(cpp-core-app PRIVATE cxx_std_26)
-target_include_directories(cpp-core-app PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(cpp-core-app PRIVATE cpp-core::logging intel::cib quill::quill)
+  # The application. The log calls live in an object library (and not in main.cpp), so that the
+  # string catalog tooling can scan them for the catalog IDs (see cmake/catalog.cmake).
+  add_library(cpp-core-app OBJECT src/app.cpp src/reflection_demo.cpp)
+  target_compile_features(cpp-core-app PRIVATE cxx_std_26)
+  target_include_directories(cpp-core-app PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(cpp-core-app PRIVATE cpp-core::logging intel::cib quill::quill)
 
-add_executable(cpp-core src/main.cpp)
-target_compile_features(cpp-core PRIVATE cxx_std_26)
-target_link_libraries(cpp-core PRIVATE cpp-core-app cpp-core::logging cpp-core-catalog)
+  add_executable(cpp-core src/main.cpp)
+  target_compile_features(cpp-core PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core PRIVATE cpp-core-app cpp-core::logging cpp-core-catalog)
+endif()
 
 if(cpp_core_DEVELOPER_MODE)
   include(cmake/dev-mode.cmake)
 endif()
 
 # The string catalog: the IDs of the log messages of the application and of the tests.
-include(cmake/catalog.cmake)
+if(TARGET cpp-core-logging)
+  include(cmake/catalog.cmake)
+endif()
 
-# Install and export only the public logging module target and its package metadata (BUILD-2,
-# BUILD-3). Private headers, the executable, tests, and catalog machinery stay unexported.
-include(GNUInstallDirs)
+# Export the public modules and the sender adapter. The logging backend stays private.
 include(CMakePackageConfigHelpers)
 
+set(_targets ${CPP_CORE_COMPONENTS})
+list(TRANSFORM _targets PREPEND "cpp-core-")
 install(
-  TARGETS cpp-core-logging
+  TARGETS ${_targets}
   EXPORT CoreTargets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/cpp-core/modules"

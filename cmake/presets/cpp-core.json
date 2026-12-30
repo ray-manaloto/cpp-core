@@ -1,6 +1,6 @@
 {
   "version": 10,
-  "$comment": "cpp-core presets: compiler (gcc16, p2996) x config (debug, release, asan; tsan on p2996 only - GCC 16 has no TSan runtime on macOS). Included from CMakePresets.json. Run: cmake --workflow --preset gcc16-release",
+  "$comment": "cpp-core presets: compiler (gcc16, p2996) x config (debug, release, asan; tsan and rtsan on p2996 only). Included from CMakePresets.json. Run: cmake --workflow --preset gcc16-release",
   "configurePresets": [
     {
       "name": "cc-base",
@@ -68,6 +68,15 @@
       }
     },
     {
+      "name": "cc-rtsan",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CPP_CORE_SANITIZER": "rtsan",
+        "CPP_CORE_HARDENING": "debug"
+      }
+    },
+    {
       "name": "gcc16-debug",
       "displayName": "GCC 16.2 debug",
       "inherits": ["cc-gcc16", "cc-debug", "cc-base"]
@@ -119,6 +128,11 @@
       "inherits": ["cc-p2996", "cc-tsan", "cc-base"]
     },
     {
+      "name": "p2996-rtsan",
+      "displayName": "clang-p2996 rtsan",
+      "inherits": ["cc-p2996", "cc-rtsan", "cc-base"]
+    },
+    {
       "name": "p2996-iwyu",
       "displayName": "clang-p2996 include-what-you-use",
       "inherits": ["cc-p2996", "cc-debug", "cc-base"],
@@ -165,6 +179,10 @@
       "configurePreset": "p2996-tsan"
     },
     {
+      "name": "p2996-rtsan",
+      "configurePreset": "p2996-rtsan"
+    },
+    {
       "name": "p2996-iwyu",
       "configurePreset": "p2996-iwyu",
       "targets": ["iwyu"]
@@ -176,45 +194,31 @@
   ],
   "testPresets": [
     {
+      "name": "checks",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
       "name": "gcc16-debug",
       "configurePreset": "gcc16-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "gcc16-metrics",
       "configurePreset": "gcc16-metrics",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "gcc16-release",
       "configurePreset": "gcc16-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "gcc16-asan",
       "$comment": "detect_leaks=0 because GCC 16's LeakSanitizer deadlocks on macOS: at exit it stops the world and its helper thread blocks on ASan's own allocator semaphore, in a hello-world as well. See docs/asan-leak-check/README.md.",
       "configurePreset": "gcc16-asan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
@@ -223,43 +227,23 @@
     {
       "name": "p2996-debug",
       "configurePreset": "p2996-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-metrics",
       "configurePreset": "p2996-metrics",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-release",
       "configurePreset": "p2996-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-asan",
       "$comment": "detect_leaks=1: the clang runtime's leak check works on macOS, but it reports the allocations that macOS itself makes (libobjc, dyld's thread-local storage, Apple's float formatting). cmake/lsan.supp suppresses exactly those; a leak in our own code is still reported.",
       "configurePreset": "p2996-asan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
         "LSAN_OPTIONS": "suppressions=${sourceDir}/cmake/lsan.supp",
@@ -269,25 +253,23 @@
     {
       "name": "p2996-tsan",
       "configurePreset": "p2996-tsan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
       }
     },
     {
+      "name": "p2996-rtsan",
+      "configurePreset": "p2996-rtsan",
+      "inherits": "checks",
+      "environment": {
+        "RTSAN_OPTIONS": "halt_on_error=1:abort_on_error=0:color=never"
+      }
+    },
+    {
       "name": "p2996-iwyu",
       "configurePreset": "p2996-iwyu",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     }
   ],
   "workflowPresets": [
@@ -441,6 +423,23 @@
         {
           "type": "test",
           "name": "p2996-tsan"
+        }
+      ]
+    },
+    {
+      "name": "p2996-rtsan",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "p2996-rtsan"
+        },
+        {
+          "type": "build",
+          "name": "p2996-rtsan"
+        },
+        {
+          "type": "test",
+          "name": "p2996-rtsan"
         }
       ]
     },

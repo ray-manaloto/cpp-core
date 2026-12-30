@@ -9,7 +9,7 @@
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
-// hk-config v3.2.1, pinned to the commit. Only for the step script-reuse.
+// hk-config v3.2.1, pinned to the commit.
 import
   "hk:/git/github.com/ray-manaloto/hk-config@3dd72e7212b6592797c04aa07b8301471db7b430/helpers.pkl"
 
@@ -40,6 +40,12 @@ local githubGlob =
     ".github/actions/**/action.yaml",
     ".github/dependabot.yml",
   )
+
+local buildChecks =
+  helpers.pick(new Listing {
+    "gersemi"
+    "vcpkg-baseline"
+  })
 
 local linters = new Mapping<String, Step> {
   // C and C++
@@ -78,19 +84,19 @@ local linters = new Mapping<String, Step> {
     }
   }
 
-  // CMake. hk has no gersemi builtin; .gersemirc holds the style. The overlay ports keep vcpkg's
-  // own portfile style, and a portfile edit changes the port's ABI hash.
-  ["gersemi"] {
-    glob = List("**/CMakeLists.txt", "**/*.cmake")
-    exclude = List("ports/**")
-    batch = true
-    check = new CommandSpec {
-      command = "uv run --locked gersemi --check {{files}}"
-      effect = "read"
+  // Both shared checks exclude overlay ports, whose contents determine the port ABI.
+  ["vcpkg-baseline"] = buildChecks["vcpkg-baseline"] as Step
+  ["gersemi"] = (buildChecks["gersemi"] as Step) {
+    // Keep the pinned virtual environment for the shared check and fix.
+    check {
+      command {
+        argv = List("uv", "run", "--locked") + super.argv
+      }
     }
-    fix = new CommandSpec {
-      command = "uv run --locked gersemi --in-place {{files}}"
-      effect = "write"
+    fix {
+      command {
+        argv = List("uv", "run", "--locked") + super.argv
+      }
     }
   }
 
@@ -286,6 +292,19 @@ steps {
 }
 
 hooks {
+  // The module is assembled in the build tree. The validated CMake source
+  // list includes that unit, whereas the tracked logging.cppm is a fragment.
+  ["cpp-analyze"] {
+    steps {
+      ["clang-tidy"] {
+        env { ["CPP_CORE_TIDY_CONFIG"] = helpers.clangTidyConfig }
+        check = new CommandSpec {
+          command = "python3 -I -B mise/ci/debug.py --analyze"
+          effect = "read"
+        }
+      }
+    }
+  }
   ["check"] {
     steps {
       ...lockCheck
