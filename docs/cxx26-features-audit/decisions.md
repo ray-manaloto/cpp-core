@@ -330,14 +330,14 @@ flushed" (`quill/Logger.h:605`) and carries the warning "Do not call this functi
 destructor of a static object. This may lead to application crashes if the thread-local
 ThreadContext is destroyed before the static object invoking `flush_log`" (`Logger.h:613`).
 
-The project's `com::rsm::logging::flush()` (`logging.cppm:89`) **says nothing about it**, and a
+The project's `com::rsm::logging::flush()` (`logging.cppm:98`) **says nothing about it**, and a
 consumer cannot see quill's warning. **There is no bug today** - the project's own `main()` calls
 it from `main` (`src/main.cpp:15`) - but the constraint has to be documented, or `flush()` has to
 be made safe.
 
 **Your answer: document in both — module header + README.**
 
-**What this means.** Two-line caveat on `com::rsm::logging::flush()` in `logging.cppm:89` and in
+**What this means.** Two-line caveat on `com::rsm::logging::flush()` in `logging.cppm:98` and in
 the module's public header comment. Quill's warning: "Do not call from destructor of a static
 object — may crash if ThreadContext destroyed first." No bug today (main() calls from main), but
 consumer must know. Safe implementation would change sync→async contract — bigger than hazard

@@ -1,7 +1,8 @@
 module;
+#include <sys/socket.h>
+
 #include <atomic>
 #include <cerrno>
-#include <sys/socket.h>
 
 module com.rsm.exec;
 
@@ -18,26 +19,23 @@ auto ring(int writer, unsigned retries) noexcept -> delivery {
 #endif
   for (;;) {
     auto n = ::send(writer, "w", 1, flags);
-    if (n == 1)
-      return delivery::sent;
+    if (n == 1) return delivery::sent;
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
       return delivery::full;
-    if (n >= 0 || errno != EINTR || !retries)
-      return delivery::failed;
+    if (n >= 0 || errno != EINTR || !retries) return delivery::failed;
     --retries;
   }
 }
 
-auto notify_all(void *list, unsigned capacity, lookup read, unsigned retries) noexcept -> bool {
-  if (!read)
-    return false;
+auto notify_all(void* list, unsigned capacity, lookup read,
+                unsigned retries) noexcept -> bool {
+  if (!read) return false;
   // Paired with the fence between arming the wait and checking for news.
   std::atomic_thread_fence(std::memory_order_seq_cst);
   bool complete = true;
   for (unsigned i = 0; i < capacity; ++i) {
     auto const t = read(list, i);
-    if (!t.flag && !t.life && t.writer == -1)
-      continue;
+    if (!t.flag && !t.life && t.writer == -1) continue;
     if (!t.flag || !t.life || t.life > 0xffffff || t.writer < 0) {
       complete = false;
       continue;
@@ -45,9 +43,9 @@ auto notify_all(void *list, unsigned capacity, lookup read, unsigned retries) no
     auto const idle = static_cast<unsigned long long>(t.life) << 40;
     auto flag = std::atomic_ref(*t.flag);
     auto armed = flag.load(std::memory_order_acquire);
-    if (armed == idle)
-      continue;
-    if ((armed >> 40) != t.life || ring(t.writer, retries) == delivery::failed) {
+    if (armed == idle) continue;
+    if ((armed >> 40) != t.life ||
+        ring(t.writer, retries) == delivery::failed) {
       complete = false;
       continue;
     }
@@ -59,4 +57,4 @@ auto notify_all(void *list, unsigned capacity, lookup read, unsigned retries) no
   return complete;
 }
 
-} // namespace com::rsm::exec::bell
+}  // namespace com::rsm::exec::bell

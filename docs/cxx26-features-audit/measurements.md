@@ -39,7 +39,7 @@ is easy to write:
   *code* lines cited by *source* lines, and reported 152%. It now counts physical source lines on
   both sides - code, comment and blank - so the share is bounded by 100% by construction.
 - **A whole-file citation is not a line citation.** A file cited as a path (`format.hpp`) has been
-  *looked at*; a file cited with line numbers (`format.hpp:220-281`) has been *read*. The harness
+  *looked at*; a file cited with line numbers (`format.hpp:274-336`) has been *read*. The harness
   reports the two depths separately. Conflating them turned a 63% figure into a 100% one.
 
 ---
@@ -80,7 +80,7 @@ importing translation unit") is not a convention here; it is a measured zero, an
 fails if it ever stops being zero.
 
 The project defines **no macros of its own**. The four macro invocations in the tree
-(`CIB_LOG_MODULE`, `CIB_INFO`, `CIB_WARN`, `CIB_ERROR`, all in `src/app.cpp:21-30`) come from
+(`CIB_LOG_MODULE`, `CIB_INFO`, `CIB_WARN`, `CIB_ERROR`, all in `src/app.cpp:23-33`) come from
 Intel's `cib` package - which is the outcome parts 6 and 15 were looking for.
 
 ### Four of the twelve exported functions are never called

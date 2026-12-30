@@ -1,7 +1,7 @@
 // cpp-core: the application's entry point.
 //
-// The main is a stub: the log calls live in the application library, so that the string catalog
-// tooling can find them (see cmake/catalog.cmake).
+// The main is a stub: the log calls live in the application library, so that
+// the string catalog tooling can find them (see cmake/catalog.cmake).
 
 import com.rsm.logging;
 
