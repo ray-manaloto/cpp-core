@@ -773,7 +773,11 @@ def check_scratch_matches_source() -> list[str]:
         listings = (("ls-files", "-z", "--stage"), ("status", "-z", "--no-renames"))
         before = [git(repo, *args) for args in listings], _files(repo)
         try:
-            with scratch_worktree(repo) as scratch:
+            # The caller's Git config must not reach the scratch checkout either.
+            with (
+                patch.dict(os.environ, env, clear=True),
+                scratch_worktree(repo) as scratch,
+            ):
                 for args, wanted in zip(listings, before[0], strict=True):
                     found = git(scratch, *args)
                     if found != wanted:
