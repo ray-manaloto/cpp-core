@@ -482,17 +482,20 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
     for rel in sorted(source_tracked - dest_tracked):
         src = source / rel
         dst = dest / rel
-        copied = (src.is_symlink() or src.exists()) and _copy_entry(
+        add = ("add", "-N", "-f", "--", rel)
+        if (src.is_symlink() or src.exists()) and _copy_entry(
             src, dst, source_root=source, dest_root=dest
-        )
-        if not copied:
-            # `git add -N` needs a file, even for an entry whose file is gone.
-            _ensure_within_root(dst, dest)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.touch()
-        _run_git(dest, "add", "-N", "-f", "--", rel, env=env)
-        if not copied:
-            dst.unlink()
+        ):
+            _run_git(dest, *add, env=env)
+            continue
+        # `git add -N` needs a file. When it is gone, its parent can be a file by now, so
+        # give Git the name in an empty directory instead of in dest.
+        with tempfile.TemporaryDirectory(prefix="cpp-core-audit-add-") as empty:
+            stand_in = Path(empty) / rel
+            stand_in.parent.mkdir(parents=True, exist_ok=True)
+            stand_in.touch()
+            where = (f"--git-dir={dest / '.git'}", f"--work-tree={empty}")
+            _run_git(Path(empty), *where, *add, env=env)
 
     # Mirror untracked non-ignored files (the privacy scan inspects these too). Skip `.audit`
     # (which may be a symlink to a shared directory) and any unreadable or vanishing file.
@@ -677,6 +680,7 @@ def _disposable_repo(root: Path) -> tuple[Path, dict[str, str]]:
         env.pop(cfg_var, None)
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_SYSTEM"] = os.devnull
+    env["LC_ALL"] = "C"  # One check reads Git's message.
     _run_git(repo, "init", env=env)
     _run_git(repo, "config", "user.name", "Test User", env=env)
     _run_git(repo, "config", "user.email", "test@example.com", env=env)
@@ -724,6 +728,7 @@ def check_scratch_matches_source() -> list[str]:
             write(b"unstaged-", name, "old\n")
             write(b"untracked-by-index-", name, "old\n")
             write(b"conflict-", name, "old\n")
+            write(b"parent-", name, "old\n")
         git(repo, "add", ".")
         git(repo, "commit", "--no-gpg-sign", "-m", "init")
         for change, branch in (("theirs\n", ("-b", "theirs")), ("ours\n", ("-",))):
@@ -746,6 +751,14 @@ def check_scratch_matches_source() -> list[str]:
             for option, prefix in (("-f", b"staged-gone-"), ("-N", b"intent-gone-")):
                 git(repo, "add", option, "--", write(prefix, name, "gone\n"))
                 (repo / os.fsdecode(prefix + name)).unlink()
+            # The entry's directory is a file again.
+            parent = repo / os.fsdecode(b"parent-" + name)
+            git(repo, "rm", "-q", "--", parent.name)
+            parent.mkdir()
+            (parent / "child").touch()
+            git(repo, "add", "-N", "--", f"{parent.name}/child")
+            shutil.rmtree(parent)
+            parent.write_text("a file again\n", encoding="utf-8")
         listings = (("ls-files", "-z", "--stage"), ("status", "-z", "--no-renames"))
         before = [git(repo, *args) for args in listings], _files(repo)
         try:
