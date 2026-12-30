@@ -497,14 +497,22 @@ suite loop_tests = [] {
     pending wait(first.signal());
     expect(::raise(SIGUSR1) == 0 && first.poll() == error::none &&
            wait.ended());
+    // Dequeue the signal before closing. The first loop stays alive and
+    // keeps the process-wide signal pipe open during the handoff.
+    expect(::raise(SIGUSR1) == 0 && first.poll() == error::none);
+    pending queued(first.signal());
     first.close();
+    expect(queued.ended(error::cancelled));
     if (::pthread_sigmask(SIG_BLOCK, &mask, nullptr)) std::abort();
     loop next({.signal = SIGUSR1});
     first.close();
     loop conflict({.signal = SIGUSR1});
     expect(next.status() == error::none &&
            conflict.status() == error::already_waiting);
+    pending later(next.signal());
+    expect(next.poll() == error::none && !later.out.calls);
     next.close();
+    expect(later.ended(error::cancelled));
     if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
   };
 

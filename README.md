@@ -203,10 +203,13 @@ pending waits before returning.
   loops so their helpers inherit the mask. Then unblock each signal only on
   its owner thread. If the owner starts another thread or loop, block the
   signal again during creation.
-  Closing cancels the wait, discards undelivered loop notifications without
-  raising the signal again, and restores the previous signal action.
-  A signal still pending in the operating system follows the restored action
-  when unblocked.
+  Closing cancels the wait and restores the previous signal action. The loop
+  discards notifications it has already dequeued without raising the signal
+  again. Asio's process-wide pipe stores only signal numbers. If that pipe
+  stays open, a later owner can receive an unread signal even after `close()`
+  returns. Treat the signal as a hint and check the underlying state.
+  A signal still pending in the operating system follows the disposition in
+  effect when it is unblocked.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
   inherited loop. Its inherited handler ignores the dedicated signal until exec.
   To change that behavior, block the signal around the fork and restore the

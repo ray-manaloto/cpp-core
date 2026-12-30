@@ -212,7 +212,7 @@ class loop {
 
   // poll() never waits. run_one() may return on a wake hint, including a stop.
   // close() cancels pending operations and delivers their completions.
-  // Undelivered signal notifications are discarded without re-raising.
+  // Close drops dequeued signals. Unread hints can reach a later owner.
   [[nodiscard]] auto poll() noexcept -> error;
   [[nodiscard]] auto run_one() noexcept -> error;
   void close() noexcept;
