@@ -185,8 +185,13 @@ pending waits before returning.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
-  is reaped. Losing the directory or overflowing its event queue reports `bad_handle`.
-  Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
+  is reaped. Losing the directory reports `bad_handle`. Remove the watch, register
+  it again and rescan. A kernel watch limit reports `no_room`.
+  On Linux, the parent watch detects replacement even while a descriptor keeps
+  the old directory open. If the parent denies read access, registration returns
+  `permission_denied`. If the queue overflows, the loop checks both watches.
+  A successful read then calls for a rescan. If identity cannot be confirmed,
+  the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
   `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number

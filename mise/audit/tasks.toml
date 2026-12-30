@@ -18,8 +18,12 @@ description = "Re-anchor the audit's citations: hash every source line they name
 sources = [
   "scripts/anchor_citations.py",
   "docs/cxx26-features-audit/citations.json",
+  "docs/cxx26-features-audit/test-citations.json",
 ]
-outputs = ["docs/cxx26-features-audit/citations.json"]
+outputs = [
+  "docs/cxx26-features-audit/citations.json",
+  "docs/cxx26-features-audit/test-citations.json",
+]
 run = "python3 scripts/anchor_citations.py --write"
 
 [audit_summary]

@@ -1,9 +1,12 @@
 module;
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <boost/asio/bind_allocator.hpp>
 #include <boost/asio/config.hpp>
 #include <boost/asio/io_context.hpp>
@@ -23,7 +26,6 @@ module;
 #include <thread>
 #ifdef __linux__
 #include <sys/inotify.h>
-#include <sys/ioctl.h>
 #include <sys/syscall.h>
 
 #include <cstdlib>
@@ -33,6 +35,8 @@ module;
 #endif
 
 module com.rsm.exec;
+
+#include "detail/notifications.hpp"
 
 namespace com::rsm::exec {
 namespace net = boost::asio;
@@ -85,16 +89,36 @@ constexpr unsigned folder_loss = NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE;
 
 struct folder_watch {
 #ifdef __linux__
+  static constexpr auto changes = IN_ONLYDIR | IN_CREATE | IN_DELETE |
+                                  IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF |
+                                  IN_DELETE_SELF;
+  static constexpr auto removal = IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO;
+
   int watch{-1};
   int parent{-1};
-  std::size_t name_len{};
-  char name[NAME_MAX + 1]{};
+  char path[PATH_MAX]{};
+  std::size_t name_offset{};
+
+  int watch_parent(int fd) noexcept {
+    auto& slash = path[name_offset - 1];
+    slash = '\0';
+    int const wd = ::inotify_add_watch(fd, name_offset == 1 ? "/" : path,
+                                       IN_ONLYDIR | removal);
+    slash = '/';
+    return wd;
+  }
+
+  // On this inotify instance the same inode returns its existing watch
+  // descriptor. Never follow a symlink substituted for the resolved entry.
+  bool same_directory(int fd) const noexcept {
+    return ::inotify_add_watch(fd, path, changes | IN_DONT_FOLLOW) == watch;
+  }
 #endif
 };
 
 // Like probe(), return a negative value on failure, zero for a stale hint
 // and a positive value for a change. Only the owner reads this descriptor.
-int folder_event(int fd, folder_watch const& watch) noexcept {
+int folder_event(int fd, folder_watch& watch) noexcept {
 #ifdef __linux__
   // Drain at least the queued batch, including any trailing watch loss.
   // A continuous stream of new events must not monopolize the owner.
@@ -111,22 +135,28 @@ int folder_event(int fd, folder_watch const& watch) noexcept {
     for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
       inotify_event event{};
       std::memcpy(&event, events + pos, sizeof(event));
-      // An overflow may have discarded the only watch-loss notification.
-      if ((event.mask & IN_Q_OVERFLOW) ||
-          (event.wd == watch.watch &&
-           (event.mask &
-            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))))
-        return -1;
-      if (event.wd == watch.watch) {
+      if (event.mask & IN_Q_OVERFLOW) {
+        // A sibling burst can fill the queue. Ask for a rescan only if
+        // neither watch was lost, then keep checking the rest of the batch.
+        if ((watch.parent >= 0 && watch.watch_parent(fd) != watch.parent) ||
+            !watch.same_directory(fd))
+          return -1;
+        result = 1;
+      } else if (event.wd == watch.watch) {
+        if (event.mask &
+            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
+          return -1;
         result = 1;
       } else if (event.wd == watch.parent &&
-                 (event.mask & (IN_DELETE | IN_MOVED_FROM)) && event.len > 0) {
+                 (event.mask & folder_watch::removal) && event.len > 0) {
         auto const* entry = events + pos + sizeof(event);
         auto const avail =
             static_cast<std::size_t>(got - pos - long(sizeof(event)));
         auto const bound = event.len < avail ? std::size_t(event.len) : avail;
-        if (::strnlen(entry, bound) == watch.name_len &&
-            std::memcmp(entry, watch.name, watch.name_len) == 0)
+        auto const* name = watch.path + watch.name_offset;
+        auto const len = std::strlen(name);
+        if (::strnlen(entry, bound) == len &&
+            std::memcmp(entry, name, len) == 0)
           return -1;
       }
       pos += static_cast<long>(sizeof(event) + event.len);
@@ -194,6 +224,55 @@ auto io_error(int reason = errno) noexcept -> error {
   return reason == ENOSPC ? error::no_room : descriptor_error(reason);
 }
 
+auto make_pair(owned_fd& input, owned_fd& output) noexcept -> error {
+  int sockets[2];
+#ifdef __linux__
+  constexpr int type = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
+#else
+  constexpr int type = SOCK_STREAM;
+#endif
+  if (::socketpair(AF_UNIX, type, 0, sockets)) return io_error();
+  input.fd = sockets[0];
+  output.fd = sockets[1];
+#ifdef __APPLE__
+  for (auto fd : sockets) {
+    if (::fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+        ::fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
+      return error::no_room;
+  }
+  int on = 1;
+  if (::setsockopt(output.fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)))
+    return io_error();
+#endif
+  return error::none;
+}
+
+// Drain the batch that was already queued. New rings must not keep the
+// owner here indefinitely. Zero bytes on a stream indicate a lost peer.
+int drain_bell(int fd) noexcept {
+  int remaining{};
+  int rc;
+  do {
+    rc = ::ioctl(fd, FIONREAD, &remaining);
+  } while (rc < 0 && errno == EINTR);
+  if (rc < 0) return -1;
+  bool rang = false;
+  do {
+    char buf[1024];
+    ssize_t n;
+    do {
+      n = ::recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0)
+      return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
+                 ? static_cast<int>(rang)
+                 : -1;
+    rang = true;
+    remaining -= static_cast<int>(n);
+  } while (remaining > 0);
+  return 1;
+}
+
 struct loop::impl {
   struct channel {
     std::optional<descriptor> stream{};
@@ -226,7 +305,8 @@ struct loop::impl {
   unsigned count = limits.handles + 4;  // two gateways, folder, bell
   std::unique_ptr<channel[]> channels{new channel[count]};
   std::unique_ptr<alarm[]> alarms{new alarm[limits.timers + 1]};
-  std::unique_ptr<wait_slot[]> followers{new wait_slot[limits.followers]};
+  detail::follower_list followers{outer, limits.followers};
+  detail::worker jobs{outer};
   action signal, helper;
   // A nested run_one or close must see work posted by the outer receiver.
   // Disable the scheduler's thread-private continuation queue.
@@ -234,11 +314,12 @@ struct loop::impl {
       "scheduler.concurrency_hint=1\n"
       "scheduler.assume_continuation=0\n"
       "reactor.preallocated_io_objects=" +
-      std::to_string(count + 2) +
+      std::to_string(count + 3) +
       "\ntimer.heap_reserve=" + std::to_string(limits.timers + 1)}};
   net::signal_set signals{io};
   descriptor interrupt{io};
-  owned_fd output;
+  owned_fd output, send_end;
+  bool listening{}, replaced{};
   folder_watch folder_watch_{};
   struct sigaction saved_signal_{};
   bool restore_signal_{};
@@ -291,6 +372,69 @@ struct loop::impl {
                           bound(a));
   }
 
+  auto bell() noexcept -> channel& { return channels[count - 1]; }
+
+  void listen() {
+    if (!listening) {
+      listening = true;
+      watch(bell().read);
+    }
+  }
+
+  void drain(code ec) noexcept {
+    listening = false;
+    if (closing) return;
+    // A queued callback on a retired bell uses the same reserved place.
+    // Inspect the current socket even if the old operation was cancelled.
+    auto& stream = *bell().stream;
+    int const n = ec && !replaced ? -1 : drain_bell(stream.native_handle());
+    replaced = false;
+    if (n < 0) {
+      stream.close(ec);
+      send_end.reset();
+      followers.ring(error::bad_handle);
+    } else {
+      listen();
+      if (n) followers.ring(error::none);
+    }
+  }
+
+  bool known(int fd) noexcept {
+    if (fd == output.fd || fd == send_end.fd || fd == interrupt.native_handle())
+      return true;
+    for (unsigned i = 0; i < count; ++i) {
+      auto& ch = channels[i];
+      if (ch.directory.fd == fd ||
+          (ch.stream->is_open() && ch.stream->native_handle() == fd))
+        return true;
+    }
+    return false;
+  }
+
+  auto install_bell(int fd) noexcept -> error {
+    int type{};
+    socklen_t size = sizeof(type);
+    if (probe(fd) < 0 || ::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) ||
+        type != SOCK_STREAM)
+      return error::bad_handle;
+    if (known(fd)) return error::already_waiting;
+    sockaddr_storage peer{};
+    size = sizeof(peer);
+    if (::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) ||
+        peer.ss_family != AF_UNIX)
+      return error::bad_handle;
+    code ec;
+    descriptor next{io};
+    next.assign(fd, ec);
+    if (ec) return io_error(ec.value());
+    replaced = listening;
+    *bell().stream = std::move(next);
+    send_end.reset();
+    listen();
+    followers.ring(error::none);
+    return error::none;
+  }
+
   auto init() -> error {
     for (unsigned i = 0; i < count; ++i) {
       auto& ch = channels[i];
@@ -311,23 +455,10 @@ struct loop::impl {
       saved_signal_ = prior;
       restore_signal_ = had;
     }
-    int sockets[2];
-#ifdef __linux__
-    constexpr int type = SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC;
-#else
-    constexpr int type = SOCK_STREAM;
-#endif
-    if (::socketpair(AF_UNIX, type, 0, sockets)) return io_error();
     owned_fd input;
-    input.fd = sockets[0];
-    output.fd = sockets[1];
-#ifdef __APPLE__
-    for (auto fd : sockets) {
-      if (::fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
-          ::fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
-        return error::no_room;
+    if (auto e = make_pair(input, output); e != error::none) {
+      return e;
     }
-#endif
     interrupt.assign(input.fd);
     input.fd = -1;
     // Use the very same handlers at creation and in normal operation.
@@ -355,12 +486,20 @@ struct loop::impl {
     io.run();
     io.restart();
     interrupt.async_wait(descriptor::wait_read, bound(helper));
+    if (auto e = make_pair(input, send_end); e != error::none) {
+      return e;
+    }
+    bell().stream->assign(input.fd);
+    input.fd = -1;
+    listen();
+    // No fallible setup follows a successful thread launch.
+    if (!jobs.launch()) return error::no_room;
     active = true;
     return error::none;
   }
 
   auto lookup(handle key) noexcept -> channel* {
-    if (key.owner != &outer || key.index >= count) return nullptr;
+    if (key.owner != &outer || key.index >= count - 1) return nullptr;
     auto& ch = channels[key.index];
     return ch.stream->is_open() && ch.generation == key.generation ? &ch
                                                                    : nullptr;
@@ -368,11 +507,7 @@ struct loop::impl {
 
   auto attach(int fd, unsigned first, unsigned last) noexcept -> registration {
     if (probe(fd) < 0) return {error::bad_handle};
-    for (unsigned i = 0; i < count; ++i) {
-      if (channels[i].stream->is_open() &&
-          channels[i].stream->native_handle() == fd)
-        return {error::already_waiting};
-    }
+    if (known(fd)) return {error::already_waiting};
     for (unsigned i = first; i < last; ++i) {
       auto& ch = channels[i];
       if (!ch.free()) continue;
@@ -468,6 +603,7 @@ struct loop::impl {
   }
 
   void sweep() noexcept {
+    if (followers.sweep(false)) ++callbacks;
     code ec;
     for (unsigned i = 0; i < count; ++i) {
       auto& ch = channels[i];
@@ -486,14 +622,23 @@ struct loop::impl {
   }
 
   void complete(action& a, wait_slot::id id, code ec) noexcept {
+    if (&a == &bell().read) {
+      ++callbacks;
+      drain(ec);
+      return;
+    }
     if (a.kind == wait_kind::helper) {
       if (!active || closing) return;
       ++callbacks;
       char bytes[128];
-      while (::read(interrupt.native_handle(), bytes, sizeof(bytes)) > 0) {
+      while (::read(interrupt.native_handle(), bytes, sizeof(bytes)) < 0 &&
+             errno == EINTR) {
       }
-      sweep();
+      // A receiver may submit another job and immediately run the loop.
       interrupt.async_wait(descriptor::wait_read, bound(helper));
+      // A cancellation receiver can reenter after we consumed the job's wake.
+      jobs.deliver();
+      sweep();
       return;
     }
     // Warming has no receiver. A late answer must still own this slot.
@@ -543,9 +688,13 @@ struct loop::impl {
 
   void shutdown() noexcept {
     closing = true;
+    jobs.stop();
+    followers.sweep(true);
     code ec;
     interrupt.cancel(ec);
-    for (unsigned i = 0; i < count; ++i) {
+    bell().stream->close(ec);
+    send_end.reset();
+    for (unsigned i = 0; i < count - 1; ++i) {
       auto& ch = channels[i];
       if (ch.stream->is_open()) detach(ch);
     }
@@ -605,8 +754,8 @@ auto loop::run_one() noexcept -> error {
   }
   auto const before = state_->callbacks;
   state_->sweep();
-  // The engine counts reading its signal pipe as a handler. Keep going
-  // until it dispatches a callback belonging to this loop.
+  // Ignore the engine's internal signal-pipe reads. Our wake callback
+  // counts even when no receiver ran, so the caller can recheck its state.
   while (before == state_->callbacks && state_->io.run_one()) {
   }
   return before != state_->callbacks ? error::none : error::closed;
@@ -650,6 +799,55 @@ auto loop::remove(handle key) noexcept -> error {
   if (!ch) return error::bad_handle;
   state_->detach(*ch);
   return error::none;
+}
+
+auto loop::follow(void* page, unsigned long long& flag) noexcept
+    -> subscription {
+  if (auto e = ready(); e != error::none) {
+    return {e};
+  }
+  return state_->followers.follow(page, flag);
+}
+auto loop::cancel(follower key) noexcept -> error {
+  if (auto e = ready(); e != error::none) {
+    return e;
+  }
+  return state_->followers.cancel(key, false);
+}
+auto loop::end(follower key) noexcept -> error {
+  if (auto e = ready(); e != error::none) {
+    return e;
+  }
+  return state_->followers.cancel(key, true);
+}
+auto loop::writer() const noexcept -> int {
+  return ready() == error::none ? state_->send_end.fd : -1;
+}
+auto loop::replace_bell(int fd) noexcept -> error {
+  if (auto e = ready(); e != error::none) {
+    return e;
+  }
+  return state_->install_bell(fd);
+}
+void loop::bell_source::start(completion& next) const noexcept {
+  auto e = owner ? owner->ready() : error::bad_handle;
+  if (e == error::none) {
+    auto& state = *owner->state_;
+    e = state.bell().stream->is_open() ? state.followers.start(*this, next)
+                                       : error::bad_handle;
+  }
+  if (e != error::none) next(e);
+}
+void loop::bell_source::wake() const noexcept {
+  source{owner, wait_kind::helper}.wake();
+}
+void loop::helper_source::start(completion& next) const noexcept {
+  auto e = owner ? owner->ready() : error::bad_handle;
+  if (e == error::none) e = owner->state_->jobs.start(*this, next);
+  if (e != error::none) next(e);
+}
+void loop::helper_source::wake() const noexcept {
+  source{owner, wait_kind::helper}.wake();
 }
 
 #ifdef __APPLE__
@@ -704,45 +902,25 @@ auto loop::folder(char const* path) noexcept -> registration {
   if (!state_->channels[index].free()) return {error::no_room};
   owned_fd directory;
 #ifdef __linux__
-  int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  owned_fd events;
+  events.fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  int const fd = events.fd;
   if (fd < 0) return {io_error()};
   folder_watch watch{};
-  watch.watch =
-      ::inotify_add_watch(fd, path,
-                          IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM |
-                              IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF);
-  if (watch.watch < 0) {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
+  watch.watch = ::inotify_add_watch(fd, path, folder_watch::changes);
+  if (watch.watch < 0 || !::realpath(path, watch.path)) return {io_error()};
+  auto const* slash = std::strrchr(watch.path, '/');
+  if (!slash) return {error::bad_handle};
+  if (slash[1] != '\0') {
+    if (std::strlen(slash + 1) > NAME_MAX) return {error::bad_handle};
+    watch.name_offset = static_cast<std::size_t>(slash + 1 - watch.path);
+    watch.parent = watch.watch_parent(fd);
+    if (watch.parent < 0)
+      return {errno == EACCES ? error::permission_denied : io_error()};
   }
-  char resolved[PATH_MAX];
-  if (::realpath(path, resolved)) {
-    if (auto* slash = std::strrchr(resolved, '/'); slash && slash[1] != '\0') {
-      auto const* base = slash + 1;
-      auto const len = std::strlen(base);
-      if (len < sizeof(watch.name)) {
-        std::memcpy(watch.name, base, len + 1);
-        watch.name_len = len;
-        *slash = '\0';
-        watch.parent =
-            ::inotify_add_watch(fd, slash == resolved ? "/" : resolved,
-                                IN_ONLYDIR | IN_DELETE | IN_MOVED_FROM);
-        if (watch.parent < 0) {
-          auto e = io_error();
-          ::close(fd);
-          return {e};
-        }
-      } else {
-        ::close(fd);
-        return {error::bad_handle};
-      }
-    }
-  } else {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
-  }
+  // A replacement before parent registration need not have queued an event.
+  if (!watch.same_directory(fd)) return {error::bad_handle};
+  events.fd = -1;  // adopt takes ownership even on failure.
 #elif defined(__APPLE__)
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
   if (directory.fd < 0) return {io_error()};
