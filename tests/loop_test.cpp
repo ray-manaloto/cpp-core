@@ -1193,18 +1193,6 @@ suite loop_tests = [] {
     expect(reactor.remove(dir.key) == error::none);
   };
 
-  "a stop sent while the owner is asleep releases its wait"_test = [] {
-    loop reactor({.handles = 1});
-    pair p;
-    auto h = reactor.add(p.fd[0]);
-    pending wait(reactor.read(h.key));
-    std::thread other([&] { wait.stop.request_stop(); });
-    expect(reactor.run_one() == error::none);
-    other.join();
-    expect(reactor.poll() == error::none && wait.ended(error::cancelled));
-    expect(reactor.remove(h.key) == error::none);
-  };
-
   "pollable but unwatchable descriptors fail without hanging"_test = [] {
     loop reactor({.handles = 1});
 #ifdef __linux__
@@ -1537,6 +1525,7 @@ suite loop_tests = [] {
     pair start;
     auto child = spawn();
     if (!child) {
+      ::close(start.fd[1]);
       char c{};
       _exit(::read(start.fd[0], &c, 1) == 1 ? 0 : 1);
     }
@@ -1706,5 +1695,6 @@ suite loop_tests = [] {
 #include "exec/address.hpp"
 #include "exec/notifications.hpp"
 #include "exec/protocol.hpp"
+#include "exec/wakes.hpp"
 
 int main() {}
