@@ -215,6 +215,59 @@ class loop {
   [[nodiscard]] auto run_one() noexcept -> error;
   void close() noexcept;
 
+  struct follower {
+    loop const* owner{};
+    unsigned index{};
+    unsigned long long generation{};
+  };
+  struct subscription {
+    error result;
+    follower key{};
+  };
+  using check = bool (*)(void* page) noexcept;
+  struct bell_source {
+    loop* owner;
+    follower who;
+    unsigned long long stamp;
+    check changed;
+    void start(completion& next) const noexcept;
+    void wake() const noexcept;
+  };
+
+  // Keep a distinct page and flag alive until end() or close(). The high
+  // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
+  // 40-bit wait number in each stamp. The owner checks for changes after
+  // publishing the stamp. A ring is a hint to check again.
+  [[nodiscard]] auto follow(void* page, unsigned long long& flag) noexcept
+      -> subscription;
+  [[nodiscard]] auto wait(follower key, unsigned long long stamp,
+                          check changed) noexcept -> bell_source {
+    return {this, key, stamp, changed};
+  }
+  [[nodiscard]] auto cancel(follower key) noexcept -> error;
+  [[nodiscard]] auto end(follower key) noexcept -> error;
+  // Borrow the local send end until replacement or close. Only the loop
+  // drains the receive end. Supply a connected local stream socket.
+  // Successful replacement takes ownership of it and wakes existing waits
+  // once. The new sender belongs to the caller.
+  [[nodiscard]] auto writer() const noexcept -> int;
+  [[nodiscard]] auto replace_bell(int receive_end) noexcept -> error;
+
+  using task = error (*)(void* context) noexcept;
+  struct helper_source {
+    loop* owner;
+    task function;
+    void* context;
+    void start(completion& next) const noexcept;
+    void wake() const noexcept;
+  };
+  // One job at a time. Keep context alive through completion. Cancellation
+  // and close wait for running work to return before releasing its context.
+  [[nodiscard]] auto submit(task function, void* context) noexcept
+      -> helper_source {
+    return {this, function, context};
+  }
+
  private:
   struct impl;
   impl* state_{};
