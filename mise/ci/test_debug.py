@@ -1,12 +1,62 @@
 """Decisions made from compiler and test evidence, using synthetic inputs."""
 
 import shlex
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import debug
+
+
+class Analysis(unittest.TestCase):
+    def test_keep_generated_module_and_report_every_failure(self):
+        build = debug.ROOT / "build"
+        generated = build / "generated.cppm"
+        source = debug.ROOT / "src/app.cpp"
+        library = debug.ROOT.parent / "libcxx/std.cppm"
+        driver = Path("bin/clang++")
+        profile = "Checks: modernize-*"
+        with (
+            patch.object(debug, "executable", side_effect=lambda path: path),
+            patch.object(
+                debug.subprocess,
+                "run",
+                side_effect=[
+                    subprocess.CompletedProcess([], -6),
+                    subprocess.CompletedProcess([], 1),
+                ],
+            ) as run,
+            self.assertRaisesRegex(
+                ValueError, r"generated\.cppm .*signal 6.*app\.cpp .*exit 1"
+            ),
+        ):
+            debug.analyze_sources(driver, build, {source, generated, library}, profile)
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [
+                [
+                    Path("bin/clang-tidy"),
+                    "--quiet",
+                    "-p",
+                    build,
+                    "--config=" + profile,
+                    path,
+                ]
+                for path in (generated, source)
+            ],
+        )
+
+    def test_refuse_empty_selection_or_profile(self):
+        for sources, config in (
+            ({debug.ROOT.parent / "std.cppm"}, "Checks: '*'"),
+            ({debug.ROOT / "src/app.cpp"}, " "),
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "project sources and the shared profile"
+            ):
+                debug.analyze_sources(Path("clang++"), debug.ROOT, sources, config)
 
 
 class Commands(unittest.TestCase):
