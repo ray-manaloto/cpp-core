@@ -23,26 +23,27 @@ struct status {
 struct state {
   int native{};
   char name[64]{};
-  int core{-1}; // A CPU number only when the OS reports a singleton affinity mask.
+  int core{
+      -1};  // A CPU number only when the OS reports a singleton affinity mask.
 };
 
 [[nodiscard]] auto current() noexcept -> state;
 
 class configuration {
-public:
+ public:
   configuration() = default;
   ~configuration();
-  configuration(configuration const &) = delete;
-  auto operator=(configuration const &) -> configuration & = delete;
+  configuration(configuration const&) = delete;
+  auto operator=(configuration const&) -> configuration& = delete;
 
   // Load before launching workers. A rejected file leaves no active profiles.
-  [[nodiscard]] auto load(char const *path) noexcept -> status;
+  [[nodiscard]] auto load(char const* path) noexcept -> status;
   // These read-only operations can be shared by workers until the next load.
-  [[nodiscard]] auto check(char const *name) const noexcept -> error;
-  [[nodiscard]] auto apply(char const *name) const noexcept -> status;
+  [[nodiscard]] auto check(char const* name) const noexcept -> error;
+  [[nodiscard]] auto apply(char const* name) const noexcept -> status;
 
-private:
+ private:
   struct table;
-  table *profiles_{};
+  table* profiles_{};
 };
-} // namespace com::rsm::threads
+}  // namespace com::rsm::threads
