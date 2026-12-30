@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Retry CI
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] D582 through 2027-03-31. Only default-branch code, no PR checkout or artifacts.
+    workflows: [ci]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: retry-listener-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry unassigned jobs
+    uses: ray-manaloto/shipkit/.github/workflows/retry-unassigned.yml@8a186e9de321ece221f54912a6cd306a393df50c
+    permissions:
+      actions: write # Restart unassigned jobs.
+      checks: read # Check GitHub's acquisition annotation.
+      contents: read # Check the branch tip.
+      pull-requests: read # Check the PR head.
+      issues: write # Report an exhausted head.
+    with:
+      aggregates: '["ci"]'
+      # GitHub leaves the literal matrix expression in skipped job names.
+      skipped: '["hk check --all","build and test ($\u007b\u007b matrix.preset \u007d\u007d)"]'
