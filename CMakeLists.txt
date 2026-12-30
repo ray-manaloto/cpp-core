@@ -78,7 +78,7 @@ install(
 include(cmake/cpp-core-library.cmake)
 _cpp_core_find_library(_cpp_core_library)
 if(NOT _cpp_core_library)
-  message(FATAL_ERROR "The compiler uses neither libc++ nor libstdc++")
+  message(FATAL_ERROR "The compiler uses neither libc++ nor libstdc++:\n${_cpp_core_library_log}")
 endif()
 
 configure_package_config_file(

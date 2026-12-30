@@ -1,5 +1,6 @@
 # Report the C++ library that the compiler and CMAKE_CXX_FLAGS select: libc++, libstdc++ or an empty
-# string. The build records the answer in the package, and the installed package asks again.
+# string, with the compiler's output in <out>_log. The build records the answer in the package, and
+# the installed package asks again.
 # A later add_compile_options(-stdlib=...) does not count: CMake chooses the standard library's
 # module in project(), so a module consumer cannot build that way.
 function(_cpp_core_find_library out)
@@ -13,6 +14,9 @@ function(_cpp_core_find_library out)
         cpp-core-probe.cpp
         "#include <version>\n#ifndef ${_macro_${_library}}\n#error other C++ library\n#endif\n"
       NO_CACHE
+      OUTPUT_VARIABLE _log
+      CXX_STANDARD 26
+      CXX_STANDARD_REQUIRED ON
     )
     if(_found)
       set(${out} "${_library}" PARENT_SCOPE)
@@ -20,4 +24,5 @@ function(_cpp_core_find_library out)
     endif()
   endforeach()
   set(${out} "" PARENT_SCOPE)
+  set(${out}_log "${_log}" PARENT_SCOPE)
 endfunction()

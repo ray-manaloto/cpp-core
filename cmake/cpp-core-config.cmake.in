@@ -15,7 +15,7 @@ function(_cpp_core_check_compiler out)
     return()
   endif()
   if(NOT _used)
-    set(_used "an unknown C++ library")
+    set(_used "an unknown C++ library. The probe failed:\n${_used_log}")
   endif()
   set(
     ${out}
