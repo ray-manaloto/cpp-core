@@ -172,7 +172,8 @@ template <class T> struct reserved {
   using value_type = T;
   action *where;
   explicit reserved(action &a) noexcept : where(&a) {}
-  template <class U> reserved(reserved<U> other) noexcept : where(other.where) {}
+  // Rebinding an allocator must preserve the implicit conversion.
+  template <class U> explicit(false) reserved(reserved<U> other) noexcept : where(other.where) {}
   auto allocate(std::size_t n) -> T * {
     auto const bytes = where->limit < sizeof(action::data) ? where->limit : sizeof(action::data);
     if (alignof(T) > alignof(std::max_align_t) || n > bytes / sizeof(T))
@@ -430,8 +431,9 @@ struct loop::impl {
     if (s.kind == wait_kind::signal) {
       if (!limits.signal)
         return error::bad_handle;
-      if (auto e = signal.slot.arm(op); e != error::none)
+      if (auto e = signal.slot.arm(op); e != error::none) {
         return e;
+      }
       if (signal.notified)
         post(signal);
       else
@@ -447,8 +449,9 @@ struct loop::impl {
     if (ready < 0)
       return error::bad_handle;
     auto &item = writing ? ch->write : ch->read;
-    if (auto e = item.slot.arm(op); e != error::none)
+    if (auto e = item.slot.arm(op); e != error::none) {
       return e;
+    }
     bool immediate = item.notified;
 #ifdef __APPLE__
     // At EOF poll reports a readable file, but kqueue has no bytes to report.
@@ -586,8 +589,9 @@ void loop::close() noexcept {
   state_->shutdown();
 }
 auto loop::poll() noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   state_->sweep();
   // Allow a full set of ready waits, including the safety timer, signal,
   // signal pipe and wake socket. A self-rearming receiver cannot own the pass.
@@ -597,8 +601,9 @@ auto loop::poll() noexcept -> error {
   return error::none;
 }
 auto loop::run_one() noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   auto const before = state_->callbacks;
   state_->sweep();
   // The engine counts reading its signal pipe as a handler. Keep going
@@ -616,8 +621,9 @@ void loop::source::start(completion &op) const noexcept {
     op(e);
     return;
   }
-  if (auto e = owner->state_->start(*this, op); e != error::none)
+  if (auto e = owner->state_->start(*this, op); e != error::none) {
     op(e);
+  }
 }
 void loop::source::wake() const noexcept {
   if (!owner || !owner->state_)
@@ -626,19 +632,22 @@ void loop::source::wake() const noexcept {
   }
 }
 auto loop::add(int fd) noexcept -> registration {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return {e};
+  }
   return state_->attach(fd, 0, state_->limits.handles);
 }
 auto loop::gateway(int fd) noexcept -> registration {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return {e};
+  }
   auto i = state_->limits.handles;
   return state_->attach(fd, i, i + 2);
 }
 auto loop::remove(handle key) noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   auto *ch = state_->lookup(key);
   if (!ch)
     return error::bad_handle;
@@ -667,8 +676,9 @@ auto observe(uintptr_t key, short filter, unsigned flags) noexcept -> int {
 #endif
 
 auto loop::process(int child) noexcept -> registration {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return {e};
+  }
   if (child <= 0)
     return {error::bad_handle};
 #ifdef __linux__
@@ -693,8 +703,9 @@ auto loop::process(int child) noexcept -> registration {
   return state_->adopt(fd, 0, state_->limits.handles);
 }
 auto loop::folder(char const *path) noexcept -> registration {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return {e};
+  }
   if (!path)
     return {error::bad_handle};
   auto index = state_->limits.handles + 2;

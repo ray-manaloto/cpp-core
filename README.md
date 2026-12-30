@@ -101,6 +101,35 @@ requires the sanitizer to diagnose an intentional allocation.
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
 
+### Build metrics
+
+With CMake 4.5 or newer, run `cmake --workflow --preset gcc16-metrics` or
+`cmake --workflow --preset p2996-metrics`. Use the same compiler environment as
+for the corresponding debug build. Both workflows collect a local Google Trace
+with command durations and process metrics. Clang also emits detailed time traces.
+Use the workflow command so CMake indexes the steps together.
+
+These two build presets set `SCCACHE_RECACHE=1`. A cache hit can restore an
+object without running the compiler or writing Clang's time trace. With this
+setting, sccache recompiles the files Ninja schedules and refreshes their cache
+entries. An unchanged build still skips compilation.
+
+This query lists the ten longest GCC compile steps with duration in milliseconds,
+source and peak resident memory in KiB when available. CMake can record separate
+dependency scans and compilations for one source. Check the event's command before
+attributing time to a particular phase.
+
+```sh
+jq -r 'map(select(.cat == "compile")) | sort_by(-.dur) | .[:10][] |
+  [.dur / 1000, .args.source, .args.processMetrics.maxRSS] | @tsv' build/gcc16-metrics/.cmake/instrumentation/v1/data/trace/*.json
+```
+
+A no-op build has no compiles to rank. Save a trace before rerunning. Process
+metrics can describe a launcher alone. For detail inside Clang, open the
+`*.cpp.json` traces beside the object files. Compare like builds with the same
+toolchain, input, parallelism and cache state. Keep raw traces local because
+command lines can contain private paths.
+
 ### Static analysis
 
 Run `mise run cpp:analyze` to build and test all components with `p2996-mixed-debug`.
@@ -221,6 +250,18 @@ auto f() {
 ```
 
 See [Architecture Bundle → Wire Protocol](./okf-bundles/architecture/02-wire-protocol.md) for wire format comparison.
+
+### Runtime profiling
+
+On Linux, run `mise run cpp:profile` with the installed clang-p2996 toolchain
+and `llvm-xray`. It builds and tests `p2996-profile` with debug information,
+then traces the example application. Each run creates a fresh directory under
+`build/p2996-profile` for the trace and `account.csv`. The task checks that the
+report includes `demo::run()` and prints its row.
+
+The example exercises the logging and reflection paths. Tracing even the
+shortest functions adds overhead. Use this profile to inspect calls and their
+relative costs. Measure release performance on representative inputs separately.
 
 ### Tests
 

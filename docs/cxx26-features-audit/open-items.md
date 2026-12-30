@@ -120,8 +120,8 @@ compares them. Part 13's D-table is the checklist.
 
 **A format specification that `std::format` and fmt reject at compile time is accepted here, and
 silently ignored at run time.** `scan_format` (`format.hpp:220-281`) scans the specification only to
-find its end (`format.hpp:244-250`), and `parse_spec` (`format.hpp:477-514`) takes *any* trailing
-character as the type character (`format.hpp:511-513`). So `info("{:s}", 42)` compiles, prints "42",
+find its end (`format.hpp:244-250`), and `parse_spec` (`format.hpp:478-515`) takes *any* trailing
+character as the type character (`format.hpp:512-514`). So `info("{:s}", 42)` compiles, prints "42",
 and tells the reader nothing.
 
 **The fix:** the check would have to move from `format_matches<arg_count>` (`format.hpp:284-294`),
@@ -215,10 +215,10 @@ decision about the coverage denominator.
 
 ### DEF-8 - the formatter's section header names the wrong function
 
-**`format.hpp:473` heads the wrong section.** The comment says "The formatter of a whole message",
+**`format.hpp:474` heads the wrong section.** The comment says "The formatter of a whole message",
 but what follows is `parse_spec` - the function that parses one field's specification
-(`format.hpp:477-514`). The function the header names, `format_message`, is 59 lines further down
-(`format.hpp:532`).
+(`format.hpp:478-515`). The function the header names, `format_message`, is 59 lines further down
+(`format.hpp:533`).
 
 This is new in part 20, and it is the smallest thing the reading found. Like `DEF-3`, it is a
 comment defect: the code is right and the comment is wrong. Unlike `DEF-3`, nothing depends on it -
@@ -264,7 +264,7 @@ From [quill-runtime-formatting.md](quill-runtime-formatting.md).
 | QUIL-1 | Does a `Codec` that pushes three arguments from one pack element satisfy a `"{} {} {}"` statement? **This is the load-bearing unknown for the whole formatter rewrite** | one scratch translation unit |
 | QUIL-2 | Which types can be pushed into `DynamicFormatArgStore` without a formatter - `bool`, `char`, the signed and unsigned 8/16/32/64-bit integers, `float`, `double`, `long double`, `void const *`, `string_view`? And does a scoped `enum` push as its underlying integer, or does it need a formatter? (The cib path already has `decay_enum_value` at `cib_quill.hpp:55-61` for this reason) | a compile |
 | QUIL-3 | Exactly which default-specification outputs change between the module's `snprintf("%g")` and fmt's shortest round-trip? | a run - **overlaps FMT-6** |
-| QUIL-4 | Does fmt render the whole specification cross-product identically to the module's `parse_spec` - in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:477-514`)? | a compile and a differential test |
+| QUIL-4 | Does fmt render the whole specification cross-product identically to the module's `parse_spec` - in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:478-515`)? | a compile and a differential test |
 | QUIL-5 | Can the module's `format_string` hold a compile-time-rewritten template - a struct with a `char[N]` member and no standard-library types - so that the pre-formatted fields become `{}` and the pass-through fields keep their specification? This is what the `self_formatting` path needs | a compile |
 | QUIL-6 | Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:67`)? If it will, option (b) introduces an out-of-bounds read in quill's `safe_strnlen` that is impossible today, and the consteval check would have to require `text[N-1] == '\0'` | a compile |
 | QUIL-7 | Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently truncated today? | a run |
@@ -356,7 +356,7 @@ Not questions - work items. The gate is not 100% today, and these are what close
 | COV-2 | The level-filtering branches, and the assertion that a message below the threshold is suppressed - **this is DEF-1's test** | `quill_logger.cpp:105-119` |
 | COV-3 | Almost every format specification: alignment and fill, sign, `#`, zero padding, precision, `x`/`X`/`o`/`b`, uppercase digits, `^` centring | `format.hpp` |
 | COV-4 | The 2,048-byte buffer truncation | `format.hpp:154-206` |
-| COV-5 | The `self_formatting` path - no `self_formatting` type exists in the codebase today | `format.hpp:424-463` |
+| COV-5 | The `self_formatting` path - no `self_formatting` type exists in the codebase today | `format.hpp:424-464` |
 | COV-6 | The `is_array` and `string_like` branches | `format.hpp:70-72` |
 | COV-7 | The cib/catalog path - `demo::run()` in `src/app.cpp` is never called by any test; the catalog IDs are produced but never executed | `src/app.cpp`, `cib_quill.hpp` |
 | COV-8 | The internals of `quill_logger.cpp`: logger-creation races, the `current_level` getter's edge cases | `quill_logger.cpp` |
