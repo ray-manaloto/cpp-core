@@ -52,10 +52,12 @@ VENDORED_REL = Path("docs/cxx26-features-audit/upstream/fmt/base.h")
 MEASUREMENTS_REL = Path("docs/cxx26-features-audit/measurements.json")
 ACCEPTANCE_REL = Path("docs/cxx26-features-audit/acceptance.json")
 CITATIONS_REL = Path("docs/cxx26-features-audit/citations.json")
+TEST_CITATIONS_REL = CITATIONS_REL.with_name("test-citations.json")
 INTERNAL_HPP_REL = Path("include/cpp-core/logging/internal.hpp")
 FORMAT_HPP_REL = Path("modules/logging/format.hpp")
 PROBE_REL = Path("scripts/_privacy_probe.tmp")
 MODULE_PROBE_REL = Path("modules/exec/_audit_probe.cpp")
+TEST_HEADER_PROBE_REL = Path("tests/_audit_probe.hpp")
 EXEC_PROBE = Path("build/exec-probe")
 
 MUTABLE_RELS = (
@@ -67,9 +69,11 @@ MUTABLE_RELS = (
     MEASUREMENTS_REL,
     ACCEPTANCE_REL,
     CITATIONS_REL,
+    TEST_CITATIONS_REL,
     INTERNAL_HPP_REL,
     FORMAT_HPP_REL,
     MODULE_PROBE_REL,
+    TEST_HEADER_PROBE_REL,
     EXEC_PROBE / "CMakeCache.txt",
     EXEC_PROBE / "exec.ddi.d",
 )
@@ -209,6 +213,10 @@ def mutate_unread_module(root: Path) -> None:
     (root / MODULE_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
 
 
+def mutate_unread_test_header(root: Path) -> None:
+    (root / TEST_HEADER_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
+
+
 def mutate_exec_headers(root: Path) -> None:
     bar = json.loads((root / ACCEPTANCE_REL).read_bytes())
     ceiling = next(
@@ -238,6 +246,11 @@ def mutate_citation_anchor(root: Path) -> None:
             )
             return
     raise SystemExit("no hash in citations.json")
+
+
+def mutate_test_anchors(root: Path) -> None:
+    # An empty test index must not let the source-only checks pass.
+    (root / TEST_CITATIONS_REL).write_text("{}\n", encoding="utf-8")
 
 
 def mutate_internal_header_include(root: Path) -> None:
@@ -1053,6 +1066,11 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     ("the acceptance bar holds", mutate_unread_module, "audit.read_coverage_share:"),
     (
         "the acceptance bar holds",
+        mutate_unread_test_header,
+        "audit.read_coverage_share:",
+    ),
+    (
+        "the acceptance bar holds",
         mutate_exec_headers,
         "exec_dependencies.reached_headers:",
     ),
@@ -1069,6 +1087,11 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     (
         "the audit's citations still point at the code they name",
         mutate_citation_anchor,
+        None,
+    ),
+    (
+        "the audit's citations still point at the code they name",
+        mutate_test_anchors,
         None,
     ),
     ("the parts tables agree", mutate_parts, None),

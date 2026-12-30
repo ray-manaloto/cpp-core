@@ -49,6 +49,7 @@ LIBRARY_GLOBS = [
     "include/**/*.hpp",
     "src/**/*.cpp",
     "tests/**/*.cpp",
+    "tests/**/*.hpp",
 ]
 # The build.
 BUILD_GLOBS = [

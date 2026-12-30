@@ -27,6 +27,7 @@ Read `docs/cxx26-features-audit/AGENTS.md` first. Run commands from the reposito
   `p2996-debug`, `gcc16-exec-debug` and `p2996-exec-debug` workflows before writing the
   baseline. Run optional workflows such as `p2996-rtsan` afterwards.
 - Review changed source ranges and update the citations before running `mise run audit:anchor`.
-  `citations.json` records each range and the hash of every cited source line.
+  `citations.json` records each range and the hashes of cited source lines. The hashes for
+  lines under `tests/` live in `test-citations.json`. Regenerate and stage both together.
 - `mise run audit:verify` catches stale measurements, changed or missing cited lines,
   moved citations, acceptance failures and gaps in reading coverage (Part 20).

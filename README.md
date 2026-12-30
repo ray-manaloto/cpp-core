@@ -185,19 +185,26 @@ pending waits before returning.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
-  is reaped. Losing the directory or overflowing its event queue reports `bad_handle`.
-  Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
+  is reaped. Losing the directory reports `bad_handle`. Remove the watch, register
+  it again and rescan. A kernel watch limit reports `no_room`.
+  On Linux, the parent watch detects replacement even while a descriptor keeps
+  the old directory open. If the parent denies read access, registration returns
+  `permission_denied`. If the queue overflows, the loop checks both watches.
+  A successful read then calls for a rescan. If identity cannot be confirmed,
+  the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
   `poll()` after advancing it. If cancellation wins after the loop dequeues a
   signal or directory change, the next wait receives that notification.
 - Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
   disables signal waits. A second loop requesting the same signal reports
-  `already_waiting`. Before registration, block the signal on every sibling
-  thread and keep it blocked there through `close()`. To establish the mask
-  by inheritance, block it before starting threads and unblock it only on the
-  owner. Closing cancels the wait, discards undelivered loop notifications
-  without raising the signal again, and restores the previous signal action.
+  `already_waiting`. Keep each dedicated signal blocked on sibling threads
+  through `close()`. Block these signals before starting threads or constructing
+  loops so their helpers inherit the mask. Then unblock each signal only on
+  its owner thread. If the owner starts another thread or loop, block the
+  signal again during creation.
+  Closing cancels the wait, discards undelivered loop notifications without
+  raising the signal again, and restores the previous signal action.
   A signal still pending in the operating system follows the restored action
   when unblocked.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
@@ -205,7 +212,9 @@ pending waits before returning.
   To change that behavior, block the signal around the fork and restore the
   desired disposition in the child before unblocking it.
 - Construction checks for nine free descriptors and runs the five wait types once.
-  Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
+  Resource exhaustion returns `no_room`. If the loop cannot open `/dev/null`
+  for another reason, construction reports `bad_handle`.
+  If a per-wait byte limit is too small, `status()`
   returns `place_too_small` and `short_place()` identifies the wait type.
 
 ### Logging
