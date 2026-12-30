@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 6353,
+    "library_lines_cited_specifically": 6370,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 6353,
-    "library_source_lines": 6353,
+    "library_lines_seen": 6370,
+    "library_source_lines": 6370,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -126,8 +126,8 @@
         "whole_file_cited": true
       },
       "modules/exec/address.cpp": {
-        "cited_lines": 113,
-        "source_lines": 113,
+        "cited_lines": 129,
+        "source_lines": 129,
         "whole_file_cited": false
       },
       "modules/exec/bell.cpp": {
@@ -141,8 +141,8 @@
         "whole_file_cited": false
       },
       "modules/exec/exec.cppm": {
-        "cited_lines": 357,
-        "source_lines": 357,
+        "cited_lines": 356,
+        "source_lines": 356,
         "whole_file_cited": false
       },
       "modules/exec/include/cpp-core/exec.hpp": {
@@ -236,8 +236,8 @@
         "whole_file_cited": true
       },
       "tests/exec/address.hpp": {
-        "cited_lines": 189,
-        "source_lines": 189,
+        "cited_lines": 191,
+        "source_lines": 191,
         "whole_file_cited": false
       },
       "tests/exec/notifications.hpp": {
@@ -488,9 +488,9 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 2945,
-    "all_test_to_production_ratio": 1.209,
-    "code_lines": 5278,
+    "all_test_lines": 2947,
+    "all_test_to_production_ratio": 1.202,
+    "code_lines": 5297,
     "consumer_test_files": 2,
     "consumer_test_lines": 102,
     "consumer_test_per_file": {
@@ -500,13 +500,13 @@
     "files": 22,
     "hand_rolled_formatter_lines": 556,
     "hand_rolled_formatter_share": 0.105,
-    "hand_rolled_formatter_share_of_production": 0.228,
+    "hand_rolled_formatter_share_of_production": 0.227,
     "module_interface_lines": 80,
     "per_file": {
       "include/cpp-core/logging/cib_quill.hpp": 116,
       "include/cpp-core/logging/internal.hpp": 17,
       "include/cpp-core/logging/quill_logger.hpp": 5,
-      "modules/exec/address.cpp": 96,
+      "modules/exec/address.cpp": 113,
       "modules/exec/bell.cpp": 48,
       "modules/exec/detail/notifications.hpp": 159,
       "modules/exec/exec.cppm": 256,
@@ -518,7 +518,7 @@
       "src/logging/quill_logger.cpp": 145,
       "src/main.cpp": 10,
       "src/reflection_demo.cpp": 18,
-      "tests/exec/address.hpp": 170,
+      "tests/exec/address.hpp": 172,
       "tests/exec/notifications.hpp": 601,
       "tests/exec/protocol.hpp": 295,
       "tests/exec_test.cpp": 151,
@@ -526,10 +526,10 @@
       "tests/loop_test.cpp": 1474,
       "tests/realtime.cpp": 26
     },
-    "production_code_lines": 2435,
+    "production_code_lines": 2452,
     "test_files": 7,
-    "test_lines": 2843,
-    "test_to_library_ratio": 0.539
+    "test_lines": 2845,
+    "test_to_library_ratio": 0.537
   },
   "macros": {
     "cib_call_site_list": [

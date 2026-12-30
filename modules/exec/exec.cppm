@@ -337,14 +337,13 @@ enum class wake_result { sent, idle, failed, unavailable };
 
 // Optional blocking wait for one reader of a queue. Give each direction
 // its own zero-initialized, four-byte shared word, separate from its lifetime.
-// Keep the mapping live and accessible through every call. Only the waiter
-// resets the word.
+// Keep the mapping live through every call. Only the waiter resets the word.
 [[nodiscard]] auto available() noexcept -> bool;
 
 // After a first unsuccessful check, arm the word and check again. Supply
-// a positive relative timeout. Recheck the queue on ready (including an
-// interruption or transient macOS page fault) or timeout. Limit retries by
-// an overall deadline and stop if the mapping is invalid. Back off on failure,
+// a positive relative timeout. Recheck the queue on ready (including
+// interruptions and transient macOS page faults) or timeout. Limit retries by
+// an overall deadline and stop if access is lost. Back off on failure,
 // including macOS kernel allocation failure. Do not block the loop owner.
 [[nodiscard]] auto wait(unsigned& word, void* context, loop::check changed,
                         long long timeout_ns) noexcept -> wait_result;

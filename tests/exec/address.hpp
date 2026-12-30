@@ -1,6 +1,9 @@
 #pragma once
 
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 
 namespace {
 namespace address = io::address;
@@ -83,11 +86,10 @@ suite address_tests = [] {
 #ifdef CPP_CORE_TEST_ADDRESS_WAIT
   "the address wait option matches the running implementation"_test = [] {
 #if defined(__APPLE__) && CPP_CORE_TEST_ADDRESS_WAIT
-    if (__builtin_available(macOS 14.4, *)) {
-      expect(address::available());
-    } else {
-      expect(!address::available());
-    }
+    bool const present =
+        ::dlsym(RTLD_DEFAULT, "os_sync_wait_on_address_with_timeout") &&
+        ::dlsym(RTLD_DEFAULT, "os_sync_wake_by_address_any");
+    expect(address::available() == present);
 #else
     expect(address::available() == (CPP_CORE_TEST_ADDRESS_WAIT != 0));
 #endif
