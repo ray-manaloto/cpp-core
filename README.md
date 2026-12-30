@@ -167,7 +167,7 @@ The owner still finishes the cancelled wait, then the receiver can reuse its pla
 
 #### Waiting on the operating system
 
-The private implementation uses Boost.Asio. Installed consumers link the archive
+The default implementation uses Boost.Asio. Installed consumers link the archive
 and use stdexec through the sender adapter. See [the installed example](tests/consumer/installed_exec.cpp)
 for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal waits.
 Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
@@ -179,10 +179,26 @@ Only the owning thread drives, closes or destroys the loop. A stop
 from another thread wakes the owner, which delivers the cancellation. `close()` drains
 pending waits before returning.
 
+For a comparison, build a second copy with `CPP_CORE_EXEC_NATIVE=ON`. It uses
+`epoll` on Linux or `kqueue` on macOS with the same public module and tests.
+The signal handler wakes the loop for both process- and thread-directed
+signals. It writes to a private nonblocking `eventfd` on Linux and a
+nonblocking socket pair on macOS. Keep the build directories separate
+so the default remains available.
+
+```sh
+cmake --preset gcc16-exec-debug -B out/native -DCPP_CORE_EXEC_NATIVE=ON
+cmake --build out/native --parallel 4
+ctest --test-dir out/native --no-tests=error --output-on-failure
+```
+
 - `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
   One read and one write can wait together. A cancelled operation retains its place
   until delivery. A pending socket error counts as readiness. The caller can still
   read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
+  On Linux, callers using `unsigned long long` may need to change the declaration
+  and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
 - On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
   for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
   despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
