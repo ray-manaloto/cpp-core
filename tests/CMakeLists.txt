@@ -46,6 +46,29 @@ if(TARGET cpp-core::exec)
     endforeach()
   endif()
 
+  # exec/wakes.hpp alone and first. Without a wake some of the other loop cases hang, and their time
+  # limit would hide which wake was lost. The count also fails if a name here matches no case.
+  set(
+    _wakes
+    "a job that ends while the owner sleeps in close releases it"
+    "a job that ends while the owner sleeps in the loop wakes it"
+    "a job wakes the sleeping helper"
+    "a stop from another thread wakes the sleeping owner"
+    "a publisher's bell wakes the sleeping owner"
+    "a signal wakes the sleeping owner"
+    "a child that exits wakes the sleeping owner"
+  )
+  list(LENGTH _wakes _count)
+  list(JOIN _wakes "," _wakes)
+  add_test(NAME cpp-core-wake-tests COMMAND cpp-core-loop-tests)
+  set_tests_properties(
+    cpp-core-wake-tests
+    PROPERTIES
+      ENVIRONMENT "UT_RUN=[${_wakes}]"
+      PASS_REGULAR_EXPRESSION "tests: ${_count} [(]${_count} passed, 0 failed"
+      TIMEOUT 40
+  )
+
   add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
   set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
 

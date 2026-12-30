@@ -227,7 +227,7 @@
       },
       "tests/CMakeLists.txt": {
         "cited_lines": 1,
-        "source_lines": 111,
+        "source_lines": 134,
         "whole_file_cited": true
       },
       "tests/consumer/installed_exec.cpp": {
