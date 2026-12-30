@@ -278,4 +278,55 @@ class loop {
   auto ready() const noexcept -> error;
 };
 
+namespace bell {
+
+enum class delivery { sent, full, failed };
+
+// The caller owns a connected local stream writer and keeps its flags stable
+// through each call. On macOS a writer without O_NONBLOCK returns failed.
+// A full socket already holds a wake. Only interruptions are retried.
+[[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
+
+struct target {
+  unsigned long long* flag{};
+  unsigned life{};  // The high 24 bits of the flag, shifted down.
+  int writer{-1};
+};
+using lookup = target (*)(void* list, unsigned index) noexcept;
+
+// Call after publishing, and again after receiving new descriptors.
+// Read the fixed-capacity list only in lookup, after the publication fence.
+// Return {} for an unused place. Keep each pair alive through the call.
+// Advance the caller's confirmed counter only on success. On failure,
+// arrange another wake for all readers through the fallback path.
+[[nodiscard]] auto notify_all(void* list, unsigned capacity, lookup read,
+                              unsigned retries = 3) noexcept -> bool;
+
+enum class observation { quiet, late, pending, lost };
+
+// One instance per observed source and lifetime. Call heard() on a wake.
+// At each safety deadline supply the previous read, latest published
+// number and highest confirmed number. Process new data even when late.
+class safety_check {
+ public:
+  void heard() noexcept { pending_ = false; }
+  [[nodiscard]] auto look(unsigned long long previous,
+                          unsigned long long newest,
+                          unsigned long long confirmed) noexcept
+      -> observation {
+    if (pending_) {
+      pending_ = false;
+      return observation::lost;
+    }
+    if (newest <= previous) return observation::quiet;
+    if (confirmed < newest) return observation::late;
+    pending_ = true;
+    return observation::pending;
+  }
+
+ private:
+  bool pending_{};
+};
+
+}  // namespace bell
 }  // namespace com::rsm::exec

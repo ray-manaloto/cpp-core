@@ -30,6 +30,7 @@ if(TARGET cpp-core::exec)
         pthread_create
         read
         realpath
+        send
         __realpath_chk
         sigaction
         socketpair
