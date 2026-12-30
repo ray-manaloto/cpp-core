@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 6307,
+    "library_lines_cited_specifically": 6315,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 6307,
-    "library_source_lines": 6307,
+    "library_lines_seen": 6315,
+    "library_source_lines": 6315,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -236,8 +236,8 @@
         "whole_file_cited": true
       },
       "tests/exec/address.hpp": {
-        "cited_lines": 154,
-        "source_lines": 154,
+        "cited_lines": 162,
+        "source_lines": 162,
         "whole_file_cited": false
       },
       "tests/exec/notifications.hpp": {
@@ -488,9 +488,9 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 2915,
-    "all_test_to_production_ratio": 1.199,
-    "code_lines": 5244,
+    "all_test_lines": 2923,
+    "all_test_to_production_ratio": 1.202,
+    "code_lines": 5252,
     "consumer_test_files": 2,
     "consumer_test_lines": 102,
     "consumer_test_per_file": {
@@ -518,7 +518,7 @@
       "src/logging/quill_logger.cpp": 145,
       "src/main.cpp": 10,
       "src/reflection_demo.cpp": 18,
-      "tests/exec/address.hpp": 140,
+      "tests/exec/address.hpp": 148,
       "tests/exec/notifications.hpp": 601,
       "tests/exec/protocol.hpp": 295,
       "tests/exec_test.cpp": 151,
@@ -528,8 +528,8 @@
     },
     "production_code_lines": 2431,
     "test_files": 7,
-    "test_lines": 2813,
-    "test_to_library_ratio": 0.536
+    "test_lines": 2821,
+    "test_to_library_ratio": 0.537
   },
   "macros": {
     "cib_call_site_list": [

@@ -393,8 +393,8 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/exec/protocol.hpp:198-244` | Full writers | Fill in nonblocking mode down to a single byte. A child with a deadline clears the flag through a duplicate. The publisher leaves the flags untouched and reaches the next reader. Linux counts the queued wake. macOS leaves progress unconfirmed. |
 | `tests/exec/protocol.hpp:245-317` | Lifetime and independent progress | A stale page fails the pass. A second source needs only two counters. With the default broken-pipe action a publisher survives a closed peer and wakes the next one. |
 | `tests/exec/address.hpp:1-79` | Cross-process wake | A shared mapping keeps the wait word, a neighbor and a lifetime apart. A publisher changes the value and pauses or exits. The other process must wake a parked child before the timeout. |
-| `tests/exec/address.hpp:80-126` | Selection and release | A disabled implementation leaves the callback and word untouched. The enabled path checks before parking, bounds the sleep, rejects invalid inputs and makes no heap request. |
-| `tests/exec/address.hpp:127-154` | Registration race and writer loss | The reader rejects a second waiter, handles a wake before the kernel comparison and wakes under either interruption of the first publisher. |
+| `tests/exec/address.hpp:80-134` | Selection and release | The option requires macOS 14.4 or later on Apple systems. An unavailable implementation leaves the callback and word untouched. The enabled path checks before parking, bounds the sleep, rejects invalid inputs and makes no heap request. |
+| `tests/exec/address.hpp:135-162` | Registration race and writer loss | The reader rejects a second waiter, handles a wake before the kernel comparison and wakes under either interruption of the first publisher. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 
