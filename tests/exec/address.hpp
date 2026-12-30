@@ -139,7 +139,7 @@ suite address_tests = [] {
   "a wake between recheck and park makes the kernel comparison fail"_test = [] {
     struct data {
       unsigned word{};
-      bool busy{}, marked{};
+      bool busy{}, marked{}, taken{};
     } state;
     auto check = [](void* raw) noexcept {
       auto& d = *static_cast<data*>(raw);
@@ -147,11 +147,15 @@ suite address_tests = [] {
           address::wait(d.word, nullptr, never_ready, 1) == wait_result::busy;
       d.marked = address::wake(d.word) == wake_result::idle &&
                  std::atomic_ref(d.word).load() == 2;
+      // The first waiter still owns the word, although its wake has come.
+      d.taken =
+          address::wait(d.word, nullptr, never_ready, 1) == wait_result::busy &&
+          std::atomic_ref(d.word).load() == 2;
       return false;
     };
     expect(address::wait(state.word, &state, check, 1'000'000) ==
            wait_result::ready);
-    expect(!state.word && state.busy && state.marked);
+    expect(!state.word && state.busy && state.marked && state.taken);
   };
 
   "a page fault after the queue check leaves the wait word reusable"_test = [] {

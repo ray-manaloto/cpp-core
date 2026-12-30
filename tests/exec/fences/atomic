@@ -1,0 +1,8 @@
+#pragma once
+
+// Found before the standard header, and only by cpp-core-fence-tests. Every
+// fence in the files compiled there reports its order first and still runs.
+#include_next <atomic>
+
+std::memory_order observed_fence(std::memory_order order) noexcept;
+#define atomic_thread_fence(order) atomic_thread_fence(observed_fence(order))

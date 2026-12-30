@@ -48,6 +48,35 @@ if(TARGET cpp-core::exec)
 
   add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
   set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
+
+  # The two files with a notification fence, compiled again with a header that reports each fence.
+  # The linker then has no need for the library's own copies. An installed package has no sources.
+  if(TARGET cpp-core-exec)
+    set(
+      _fenced
+      ${PROJECT_SOURCE_DIR}/modules/exec/bell.cpp
+      ${PROJECT_SOURCE_DIR}/modules/exec/loop.cpp
+    )
+    add_executable(cpp-core-fence-tests fence_test.cpp ${_fenced})
+    target_link_libraries(cpp-core-fence-tests PRIVATE cpp-core::exec ut::ut)
+    target_include_directories(cpp-core-fence-tests BEFORE PRIVATE exec/fences)
+    foreach(_source IN LISTS _fenced)
+      get_source_file_property(
+        _definitions
+        ${_source}
+        TARGET_DIRECTORY cpp-core-exec
+        COMPILE_DEFINITIONS
+      )
+      if(_definitions)
+        set_source_files_properties(${_source} PROPERTIES COMPILE_DEFINITIONS "${_definitions}")
+      endif()
+    endforeach()
+    if(NOT CPP_CORE_EXEC_NATIVE)
+      find_package(boost_asio CONFIG REQUIRED)
+      target_link_libraries(cpp-core-fence-tests PRIVATE Boost::asio)
+    endif()
+    add_test(NAME cpp-core-fence-tests COMMAND cpp-core-fence-tests)
+  endif()
 endif()
 
 if(NOT TARGET cpp-core-logging)
