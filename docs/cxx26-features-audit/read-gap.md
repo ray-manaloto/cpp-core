@@ -312,7 +312,9 @@ describes.
 | `modules/exec/exec.cppm:43-84` | Arm, cancel and finish | The slot address and generation identify a wait. A duplicate cannot replace it. Cancellation holds its place until the owner finishes it. |
 | `modules/exec/exec.cppm:85-129` | Manual source and delivery | The source points to a stable slot. The owner consumes a pending notification only if it wins the final stop check, then clears the slot before the receiver can rearm it. |
 | `modules/exec/exec.cppm:130-171` | Capacity, handle and source | The caller chooses counts and five operation sizes. A handle identifies its loop, position and generation. Each source describes a wait without moving the receiver into the loop. |
-| `modules/exec/exec.cppm:172-211` | Registration and dispatch | The owner loans descriptors and delegates process and folder watches to the loop. The safety timer has its own slot. Only the implementation sees the engine. |
+| `modules/exec/exec.cppm:172-202` | Registration and dispatch | The owner loans descriptors and delegates process and folder watches to the loop. The safety timer has its own slot. |
+| `modules/exec/exec.cppm:203-238` | Shared wakeups | Each follower has its own page and wait identity. The loop owns the receive end and retires it on replacement. |
+| `modules/exec/exec.cppm:239-261` | Helper submission | One caller-owned context stays live until completion. Only the implementation sees the engine. |
 | `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. A stop can wake a const source from another thread. |
 | `modules/exec/include/cpp-core/exec.hpp:37-73` | Delivery and connection | A stop before start leaves the slot free. Completion detaches the callback before handing control to the receiver. |
 | `tests/exec_test.cpp:1-59` | Receiver and composition | A chain rearms one place inside a join. A 4 KiB capture remains in caller storage. A stale ticket cannot finish the second wait. |
@@ -355,6 +357,7 @@ describes.
 | `tests/loop_test.cpp:1070-1119` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
 | `tests/loop_test.cpp:1120-1164` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
 | `tests/loop_test.cpp:1165-1293` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. |
+| `tests/loop_test.cpp:1294-1327` | Shared notification | Two followers start on either side of one queued ring. Each receives one completion and retains its page lifetime. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 

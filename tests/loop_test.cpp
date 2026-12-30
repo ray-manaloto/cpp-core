@@ -1289,5 +1289,39 @@ suite loop_tests = [] {
 #endif
   };
 };
+
+struct page {
+  unsigned long long flag{};
+  bool has_news{};
+};
+
+bool ready_page(void *raw) noexcept { return static_cast<page *>(raw)->has_news; }
+
+auto waiting(loop &reactor, loop::follower f, unsigned long long stamp = 1) {
+  return io::sender{reactor.wait(f, stamp, ready_page)};
+}
+
+suite shared_tests = [] {
+  "one ring wakes both followers and preserves each page lifetime"_test = [] {
+    constexpr auto life = 7ULL << 40;
+    page a{life}, b;
+    loop reactor({.followers = 2});
+    auto one = reactor.follow(&a, a.flag);
+    auto two = reactor.follow(&b, b.flag);
+    expect(one.result == error::none && two.result == error::none);
+    result first, second;
+    auto left = ex::connect(waiting(reactor, one.key, life | 1), receiver{first});
+    auto right = ex::connect(waiting(reactor, two.key), receiver{second});
+    ex::start(left);
+    expect(::write(reactor.writer(), "r", 1) == 1);
+    ex::start(right);
+    expect(a.flag == (life | 1) && b.flag == 1u);
+    expect(reactor.poll() == error::none);
+    expect(first.calls == 1 && first.value == error::none && a.flag == life);
+    expect(second.calls == 1 && second.value == error::none && !b.flag);
+    expect(reactor.poll() == error::none && first.calls == 1 && second.calls == 1);
+    reactor.close();
+  };
+};
 } // namespace
 int main() {}
