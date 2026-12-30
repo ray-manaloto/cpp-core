@@ -83,16 +83,36 @@ constexpr unsigned folder_loss = NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE;
 
 struct folder_watch {
 #ifdef __linux__
+  static constexpr auto changes = IN_ONLYDIR | IN_CREATE | IN_DELETE |
+                                  IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF |
+                                  IN_DELETE_SELF;
+  static constexpr auto removal = IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO;
+
   int watch{-1};
   int parent{-1};
-  std::size_t name_len{};
-  char name[NAME_MAX + 1]{};
+  char path[PATH_MAX]{};
+  std::size_t name_offset{};
+
+  int watch_parent(int fd) noexcept {
+    auto& slash = path[name_offset - 1];
+    slash = '\0';
+    int const wd = ::inotify_add_watch(fd, name_offset == 1 ? "/" : path,
+                                       IN_ONLYDIR | removal);
+    slash = '/';
+    return wd;
+  }
+
+  // On this inotify instance the same inode returns its existing watch
+  // descriptor. Never follow a symlink substituted for the resolved entry.
+  bool same_directory(int fd) const noexcept {
+    return ::inotify_add_watch(fd, path, changes | IN_DONT_FOLLOW) == watch;
+  }
 #endif
 };
 
 // Like probe(), return a negative value on failure, zero for a stale hint
 // and a positive value for a change. Only the owner reads this descriptor.
-int folder_event(int fd, folder_watch const& watch) noexcept {
+int folder_event(int fd, folder_watch& watch) noexcept {
 #ifdef __linux__
   // Drain at least the queued batch, including any trailing watch loss.
   // A continuous stream of new events must not monopolize the owner.
@@ -109,22 +129,28 @@ int folder_event(int fd, folder_watch const& watch) noexcept {
     for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
       inotify_event event{};
       std::memcpy(&event, events + pos, sizeof(event));
-      // An overflow may have discarded the only watch-loss notification.
-      if ((event.mask & IN_Q_OVERFLOW) ||
-          (event.wd == watch.watch &&
-           (event.mask &
-            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))))
-        return -1;
-      if (event.wd == watch.watch) {
+      if (event.mask & IN_Q_OVERFLOW) {
+        // A sibling burst can fill the queue. Ask for a rescan only if
+        // neither watch was lost, then keep checking the rest of the batch.
+        if ((watch.parent >= 0 && watch.watch_parent(fd) != watch.parent) ||
+            !watch.same_directory(fd))
+          return -1;
+        result = 1;
+      } else if (event.wd == watch.watch) {
+        if (event.mask &
+            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
+          return -1;
         result = 1;
       } else if (event.wd == watch.parent &&
-                 (event.mask & (IN_DELETE | IN_MOVED_FROM)) && event.len > 0) {
+                 (event.mask & folder_watch::removal) && event.len > 0) {
         auto const* entry = events + pos + sizeof(event);
         auto const avail =
             static_cast<std::size_t>(got - pos - long(sizeof(event)));
         auto const bound = event.len < avail ? std::size_t(event.len) : avail;
-        if (::strnlen(entry, bound) == watch.name_len &&
-            std::memcmp(entry, watch.name, watch.name_len) == 0)
+        auto const* name = watch.path + watch.name_offset;
+        auto const len = std::strlen(name);
+        if (::strnlen(entry, bound) == len &&
+            std::memcmp(entry, name, len) == 0)
           return -1;
       }
       pos += static_cast<long>(sizeof(event) + event.len);
@@ -871,45 +897,25 @@ auto loop::folder(char const* path) noexcept -> registration {
   if (!state_->channels[index].free()) return {error::no_room};
   owned_fd directory;
 #ifdef __linux__
-  int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  owned_fd events;
+  events.fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  int const fd = events.fd;
   if (fd < 0) return {io_error()};
   folder_watch watch{};
-  watch.watch =
-      ::inotify_add_watch(fd, path,
-                          IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM |
-                              IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF);
-  if (watch.watch < 0) {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
+  watch.watch = ::inotify_add_watch(fd, path, folder_watch::changes);
+  if (watch.watch < 0 || !::realpath(path, watch.path)) return {io_error()};
+  auto const* slash = std::strrchr(watch.path, '/');
+  if (!slash) return {error::bad_handle};
+  if (slash[1] != '\0') {
+    if (std::strlen(slash + 1) > NAME_MAX) return {error::bad_handle};
+    watch.name_offset = static_cast<std::size_t>(slash + 1 - watch.path);
+    watch.parent = watch.watch_parent(fd);
+    if (watch.parent < 0)
+      return {errno == EACCES ? error::permission_denied : io_error()};
   }
-  char resolved[PATH_MAX];
-  if (::realpath(path, resolved)) {
-    if (auto* slash = std::strrchr(resolved, '/'); slash && slash[1] != '\0') {
-      auto const* base = slash + 1;
-      auto const len = std::strlen(base);
-      if (len < sizeof(watch.name)) {
-        std::memcpy(watch.name, base, len + 1);
-        watch.name_len = len;
-        *slash = '\0';
-        watch.parent =
-            ::inotify_add_watch(fd, slash == resolved ? "/" : resolved,
-                                IN_ONLYDIR | IN_DELETE | IN_MOVED_FROM);
-        if (watch.parent < 0) {
-          auto e = io_error();
-          ::close(fd);
-          return {e};
-        }
-      } else {
-        ::close(fd);
-        return {error::bad_handle};
-      }
-    }
-  } else {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
-  }
+  // A replacement before parent registration need not have queued an event.
+  if (!watch.same_directory(fd)) return {error::bad_handle};
+  events.fd = -1;  // adopt takes ownership even on failure.
 #elif defined(__APPLE__)
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
   if (directory.fd < 0) return {io_error()};
