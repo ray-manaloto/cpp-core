@@ -180,9 +180,10 @@ pending waits before returning.
 
 For a comparison, build a second copy with `CPP_CORE_EXEC_NATIVE=ON`. It uses
 `epoll` on Linux or `kqueue` on macOS with the same public module and tests.
-The Linux signal handler writes to a private, nonblocking `eventfd`. On
-macOS the kernel queue observes the dedicated signal directly. Keep the
-build directories separate so the default remains available.
+The signal handler wakes the loop for both process- and thread-directed
+signals. It writes to a private nonblocking `eventfd` on Linux and a
+nonblocking socket pair on macOS. Keep the build directories separate
+so the default remains available.
 
 ```sh
 cmake --preset gcc16-exec-debug -B out/native -DCPP_CORE_EXEC_NATIVE=ON

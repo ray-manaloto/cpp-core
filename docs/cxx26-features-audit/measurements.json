@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 7002,
+    "library_lines_cited_specifically": 7022,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 7002,
-    "library_source_lines": 7002,
+    "library_lines_seen": 7022,
+    "library_source_lines": 7022,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -136,8 +136,8 @@
         "whole_file_cited": false
       },
       "modules/exec/detail/native.hpp": {
-        "cited_lines": 516,
-        "source_lines": 516,
+        "cited_lines": 512,
+        "source_lines": 512,
         "whole_file_cited": false
       },
       "modules/exec/detail/notifications.hpp": {
@@ -266,8 +266,8 @@
         "whole_file_cited": true
       },
       "tests/loop_test.cpp": {
-        "cited_lines": 1686,
-        "source_lines": 1686,
+        "cited_lines": 1710,
+        "source_lines": 1710,
         "whole_file_cited": false
       },
       "tests/realtime.cpp": {
@@ -493,9 +493,9 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 3041,
-    "all_test_to_production_ratio": 1.035,
-    "code_lines": 5878,
+    "all_test_lines": 3064,
+    "all_test_to_production_ratio": 1.044,
+    "code_lines": 5897,
     "consumer_test_files": 2,
     "consumer_test_lines": 102,
     "consumer_test_per_file": {
@@ -504,7 +504,7 @@
     },
     "files": 23,
     "hand_rolled_formatter_lines": 556,
-    "hand_rolled_formatter_share": 0.095,
+    "hand_rolled_formatter_share": 0.094,
     "hand_rolled_formatter_share_of_production": 0.189,
     "module_interface_lines": 80,
     "per_file": {
@@ -513,7 +513,7 @@
       "include/cpp-core/logging/quill_logger.hpp": 5,
       "modules/exec/address.cpp": 92,
       "modules/exec/bell.cpp": 48,
-      "modules/exec/detail/native.hpp": 465,
+      "modules/exec/detail/native.hpp": 461,
       "modules/exec/detail/notifications.hpp": 159,
       "modules/exec/exec.cppm": 256,
       "modules/exec/include/cpp-core/exec.hpp": 63,
@@ -529,13 +529,13 @@
       "tests/exec/protocol.hpp": 295,
       "tests/exec_test.cpp": 151,
       "tests/logging_test.cpp": 126,
-      "tests/loop_test.cpp": 1592,
+      "tests/loop_test.cpp": 1615,
       "tests/realtime.cpp": 26
     },
-    "production_code_lines": 2939,
+    "production_code_lines": 2935,
     "test_files": 7,
-    "test_lines": 2939,
-    "test_to_library_ratio": 0.5
+    "test_lines": 2962,
+    "test_to_library_ratio": 0.502
   },
   "macros": {
     "cib_call_site_list": [
