@@ -1554,6 +1554,7 @@ suite loop_tests = [] {
 
 }  // namespace
 
+#include "exec/address.hpp"
 #include "exec/notifications.hpp"
 #include "exec/protocol.hpp"
 

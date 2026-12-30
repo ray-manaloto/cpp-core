@@ -1,8 +1,15 @@
 find_package(stdexec CONFIG REQUIRED)
 find_package(boost_asio CONFIG REQUIRED)
 
+option(CPP_CORE_EXEC_ADDRESS_WAIT "Enable shared queue waits on Linux or macOS 14.4+" OFF)
 add_library(cpp-core-exec STATIC)
-target_sources(cpp-core-exec PRIVATE loop.cpp bell.cpp)
+target_sources(cpp-core-exec PRIVATE loop.cpp bell.cpp address.cpp)
+if(CPP_CORE_EXEC_ADDRESS_WAIT)
+  set_source_files_properties(
+    address.cpp
+    PROPERTIES COMPILE_DEFINITIONS CPP_CORE_EXEC_ADDRESS_WAIT=1
+  )
+endif()
 # Isolate the patched reactor from a consumer's own inline definitions.
 # Standalone Asio avoids optional Boost headers. Without Boost.Config it
 # misses compiler thread-local storage on macOS with GCC and clang-p2996.

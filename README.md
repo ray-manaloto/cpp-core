@@ -182,6 +182,10 @@ pending waits before returning.
   One read and one write can wait together. A cancelled operation retains its place
   until delivery. A pending socket error counts as readiness. The caller can still
   read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
+  for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
+  despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
+  across duplicates. The loop sets this flag on its own pair.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
