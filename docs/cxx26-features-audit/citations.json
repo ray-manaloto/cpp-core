@@ -242,8 +242,8 @@
       "src/logging/quill_logger.cpp:95-99",
       "src/logging/quill_logger.cpp:96",
       "src/main.cpp:15",
-      "tests/CMakeLists.txt:56",
-      "tests/CMakeLists.txt:56",
+      "tests/CMakeLists.txt:57",
+      "tests/CMakeLists.txt:57",
       "tests/logging_test.cpp:26-43",
       "tests/logging_test.cpp:74-81",
       "tests/logging_test.cpp:9",
@@ -3600,7 +3600,7 @@
       "31": "sha256:e5b91bc80555bab8f8d2e7ab516c944a0365760f023dbb72e673a060939c5c1f"
     },
     "tests/CMakeLists.txt": {
-      "56": "sha256:3a92579221d4bb58b1daf8f0d8d61a226829cb4f15ba8cd733163e011f087d56"
+      "57": "sha256:ae42a9eab5274c7acd48b6924b614ce326ae2456e5548381bdcebe8c60dc1965"
     },
     "tests/consumer/installed_exec.cpp": {
       "1": "sha256:da7adda4db8203590cc40070d5cca2b548b300e43c1eb6dcb0479a8a36ba2bc9",
