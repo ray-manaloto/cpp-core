@@ -17,6 +17,11 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 FORK = "packslip:github.com/ray-manaloto/toolchains/clang-p2996"
 MATRIX = "mise/ci/debug-presets.pkl"
+# tests/exec/address.hpp. A second process has to wake a reader parked in the kernel.
+SHARED_WAITS = (
+    "a paused publisher cannot silence the next process",
+    "a dead publisher cannot silence the next process",
+)
 
 
 def output(*args: str | Path) -> str:
@@ -257,6 +262,33 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
     check_tests(json.loads(listing)["tests"], passed)
 
 
+def check_named(binary: Path, names: tuple[str, ...], env: dict[str, str]) -> None:
+    """Run each named case alone. The framework exits 0 if a name matches nothing."""
+    for name in names:
+        try:
+            run = subprocess.run(
+                [binary],
+                env=env | {"UT_RUN": name},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f"{binary.name}: {name!r} did not finish") from error
+        print(run.stdout, end="", flush=True)
+        summary = re.findall(
+            r"^tests: \d+ \((\d+) passed, (\d+) failed", run.stdout, re.MULTILINE
+        )
+        if run.returncode or summary != [("1", "0")]:
+            raise ValueError(
+                f"{binary.name}: {name!r} must run once and pass. "
+                f"Exit {run.returncode}, (passed, failed) {summary}"
+            )
+
+
 def analyze_sources(driver: Path, build: Path, sources: set[Path], config: str) -> None:
     # CMake also lists libc++'s std and std.compat modules from the toolchain.
     units = sorted(path for path in sources if path.is_relative_to(ROOT))
@@ -285,6 +317,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
     components = {
         "debug": "logging",
         "exec-debug": "exec",
+        "address-debug": "exec",
         "mixed-debug": "logging;exec",
     }
     if family not in {"gcc16", "p2996"} or variant not in components:
@@ -300,6 +333,8 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
     env.pop("CPP_CORE_CC", None)
     env.pop("CPP_CORE_CXX", None)
     env.pop("CLICOLOR_FORCE", None)
+    # An inherited filter would let CTest pass without running the suites.
+    env.pop("UT_RUN", None)
     if family == "gcc16":
         compiler = gcc()
     else:
@@ -329,6 +364,8 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": triplet(family),
     }
+    if variant == "address-debug":
+        expected["CPP_CORE_EXEC_ADDRESS_WAIT"] = "ON"
     build = ROOT / "build" / preset
     if (build / "CMakeCache.txt").exists():
         check_cache(build, expected, compiler)
@@ -342,6 +379,8 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         (api / "query" / query).touch()
     workflow(preset, build, env)
     check_cache(build, expected, compiler)
+    if variant == "address-debug":
+        check_named(build / "tests/cpp-core-loop-tests", SHARED_WAITS, env)
     sources = project_sources(api, compiler)
     count = check_commands(
         json.loads((build / "compile_commands.json").read_text()), sources, compiler.cxx
@@ -431,6 +470,7 @@ def main() -> None:
     for preset in presets:
         run_preset(preset)
         run_preset(preset.removesuffix("-debug") + "-exec-debug")
+        run_preset(preset.removesuffix("-debug") + "-address-debug")
         run_preset(preset.removesuffix("-debug") + "-mixed-debug")
         if template and clean_head() != head:
             raise ValueError(f"HEAD changed during {preset}")

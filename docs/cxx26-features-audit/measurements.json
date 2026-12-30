@@ -52,7 +52,7 @@
       },
       "CMakePresets.json": {
         "cited_lines": 6,
-        "source_lines": 93,
+        "source_lines": 131,
         "whole_file_cited": true
       },
       "cmake/catalog.cmake": {

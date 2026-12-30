@@ -111,7 +111,7 @@ suite address_tests = [] {
     return;
   }
 
-  "a later writer can still wake after the first writer changed the word"_test =
+  "a wake without a parked reader reports idle and keeps the changed word"_test =
       [] {
         unsigned word = 1;
         expect(address::wake(word) == wake_result::idle && word == 2u);
