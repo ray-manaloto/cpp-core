@@ -12,8 +12,9 @@ mise writes platform entries both as `[...platforms.<os>]` tables and as dotted 
 (`"platforms.macos-arm64" = {...}`); both forms are read.
 
 `--self-test` runs the checks against a broken sample first, so a clean result means the
-check can fail. `--install` also runs `mise install --locked` into an empty temporary data
-directory, which downloads every tool and is slow: it is a task, not a hook.
+check can fail. It also checks that `stop_group` ends every process of a group. `--install`
+also runs `mise install --locked` into an empty temporary data directory, which downloads
+every tool and is slow: it is a task, not a hook.
 
 Stdlib only. Exit status is 0 when the lock is whole and 1 otherwise.
 """
@@ -23,12 +24,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+from contextlib import suppress
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG = REPO_ROOT / ".github" / "ci" / "mise.toml"
@@ -102,6 +107,43 @@ def self_test() -> None:
         "ruff" in line for line in found
     ):
         raise SystemExit(f"self-test: the checks missed a known-broken lock: {found}")
+    for script in (
+        "sleep 60 & exit 0",
+        "trap '' TERM; sleep 60 & exit 0",
+        "sleep 60 & sleep 60",
+    ):
+        check_stop_group(script)
+
+
+def check_stop_group(script: str) -> None:
+    """Every member must end, and no signal may follow the collection of the leader."""
+    late: list[int] = []
+    send = os.killpg
+
+    def observe(group: int, sig: int) -> None:
+        try:
+            os.waitid(os.P_PID, group, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+        except ChildProcessError:
+            late.append(sig)
+        send(group, sig)
+
+    with subprocess.Popen(
+        ["sh", "-c", script], stdout=subprocess.PIPE, start_new_session=True
+    ) as process:
+        assert process.stdout is not None
+        if script.endswith("exit 0"):
+            # The case that matters: the leader has ended, its child has not.
+            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+        with patch.object(os, "killpg", observe):
+            stop_group(process)
+        # Each member holds the pipe. Asking for the group itself is no proof, because a
+        # member that nobody has collected yet still counts.
+        ended = select.select([process.stdout], [], [], 10)[0]
+    if not ended or late:
+        raise SystemExit(
+            f"self-test: stop_group on {script!r}: all ended: {bool(ended)}, "
+            f"signals after the leader was collected: {late}"
+        )
 
 
 INSTALL_TIMEOUT_SECONDS = 1200
@@ -172,23 +214,35 @@ def installs_outside(env: dict[str, str], root: Path) -> list[str]:
     return outside
 
 
+def leader_ended(process: subprocess.Popen, timeout: float) -> bool:
+    """Wait for the group's leader without collecting it, so its number stays taken."""
+    deadline = time.monotonic() + timeout
+    options = os.WEXITED | os.WNOWAIT | os.WNOHANG
+    while os.waitid(os.P_PID, process.pid, options) is None:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def signal_group(process: subprocess.Popen, sig: signal.Signals) -> None:
+    # macOS refuses with EPERM once only ended members are left.
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, sig)
+
+
 def stop_group(process: subprocess.Popen) -> None:
-    """End the installer's whole process group: TERM, a grace period, then KILL."""
-    for sig, grace in ((signal.SIGTERM, 10), (signal.SIGKILL, 10)):
-        try:
-            os.killpg(process.pid, sig)
-        except ProcessLookupError:
-            break
-        try:
-            process.wait(timeout=grace)
-        except subprocess.TimeoutExpired:
-            continue
-        # The leader is gone; a descendant may still hold the group, so the next signal
-        # still goes out unless the group is empty.
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    """End the whole process group: TERM, a grace period for the leader, then KILL.
+
+    The leader is collected last. After that its number can belong to a new group, so
+    a process that the caller has already collected gets no signal.
+    """
+    if process.returncode is not None:
+        return
+    signal_group(process, signal.SIGTERM)
+    leader_ended(process, 10)
+    # The leader may be gone while a descendant still holds the group.
+    signal_group(process, signal.SIGKILL)
     process.wait()
 
 
@@ -209,13 +263,14 @@ def install_locked(pinned: set[str]) -> int:
             start_new_session=True,
         )
         try:
-            code = process.wait(timeout=INSTALL_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            print(f"problem: mise install --locked ran over {INSTALL_TIMEOUT_SECONDS}s")
-            code = 1
+            ended = leader_ended(process, INSTALL_TIMEOUT_SECONDS)
         finally:
             # Also on Ctrl-C and on a normal exit: nothing it started may outlive it.
             stop_group(process)
+        code = process.returncode
+        if not ended:
+            print(f"problem: mise install --locked ran over {INSTALL_TIMEOUT_SECONDS}s")
+            code = 1
         outside = installs_outside(env, root)
         for line in outside:
             print(f"problem: installed outside the scratch directory: {line}")
