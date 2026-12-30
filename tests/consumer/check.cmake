@@ -10,8 +10,11 @@ set(
   _allowed_presets
   gcc16-debug
   gcc16-release
+  gcc16-asan
   p2996-debug
   p2996-release
+  p2996-asan
+  p2996-tsan
   gcc16-exec-debug
   p2996-exec-debug
   gcc16-mixed-debug
@@ -36,6 +39,35 @@ if(NOT EXISTS "${_cache_file}")
     "Build directory '${_build_dir}' is missing CMakeCache.txt; run "
     "'cmake --workflow --preset ${CPP_CORE_PRESET}' first."
   )
+endif()
+
+# Run the consumers with the sanitizer options of the preset's own tests.
+file(READ "${_repo_root}/cmake/presets/cpp-core.json" _presets)
+string(JSON _count LENGTH "${_presets}" testPresets)
+math(EXPR _last "${_count} - 1")
+foreach(_i RANGE ${_last})
+  string(JSON _name GET "${_presets}" testPresets ${_i} name)
+  if(NOT _name STREQUAL CPP_CORE_PRESET)
+    continue()
+  endif()
+  string(JSON _count ERROR_VARIABLE _none LENGTH "${_presets}" testPresets ${_i} environment)
+  if(_none)
+    break()
+  endif()
+  math(EXPR _last "${_count} - 1")
+  foreach(_j RANGE ${_last})
+    string(JSON _key MEMBER "${_presets}" testPresets ${_i} environment ${_j})
+    string(JSON _value GET "${_presets}" testPresets ${_i} environment "${_key}")
+    string(REPLACE "\${sourceDir}" "${_repo_root}" _value "${_value}")
+    set(ENV{${_key}} "${_value}")
+  endforeach()
+  break()
+endforeach()
+if(CPP_CORE_PRESET MATCHES "-([at]san)$")
+  string(TOUPPER "${CMAKE_MATCH_1}_OPTIONS" _key)
+  if("$ENV{${_key}}" STREQUAL "")
+    message(FATAL_ERROR "No ${_key} in the test preset ${CPP_CORE_PRESET}")
+  endif()
 endif()
 
 # Read the authoritative project version from CMakeLists.txt.
@@ -334,7 +366,11 @@ foreach(_part IN LISTS _expected_components)
   file(COPY "${_triplet_root}/include/${_dep}" DESTINATION "${_deps_dir}/include")
   file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_${_part}.cpp" DESTINATION "${_consumer_src}")
 endforeach()
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_both.cpp" DESTINATION "${_consumer_src}")
+endif()
 if(_component STREQUAL "exec")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_exec_module.cpp" DESTINATION "${_consumer_src}")
   # Build the same tests from a fresh source tree against the moved package.
   file(COPY "${_triplet_root}/share/ut" DESTINATION "${_deps_dir}/share")
   file(COPY "${_triplet_root}/include/ut" DESTINATION "${_deps_dir}/include")
@@ -423,7 +459,7 @@ function(_require_passed test_name output)
   message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${test_name} PASS")
 endfunction()
 
-# A combined installation must let a consumer use either component alone.
+# A combined installation must let a consumer use either component alone, or both in one program.
 function(_check_selection required other dependency)
   foreach(_mode IN ITEMS unrequested unavailable available)
     set(_args "")
@@ -450,28 +486,33 @@ function(_check_selection required other dependency)
     if(NOT _rc EQUAL 0)
       _fail("Required ${required} with ${other} ${_mode} failed:\n${_log}")
     endif()
+    set(_target "")
     if(_mode STREQUAL "unavailable")
+      set(_target "installed-${required}")
+    elseif(_mode STREQUAL "available" AND required STREQUAL "exec")
+      set(_target installed-both)
+    endif()
+    if(_target)
       execute_process(
         COMMAND
-          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "installed-${required}"
-          --parallel 3
+          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "${_target}" --parallel 3
         RESULT_VARIABLE _rc
       )
       if(NOT _rc EQUAL 0)
-        _fail("Could not build ${required} without ${dependency}")
+        _fail("Could not build ${_target} with ${other} ${_mode}")
       endif()
       execute_process(
         COMMAND
           ${_clean_env} "${CMAKE_CTEST_COMMAND}" --test-dir "${_dir}" --no-tests=error
-          --output-on-failure -R "^installed-${required}$"
+          --output-on-failure -R "^${_target}$"
         RESULT_VARIABLE _rc
         OUTPUT_VARIABLE _out
         ERROR_VARIABLE _err
       )
       if(NOT _rc EQUAL 0)
-        _fail("Could not run ${required} without ${dependency}:\n${_out}\n${_err}")
+        _fail("Could not run ${_target} with ${other} ${_mode}:\n${_out}\n${_err}")
       endif()
-      _require_passed("installed-${required}" "${_out}")
+      _require_passed("${_target}" "${_out}")
     endif()
     message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${required} with ${other} ${_mode} PASS")
   endforeach()
@@ -531,7 +572,7 @@ if(NOT _rc EQUAL 0)
 endif()
 set(_expected_tests "installed-${_component}")
 if(_component STREQUAL "exec")
-  list(APPEND _expected_tests cpp-core-exec-tests cpp-core-loop-tests)
+  list(APPEND _expected_tests installed-exec-module cpp-core-exec-tests cpp-core-loop-tests)
 endif()
 foreach(_test IN LISTS _expected_tests)
   _require_passed("${_test}" "${_out}")
@@ -629,7 +670,35 @@ if(NOT _rc EQUAL 0)
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional component without ${_dependency} PASS")
 
-# 9. Negative control 5: hide installed module source in a disposable copy of the moved prefix.
+# 9. Negative control 5: the package comes from another compiler. Change the recorded one in a copy,
+# because a CI job installs only its own compiler.
+set(_stage_foreign "${_scratch_real}/stage-other-compiler")
+file(COPY "${_stage_moved}/" DESTINATION "${_stage_foreign}")
+string(REPLACE "${_stage_moved}" "${_stage_foreign}" _foreign_config "${_expected_config}")
+file(READ "${_foreign_config}" _content)
+string(
+  REGEX REPLACE "set\\(_cpp_core_compiler \"[A-Za-z]+\"\\)"
+  "set(_cpp_core_compiler \"OtherCompiler\")"
+  _changed
+  "${_content}"
+)
+if(_changed STREQUAL _content)
+  _fail("The installed package does not record its compiler: ${_foreign_config}")
+endif()
+file(WRITE "${_foreign_config}" "${_changed}")
+_run_consumer_configure(
+  "${_scratch_real}/build-neg-compiler"
+  _rc
+  _log
+  "-DCPP_CORE_STAGE=${_stage_foreign}"
+  "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+)
+if(_rc EQUAL 0 OR NOT _log MATCHES "built with[ \n]+OtherCompiler")
+  _fail("Negative control (other compiler) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other compiler) PASS")
+
+# 10. Negative control 6: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")
 file(COPY "${_stage_moved}/" DESTINATION "${_stage_broken}")
 file(REMOVE "${_stage_broken}/share/cpp-core/modules/${_component}.cppm")

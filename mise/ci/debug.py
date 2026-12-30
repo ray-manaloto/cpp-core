@@ -1,4 +1,4 @@
-"""Run one CI debug workflow, or the complete serial developer task."""
+"""Run one CI workflow, or the complete serial developer task."""
 
 import argparse
 import json
@@ -282,13 +282,21 @@ def analyze_sources(driver: Path, build: Path, sources: set[Path], config: str) 
 def run_preset(preset: str, *, analyze: bool = False) -> None:
     print(f"Checking {preset}", flush=True)
     family, _, variant = preset.partition("-")
-    components = {
-        "debug": "logging",
-        "exec-debug": "exec",
-        "mixed-debug": "logging;exec",
+    variants = {
+        "debug": ("logging", "Debug"),
+        "exec-debug": ("exec", "Debug"),
+        "mixed-debug": ("logging;exec", "Debug"),
+        "release": ("logging", "Release"),
+        "asan": ("logging", "Debug"),
     }
-    if family not in {"gcc16", "p2996"} or variant not in components:
-        raise ValueError(f"unsupported debug preset {preset}")
+    if family == "p2996":
+        variants["tsan"] = ("logging", "Debug")
+    if family not in {"gcc16", "p2996"} or variant not in variants:
+        raise ValueError(f"unsupported preset {preset}")
+    components, build_type = variants[variant]
+    target = triplet(family)
+    if variant in {"asan", "tsan"}:
+        target += f"-{variant}"
     vcpkg = installed("github:microsoft/vcpkg-tool")
     override = os.environ.get("VCPKG_ROOT")
     if override and Path(override).resolve() != vcpkg.resolve():
@@ -321,13 +329,13 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
     )
     expected: dict[str, str | Path] = {
         "CMAKE_HOME_DIRECTORY": ROOT,
-        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_BUILD_TYPE": build_type,
         "CMAKE_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/vcpkg-host.cmake",
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/cpp-core.cmake",
         "CPP_CORE_COMPILER": family,
-        "CPP_CORE_COMPONENTS": components[variant],
+        "CPP_CORE_COMPONENTS": components,
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
-        "VCPKG_TARGET_TRIPLET": triplet(family),
+        "VCPKG_TARGET_TRIPLET": target,
     }
     build = ROOT / "build" / preset
     if (build / "CMakeCache.txt").exists():
@@ -347,7 +355,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         json.loads((build / "compile_commands.json").read_text()), sources, compiler.cxx
     )
     print(
-        f"{preset}: {compiler.vendor} {compiler.version}, {toolchain}, {triplet(family)}, "
+        f"{preset}: {compiler.vendor} {compiler.version}, {toolchain}, {target}, "
         f"{count} project C++ commands use -std=c++26",
         flush=True,
     )
@@ -408,7 +416,7 @@ def write_template(head: str, report: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--preset", help="CI only: run a single debug workflow")
+    mode.add_argument("--preset", help="CI only: run a single workflow")
     mode.add_argument("--analyze", action="store_true", help="run the hk analysis hook")
     args = parser.parse_args()
     os.chdir(ROOT)

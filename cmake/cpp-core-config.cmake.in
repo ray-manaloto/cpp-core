@@ -1,5 +1,18 @@
 @PACKAGE_INIT@
 
+# The archives need the C++ library and runtime of the compiler that built them.
+set(_cpp_core_compiler "@CMAKE_CXX_COMPILER_ID@")
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL _cpp_core_compiler)
+  set(cpp-core_FOUND FALSE)
+  set(
+    cpp-core_NOT_FOUND_MESSAGE
+    "cpp-core was built with ${_cpp_core_compiler}, but this project uses '${CMAKE_CXX_COMPILER_ID}' (${CMAKE_CXX_COMPILER})"
+  )
+  unset(_cpp_core_compiler)
+  return()
+endif()
+unset(_cpp_core_compiler)
+
 set(_cpp_core_supported_components "@CPP_CORE_COMPONENTS@")
 foreach(_cpp_core_component IN LISTS cpp-core_FIND_COMPONENTS)
   if(NOT _cpp_core_component IN_LIST _cpp_core_supported_components)

@@ -140,6 +140,16 @@ units before failing the command. The compiler-free `hk check` stays separate.
 The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
 tracks the affected units and reproduction steps.
 
+### Installed package
+
+After building a debug, release, asan or tsan preset, run `mise run audit:package <preset>`.
+It installs the build, moves the installation and builds an outside project against it.
+CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
+
+Use the compiler family that built the package. With another one, `find_package(cpp-core)`
+stops and names both. A project that uses an asan or tsan package needs the same
+sanitizer flags.
+
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
