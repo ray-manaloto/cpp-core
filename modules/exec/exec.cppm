@@ -13,7 +13,8 @@ enum class error {
   wrong_thread,
   no_room,
   bad_handle,
-  place_too_small
+  place_too_small,
+  permission_denied
 };
 
 // A reactor retains this reference, never the receiver or its captures.
@@ -186,6 +187,8 @@ class loop {
   // Use read() for process exit and directory changes. The loop owns these
   // watches. The caller still collects a child and inspects the directory.
   [[nodiscard]] auto process(int child) noexcept -> registration;
+  // On Linux the parent watch also needs read permission. If denied,
+  // registration returns permission_denied without retaining a watch.
   [[nodiscard]] auto folder(char const* path) noexcept -> registration;
   [[nodiscard]] auto remove(handle key) noexcept -> error;
 

@@ -51,6 +51,8 @@ namespace {
 thread_local int refuse_descriptor = -1;
 thread_local int refusal = EBADF;
 thread_local int refuse_watch{};
+thread_local int watch_error = ENOSPC;
+thread_local char const* replace_after_watch{};
 thread_local bool overflow{};
 thread_local com::rsm::exec::execution::inplace_stop_source* stop_after_read{};
 thread_local int poll_failure{};
@@ -94,10 +96,15 @@ int __wrap_epoll_ctl(int queue, int op, int fd, epoll_event* event) {
 }
 int __wrap_inotify_add_watch(int fd, char const* path, std::uint32_t mask) {
   if (refuse_watch > 0 && --refuse_watch == 0) {
-    errno = ENOSPC;
+    errno = watch_error;
     return -1;
   }
-  return __real_inotify_add_watch(fd, path, mask);
+  auto const wd = __real_inotify_add_watch(fd, path, mask);
+  if (wd >= 0 && replace_after_watch) {
+    if (::rename(replace_after_watch, path)) std::abort();
+    replace_after_watch = nullptr;
+  }
+  return wd;
 }
 int __wrap_poll(pollfd* fds, nfds_t count, int timeout) {
   if (poll_failure && count == 1 && timeout == 0) {
@@ -143,6 +150,11 @@ char* __wrap_realpath(char const* path, char* resolved) {
   return __real_realpath(path, resolved);
 }
 char* __wrap___realpath_chk(char const* path, char* resolved, std::size_t len) {
+  if (resolved && realpath_long_name && len < 5 + NAME_MAX + 2) {
+    realpath_long_name = false;
+    errno = ERANGE;
+    return nullptr;
+  }
   if (resolved && (realpath_failure != 0 || realpath_long_name))
     return fake_realpath(resolved);
   return __real___realpath_chk(path, resolved, len);
@@ -564,7 +576,93 @@ suite loop_tests = [] {
       };
 
 #ifdef CPP_CORE_WRAP_CALLS
-  "losing even one folder notification invalidates the watch"_test = [] {
+  "a directory replaced while pinned loses its watch"_test = [] {
+    for (bool discard : {false, true}) {
+      char path[] = "/tmp/exec-pinned-XXXXXX";
+      char incoming[] = "/tmp/exec-incoming-XXXXXX";
+      if (!::mkdtemp(path) || !::mkdtemp(incoming)) std::abort();
+      int held = ::open(path, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+      if (held < 0) std::abort();
+      loop reactor({});
+      auto folder = reactor.folder(path);
+      pending first(reactor.read(folder.key));
+      overflow = discard;
+      if (::rename(incoming, path)) std::abort();
+      expect(reactor.poll() == error::none && !overflow);
+      overflow = false;
+      expect(first.ended(error::bad_handle));
+      pending again(reactor.read(folder.key));
+      expect(again.ended(error::bad_handle));
+      reactor.close();
+      ::close(held);
+      ::rmdir(path);
+    }
+  };
+
+  "registration rejects a replacement before the parent watch"_test = [] {
+    char path[] = "/tmp/exec-register-XXXXXX";
+    char incoming[] = "/tmp/exec-before-parent-XXXXXX";
+    if (!::mkdtemp(path) || !::mkdtemp(incoming)) std::abort();
+    loop reactor({});
+    replace_after_watch = incoming;
+    auto const changed = reactor.folder(path);
+    expect(!replace_after_watch && changed.result == error::bad_handle);
+    replace_after_watch = nullptr;
+    expect(reactor.folder(path).result == error::none);
+    reactor.close();
+    ::rmdir(path);
+  };
+
+  "an unreadable parent has a distinct error and frees the slot"_test = [] {
+    loop reactor({});
+    watch_error = EACCES;
+    refuse_watch = 2;
+    auto const denied = reactor.folder(".");
+    watch_error = ENOSPC;
+    expect(!refuse_watch && denied.result == error::permission_denied);
+    expect(reactor.folder(".").result == error::none);
+  };
+
+  "sibling overflow requests a rescan and keeps the watch"_test = [] {
+    char parent[] = "/tmp/exec-rescan-XXXXXX";
+    if (!::mkdtemp(parent)) std::abort();
+    int dir = ::open(parent, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    if (dir < 0 || ::mkdirat(dir, "watched", 0700) ||
+        ::mkdirat(dir, "other", 0700))
+      std::abort();
+    char path[PATH_MAX];
+    std::snprintf(path, sizeof(path), "%s/watched", parent);
+    loop reactor({});
+    auto folder = reactor.folder(path);
+    pending first(reactor.read(folder.key));
+    overflow = true;
+    if (::unlinkat(dir, "other", AT_REMOVEDIR)) std::abort();
+    heap_requests = 0;
+    count_allocations = true;
+    auto const status = reactor.poll();
+    count_allocations = false;
+    expect(status == error::none && !overflow && !heap_requests &&
+           first.ended());
+    overflow = false;
+    pending next(reactor.read(folder.key));
+    expect(!next.out.calls);
+    expect(::mkdirat(dir, "watched/entry", 0700) == 0 &&
+           reactor.poll() == error::none && next.ended());
+    reactor.close();
+    ::unlinkat(dir, "watched/entry", AT_REMOVEDIR);
+    ::unlinkat(dir, "watched", AT_REMOVEDIR);
+    ::close(dir);
+    ::rmdir(parent);
+  };
+
+  "the fortified realpath substitute respects its output size"_test = [] {
+    char output[PATH_MAX]{};
+    realpath_long_name = true;
+    auto* result = __wrap___realpath_chk(".", output, 5 + NAME_MAX + 1);
+    expect(!result && !output[0] && errno == ERANGE);
+  };
+
+  "queue overflow cannot hide a lost directory"_test = [] {
     char path[] = "/tmp/exec-overflow-XXXXXX";
     if (!::mkdtemp(path)) std::abort();
     loop reactor({});
