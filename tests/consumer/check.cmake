@@ -670,33 +670,47 @@ if(NOT _rc EQUAL 0)
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional component without ${_dependency} PASS")
 
-# 9. Negative control 5: the package comes from another compiler. Change the recorded one in a copy,
-# because a CI job installs only its own compiler.
-set(_stage_foreign "${_scratch_real}/stage-other-compiler")
-file(COPY "${_stage_moved}/" DESTINATION "${_stage_foreign}")
-string(REPLACE "${_stage_moved}" "${_stage_foreign}" _foreign_config "${_expected_config}")
-file(READ "${_foreign_config}" _content)
-string(
-  REGEX REPLACE "set\\(_cpp_core_compiler \"[A-Za-z]+\"\\)"
-  "set(_cpp_core_compiler \"OtherCompiler\")"
-  _changed
-  "${_content}"
-)
-if(_changed STREQUAL _content)
-  _fail("The installed package does not record its compiler: ${_foreign_config}")
+# 9. Negative control 5: the package comes from another compiler or uses another C++ library. Change
+# the recorded one in a copy, because a CI job installs only its own compiler.
+file(READ "${_expected_config}" _recorded)
+if(_recorded MATCHES "set\\(_library \"libc[+][+]\"\\)")
+  set(_other_library "libstdc++")
+else()
+  set(_other_library "libc++")
 endif()
-file(WRITE "${_foreign_config}" "${_changed}")
-_run_consumer_configure(
-  "${_scratch_real}/build-neg-compiler"
-  _rc
-  _log
-  "-DCPP_CORE_STAGE=${_stage_foreign}"
-  "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
-)
-if(_rc EQUAL 0 OR NOT _log MATCHES "built with[ \n]+OtherCompiler")
-  _fail("Negative control (other compiler) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
-endif()
-message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other compiler) PASS")
+set(_other_compiler OtherCompiler)
+foreach(_part IN ITEMS compiler library)
+  set(_stage_foreign "${_scratch_real}/stage-other-${_part}")
+  file(COPY "${_stage_moved}/" DESTINATION "${_stage_foreign}")
+  string(REPLACE "${_stage_moved}" "${_stage_foreign}" _foreign_config "${_expected_config}")
+  string(
+    REGEX REPLACE "set\\(_${_part} \"[^\"]+\"\\)"
+    "set(_${_part} \"${_other_${_part}}\")"
+    _changed
+    "${_recorded}"
+  )
+  if(_changed STREQUAL _recorded)
+    _fail("The installed package does not record its ${_part}: ${_expected_config}")
+  endif()
+  file(WRITE "${_foreign_config}" "${_changed}")
+  _run_consumer_configure(
+    "${_scratch_real}/build-neg-${_part}"
+    _rc
+    _log
+    "-DCPP_CORE_STAGE=${_stage_foreign}"
+    "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+  )
+  string(REGEX REPLACE "[ \n]+" " " _log_line "${_log}")
+  string(FIND "${_log_line}" "${_other_${_part}}" _named)
+  if(
+    _rc EQUAL 0
+    OR _named EQUAL -1
+    OR NOT _log_line MATCHES "cpp-core was built with .* compiler does not match"
+  )
+    _fail("Negative control (other ${_part}) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
+  endif()
+  message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other ${_part}) PASS")
+endforeach()
 
 # 10. Negative control 6: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")

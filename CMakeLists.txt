@@ -74,6 +74,15 @@ install(
   cxx
 )
 
+# The package refuses a consumer with another C++ library.
+include(CheckCXXSymbolExists)
+check_cxx_symbol_exists(_LIBCPP_VERSION version CPP_CORE_USES_LIBCXX)
+if(CPP_CORE_USES_LIBCXX)
+  set(_cpp_core_library "libc++")
+else()
+  set(_cpp_core_library "libstdc++")
+endif()
+
 configure_package_config_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/cpp-core-config.cmake.in"
   "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config.cmake"

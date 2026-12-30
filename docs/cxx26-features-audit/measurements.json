@@ -47,7 +47,7 @@
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
-        "source_lines": 94,
+        "source_lines": 103,
         "whole_file_cited": true
       },
       "CMakePresets.json": {

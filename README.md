@@ -146,8 +146,9 @@ After building a debug, release, asan or tsan preset, run `mise run audit:packag
 It installs the build, moves the installation and builds an outside project against it.
 CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
 
-Use the compiler family that built the package. With another one, `find_package(cpp-core)`
-stops and names both. A project that uses an asan or tsan package needs the same
+Use the compiler family and the C++ library that built the package: GCC with libstdc++, or
+Clang with libc++. If Clang uses libstdc++ by default, put `-stdlib=libc++` in `CMAKE_CXX_FLAGS`.
+On a mismatch, `find_package(cpp-core)` stops and names both sides. A project that uses an asan or tsan package needs the same
 sanitizer flags.
 
 ### Execution

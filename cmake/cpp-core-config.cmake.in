@@ -1,17 +1,42 @@
 @PACKAGE_INIT@
 
-# The archives need the C++ library and runtime of the compiler that built them.
-set(_cpp_core_compiler "@CMAKE_CXX_COMPILER_ID@")
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL _cpp_core_compiler)
-  set(cpp-core_FOUND FALSE)
+# The archives need the compiler family and the C++ library that built them. Compile a probe with
+# this project's own flags, because Clang can use either library.
+function(_cpp_core_check_compiler out)
+  set(_compiler "@CMAKE_CXX_COMPILER_ID@")
+  set(_library "@_cpp_core_library@")
+  set(${out} "" PARENT_SCOPE)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL _compiler)
+    if(_library STREQUAL "libc++")
+      set(_macro _LIBCPP_VERSION)
+    else()
+      set(_macro __GLIBCXX__)
+    endif()
+    try_compile(
+      _matches
+      SOURCE_FROM_CONTENT
+        cpp-core-probe.cpp
+        "#include <version>\n#ifndef ${_macro}\n#error other C++ library\n#endif\nint main() {}\n"
+      NO_CACHE
+    )
+    if(_matches)
+      return()
+    endif()
+  endif()
   set(
-    cpp-core_NOT_FOUND_MESSAGE
-    "cpp-core was built with ${_cpp_core_compiler}, but this project uses '${CMAKE_CXX_COMPILER_ID}' (${CMAKE_CXX_COMPILER})"
+    ${out}
+    "cpp-core was built with ${_compiler} and ${_library}. This project's compiler does not match: '${CMAKE_CXX_COMPILER_ID}' ${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER}) with CMAKE_CXX_FLAGS '${CMAKE_CXX_FLAGS}'"
+    PARENT_SCOPE
   )
-  unset(_cpp_core_compiler)
+endfunction()
+_cpp_core_check_compiler(_cpp_core_mismatch)
+if(_cpp_core_mismatch)
+  set(cpp-core_FOUND FALSE)
+  set(cpp-core_NOT_FOUND_MESSAGE "${_cpp_core_mismatch}")
+  unset(_cpp_core_mismatch)
   return()
 endif()
-unset(_cpp_core_compiler)
+unset(_cpp_core_mismatch)
 
 set(_cpp_core_supported_components "@CPP_CORE_COMPONENTS@")
 foreach(_cpp_core_component IN LISTS cpp-core_FIND_COMPONENTS)
