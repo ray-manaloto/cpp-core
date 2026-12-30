@@ -34,6 +34,29 @@ ssize_t __wrap_send(int fd, void const* data, std::size_t size, int flags) {
 namespace {
 namespace bell = io::bell;
 
+struct nonblocking_pair : pair {
+  nonblocking_pair() {
+    for (auto socket : fd) {
+      int flags = ::fcntl(socket, F_GETFL);
+      if (flags < 0 || ::fcntl(socket, F_SETFL, flags | O_NONBLOCK))
+        std::abort();
+    }
+  }
+};
+
+// A short send can leave room for the one byte that ring needs.
+bool fill_writer(int fd) {
+  char data[512]{};
+  auto size = sizeof(data);
+  for (unsigned i = 0; i < 4096; ++i) {
+    if (::send(fd, data, size, 0) >= 0) continue;
+    if (errno != EAGAIN && errno != EWOULDBLOCK) return false;
+    if (size == 1) return true;
+    size = 1;
+  }
+  return false;
+}
+
 struct table {
   unsigned long long newest{}, confirmed{};
   bell::target entries[2]{};
@@ -77,7 +100,7 @@ bool wakes(bool reader_first, bool reader_fence, bool writer_fence,
 suite notification_protocol = [] {
 #ifdef CPP_CORE_WRAP_CALLS
   "only interrupted sends retry and the retry budget is finite"_test = [] {
-    pair wire;
+    nonblocking_pair wire;
     send_calls = 0;
     interrupt_sends = 2;
     expect(bell::ring(wire.fd[1], 1) == bell::delivery::failed &&
@@ -92,7 +115,7 @@ suite notification_protocol = [] {
 
   "a successful send acknowledges only the wait and lifetime it observed"_test =
       [] {
-        pair wire;
+        nonblocking_pair wire;
         constexpr auto life = 1ULL << 40;
         unsigned long long flag = life | 1;
         table writer;
@@ -172,31 +195,56 @@ suite notification_protocol = [] {
         expect(!wakes(false, true, false, true));
       };
 
-  "a full socket is a queued wake even when the writer descriptor is blocking"_test =
+  "a full nonblocking socket already holds a wake"_test = [] {
+    nonblocking_pair wire;
+    expect(fill_writer(wire.fd[1]));
+    expect(bell::ring(wire.fd[1]) == bell::delivery::full);
+    constexpr auto life = 1ULL << 40;
+    unsigned long long flag = life | 5;
+    table writer;
+    writer.entries[0] = {&flag, 1, wire.fd[1]};
+    heap_requests = 0;
+    count_allocations = true;
+    bool ok = writer.publish();
+    count_allocations = false;
+    expect(ok && flag == life && writer.confirmed == 1 && !heap_requests);
+  };
+
+  "a blocking writer cannot stall later readers or change shared flags"_test =
       [] {
-        pair wire;
-        char data[512]{};
-        for (unsigned i = 0; i < 4096; ++i)
-          if (::send(wire.fd[1], data, sizeof(data), MSG_DONTWAIT) < 0) break;
-        auto state = bell::delivery::sent;
-        for (unsigned i = 0; i < 4096 && state == bell::delivery::sent; ++i)
-          state = bell::ring(wire.fd[1]);
-        expect(state == bell::delivery::full);
-        constexpr auto life = 1ULL << 40;
-        unsigned long long flag = life | 5;
-        table writer;
-        writer.entries[0] = {&flag, 1, wire.fd[1]};
-        heap_requests = 0;
-        count_allocations = true;
-        bool ok = writer.publish();
-        count_allocations = false;
-        expect(ok && flag == life && writer.confirmed == 1 && !heap_requests);
-        expect((::fcntl(wire.fd[1], F_GETFL) & O_NONBLOCK) == 0);
+        auto child = spawn();
+        if (!child) {
+          if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(1);
+          ::alarm(3);
+          nonblocking_pair full, live;
+          if (!fill_writer(full.fd[1])) _exit(2);
+          int alias = ::dup(full.fd[1]);
+          int flags = ::fcntl(alias, F_GETFL);
+          if (flags < 0 || ::fcntl(alias, F_SETFL, flags & ~O_NONBLOCK))
+            _exit(3);
+          constexpr auto life = 1ULL << 40;
+          unsigned long long a = life | 1, b = life | 2;
+          table writer;
+          writer.entries[0] = {&a, 1, full.fd[1]};
+          writer.entries[1] = {&b, 1, live.fd[1]};
+          bool ok = writer.publish();
+#ifdef __APPLE__
+          if (ok || writer.confirmed || a != (life | 1)) _exit(4);
+#else
+          if (!ok || !writer.confirmed || a != life) _exit(4);
+#endif
+          if (::fcntl(alias, F_GETFL) != (flags & ~O_NONBLOCK)) _exit(5);
+          char byte;
+          _exit(b == life && ::recv(live.fd[0], &byte, 1, 0) == 1 ? 0 : 6);
+        }
+        int status{};
+        expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+               !WEXITSTATUS(status));
       };
 
   "a missing page, stale lifetime or failed ring leaves progress unconfirmed"_test =
       [] {
-        pair wire;
+        nonblocking_pair wire;
         constexpr auto life = 2ULL << 40;
         unsigned long long flag = life | 5;
         table writer;
@@ -247,7 +295,7 @@ suite notification_protocol = [] {
         auto child = spawn();
         if (!child) {
           if (std::signal(SIGPIPE, SIG_DFL) == SIG_ERR) _exit(1);
-          pair dead, live;
+          nonblocking_pair dead, live;
           if (::close(dead.fd[0])) _exit(2);
           dead.fd[0] = -1;
           constexpr auto life = 3ULL << 40;

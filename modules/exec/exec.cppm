@@ -282,7 +282,8 @@ namespace bell {
 
 enum class delivery { sent, full, failed };
 
-// The caller owns the send end of a connected local stream socket.
+// The caller owns a connected local stream writer and keeps its flags stable
+// through each call. On macOS a writer without O_NONBLOCK returns failed.
 // A full socket already holds a wake. Only interruptions are retried.
 [[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
 
