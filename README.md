@@ -93,6 +93,30 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
 
+### Build metrics
+
+With CMake 4.5 or newer, run `cmake --workflow --preset gcc16-metrics` or
+`cmake --workflow --preset p2996-metrics`. Use the same compiler environment as
+for the corresponding debug build. Both workflows collect a local Google Trace
+with command durations and process metrics. Clang also emits detailed time traces.
+Use the workflow command so CMake indexes the steps together.
+
+This query lists the ten longest GCC compile steps with duration in milliseconds,
+source and peak resident memory in KiB when available. CMake can record separate
+dependency scans and compilations for one source. Check the event's command before
+attributing time to a particular phase.
+
+```sh
+jq -r 'map(select(.cat == "compile")) | sort_by(-.dur) | .[:10][] |
+  [.dur / 1000, .args.source, .args.processMetrics.maxRSS] | @tsv' build/gcc16-metrics/.cmake/instrumentation/v1/data/trace/*.json
+```
+
+A no-op build has no compiles to rank. Save a trace before rerunning. Process
+metrics can describe a launcher alone. For detail inside Clang, open the
+`*.cpp.json` traces beside the object files. Compare like builds with the same
+toolchain, input, parallelism and cache state. Keep raw traces local because
+command lines can contain private paths.
+
 ### Logging
 
 Two logging paths share one quill logger: the **module path** and the **catalog path**.

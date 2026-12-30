@@ -87,7 +87,7 @@
       },
       "cmake/presets/cpp-core.json": {
         "cited_lines": 1,
-        "source_lines": 391,
+        "source_lines": 469,
         "whole_file_cited": true
       },
       "cmake/project-is-top-level.cmake": {
@@ -102,7 +102,7 @@
       },
       "cmake/variables.cmake": {
         "cited_lines": 2,
-        "source_lines": 34,
+        "source_lines": 51,
         "whole_file_cited": true
       },
       "include/cpp-core/logging/cib_quill.hpp": {
