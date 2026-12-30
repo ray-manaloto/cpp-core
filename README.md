@@ -100,6 +100,17 @@ requires the sanitizer to diagnose an intentional allocation.
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
 
+### Static analysis
+
+Run `mise run cpp:analyze` to build and test logging and exec with `p2996-mixed-debug`.
+The driver verifies the compilation database against the CMake File API, then runs
+the shared hk-config profile with the fork's `clang-tidy`. It checks each project
+translation unit, including the assembled logging module and generated catalog.
+If a unit reports an error or the analyzer crashes, the driver checks the remaining
+units before failing the command. The compiler-free `hk check` stays separate.
+The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
+tracks the affected units and reproduction steps.
+
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or

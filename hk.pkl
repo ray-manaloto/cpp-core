@@ -292,6 +292,19 @@ steps {
 }
 
 hooks {
+  // The module is assembled in the build tree. The validated CMake source
+  // list includes that unit, whereas the tracked logging.cppm is a fragment.
+  ["cpp-analyze"] {
+    steps {
+      ["clang-tidy"] {
+        env { ["CPP_CORE_TIDY_CONFIG"] = helpers.clangTidyConfig }
+        check = new CommandSpec {
+          command = "python3 -I -B mise/ci/debug.py --analyze"
+          effect = "read"
+        }
+      }
+    }
+  }
   ["check"] {
     steps {
       ...lockCheck
