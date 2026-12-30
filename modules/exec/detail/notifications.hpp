@@ -67,6 +67,7 @@ struct follower_list {
   struct entry {
     wait_slot slot;
     wait_slot::id marked{};
+    error outcome{};
     unsigned long long generation{};
     unsigned long long *flag{};
     unsigned long long stamp{};
@@ -144,30 +145,31 @@ struct follower_list {
     item->finish(error::cancelled, end);
     return error::none;
   }
-  bool cancel_stopped(bool closing) noexcept {
+  bool sweep(bool closing) noexcept {
     bool delivered{};
     for (unsigned i = 0; i < size; ++i) {
       auto &item = entries[i];
       if (closing || item.slot.stopping()) {
         delivered = delivered || item.slot.pending();
         item.finish(error::cancelled, closing);
+      } else if (item.slot.pending() && item.marked == item.slot.ticket()) {
+        delivered = true;
+        item.finish(item.outcome);
       }
     }
     return delivered;
   }
   void ring(error result) noexcept {
-    // A callback can end, re-arm or even replace a later follower. Snapshot
-    // the tickets before delivery and consume a mark before calling out.
+    // A callback may run the loop again before the rest of this batch is
+    // delivered. Leave the captured tickets visible to that nested sweep.
     for (unsigned i = 0; i < size; ++i) {
       auto &item = entries[i];
-      if (item.slot.pending())
+      if (item.slot.pending()) {
         item.marked = item.slot.ticket();
+        item.outcome = result;
+      }
     }
-    for (unsigned i = 0; i < size; ++i) {
-      auto &item = entries[i];
-      if (item.slot.pending() && item.marked == item.slot.ticket())
-        item.finish(result);
-    }
+    sweep(false);
   }
 };
 

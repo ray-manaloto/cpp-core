@@ -575,7 +575,7 @@ struct loop::impl {
   }
 
   void sweep() noexcept {
-    if (followers.cancel_stopped(false))
+    if (followers.sweep(false))
       ++callbacks;
     code ec;
     for (unsigned i = 0; i < count; ++i) {
@@ -608,8 +608,9 @@ struct loop::impl {
       }
       // A receiver may submit another job and immediately run the loop.
       interrupt.async_wait(descriptor::wait_read, bound(helper));
-      sweep();
+      // A cancellation receiver can reenter after we consumed the job's wake.
       jobs.deliver();
+      sweep();
       return;
     }
     // Warming has no receiver. A late answer must still own this slot.
@@ -659,7 +660,7 @@ struct loop::impl {
   void shutdown() noexcept {
     closing = true;
     jobs.stop();
-    followers.cancel_stopped(true);
+    followers.sweep(true);
     code ec;
     interrupt.cancel(ec);
     bell().stream->close(ec);

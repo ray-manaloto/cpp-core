@@ -500,5 +500,65 @@ suite shared_tests = [] {
     expect(reactor.poll() == error::none && first.calls == 1 && second.calls == 1);
     reactor.close();
   };
+
+  "a cancellation receiver can find a completed job after the interrupt is drained"_test = [] {
+    struct nested : io::completion {
+      loop &reactor;
+      result helper;
+      std::optional<pending> guard;
+      bool checked{}, seen{};
+      explicit nested(loop &owner)
+        : completion{[](completion *op, error e) noexcept {
+                       auto &self = *static_cast<nested *>(op);
+                       // Bound the failure if the only wake was already consumed.
+                       if (!self.helper.calls) {
+                         self.guard.emplace(self.reactor.after(0));
+                         if (self.reactor.run_one() != error::none)
+                           return;
+                       }
+                       self.seen = e == error::cancelled && self.helper.calls == 1;
+                     },
+                     [](completion *op) noexcept {
+                       // Stop between entering run_one and handling the helper wake.
+                       auto &self = *static_cast<nested *>(op);
+                       bool stopped = self.checked;
+                       self.checked = true;
+                       return stopped;
+                     }}
+        , reactor(owner) {}
+    };
+    loop reactor({.followers = 1, .timers = 1});
+    page p;
+    nested request(reactor);
+    reactor.wait(reactor.follow(&p, p.flag).key, 1, ready_page).start(request);
+    workload work;
+    auto job =
+      ex::connect(io::sender{reactor.submit(workload::run, &work)}, receiver{request.helper});
+    ex::start(job);
+    work.unblock();
+    expect(reactor.run_one() == error::none && request.seen && request.helper.calls == 1);
+    reactor.close();
+  };
+
+  "nested run_one can dispatch a second follower from the same drained bell"_test = [] {
+    loop reactor({.followers = 2, .timers = 1});
+    page a, b;
+    result first, second;
+    auto left = reactor.follow(&a, a.flag);
+    auto right = reactor.follow(&b, b.flag);
+    std::optional<pending> guard;
+    bool seen{};
+    auto chain = waiting(reactor, left.key) | ex::then([&]() noexcept {
+                   guard.emplace(reactor.after(0));
+                   seen = reactor.run_one() == error::none && second.calls == 1;
+                 });
+    auto one = ex::connect(std::move(chain), receiver{first});
+    auto two = ex::connect(waiting(reactor, right.key), receiver{second});
+    ex::start(one);
+    ex::start(two);
+    expect(::write(reactor.writer(), "x", 1) == 1 && reactor.run_one() == error::none);
+    reactor.close();
+    expect(seen && first.calls == 1 && second.calls == 1 && second.value == error::none);
+  };
 };
 } // namespace
