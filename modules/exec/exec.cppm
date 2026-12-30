@@ -342,7 +342,9 @@ enum class wake_result { sent, idle, failed, unavailable };
 
 // After a first unsuccessful check, arm the word and check again. Supply
 // a positive relative timeout. Recheck the queue on ready (including
-// interruptions) or timeout. Do not block the loop owner in this call.
+// interruptions and transient macOS page faults) or timeout. Limit retries by
+// an overall deadline and stop if access is lost. Back off on failure,
+// including macOS kernel allocation failure. Do not block the loop owner.
 [[nodiscard]] auto wait(unsigned& word, void* context, loop::check changed,
                         long long timeout_ns) noexcept -> wait_result;
 

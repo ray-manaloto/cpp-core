@@ -4,7 +4,7 @@
 # ref: https://mise.jdx.dev/configuration.html
 #:schema https://mise.jdx.dev/schema/mise.json
 
-min_version = "2026.12.18"
+min_version = "2026.12.22"
 
 [tools]
 # CMake workflow presets and their standalone vcpkg toolchain.
@@ -30,21 +30,21 @@ node = "26.15.1"
 # without it. Its code change from 3.2.1, three parentPath fields in ZipFS.js, is in the source at
 # the upstream tag @yarnpkg/libzip/3.2.2 (yarnpkg/berry #6889, the TypeScript 5.9 bump), so that
 # one version, and no other, is exempt. The dependency graph is locked under .github/ci/.mise/locks/.
-"npm:renovate" = { version = "45.57.0", trust_policy_excludes = [
+"npm:renovate" = { version = "45.60.2", trust_policy_excludes = [
   "@yarnpkg/libzip@3.2.2",
 ] }
 osv-scanner = "2.8.1"
 pkl = "0.33.2"
 prettier = "3.10.3"
 ruff = { version = "0.17.8", minimum_release_age = "0s" }
-rumdl = { version = "0.4.4", minimum_release_age = "0s" }
+rumdl = { version = "v0.4.5", minimum_release_age = "0s" }
 shellcheck = { version = "0.12.0", minimum_release_age = "0s" }
 shfmt = { version = "3.15.0", minimum_release_age = "0s" }
-tombi = "1.12.10"
+tombi = "1.12.11"
 ty = { version = "1.5.0", minimum_release_age = "0s" }
 typos = "1.53.0"
 uv = "0.14.0"
-zizmor = "1.33.1"
+zizmor = "1.34.0"
 
 [settings]
 lockfile = true
