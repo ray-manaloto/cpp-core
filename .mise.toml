@@ -96,7 +96,7 @@ if py.get("tool", {}).get("uv", {}).get("package") is not False or py.get("proje
     print("pyproject.toml: require [tool.uv].package = false and empty [project].dependencies"); sys.exit(1)'
 '''
 hint = "Declare developer tools in global ~/.config/mise/config.toml (dotfiles-v2), CI pins in .github/ci/mise.toml, and Python linters in pyproject.toml [dependency-groups]."
-timeout = "5s"
+timeout = "30s"
 
 [doctor.checks.hk-pin-match]
 description = "hk.pkl loads hk's schema through hk: modules and the hk mise resolves meets its min_hk_version"

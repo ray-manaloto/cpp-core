@@ -259,7 +259,14 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
 
 def run_preset(preset: str) -> None:
     print(f"Checking {preset}", flush=True)
-    family = preset.removesuffix("-debug")
+    family, _, variant = preset.partition("-")
+    components = {
+        "debug": "logging",
+        "exec-debug": "exec",
+        "mixed-debug": "logging;exec",
+    }
+    if family not in {"gcc16", "p2996"} or variant not in components:
+        raise ValueError(f"unsupported debug preset {preset}")
     vcpkg = installed("github:microsoft/vcpkg-tool")
     override = os.environ.get("VCPKG_ROOT")
     if override and Path(override).resolve() != vcpkg.resolve():
@@ -271,13 +278,11 @@ def run_preset(preset: str) -> None:
     env.pop("CPP_CORE_CC", None)
     env.pop("CPP_CORE_CXX", None)
     env.pop("CLICOLOR_FORCE", None)
-    if preset == "gcc16-debug":
+    if family == "gcc16":
         compiler = gcc()
-    elif preset == "p2996-debug":
+    else:
         compiler = fork()
         env.update(CPP_CORE_CC=str(compiler.c), CPP_CORE_CXX=str(compiler.cxx))
-    else:
-        raise ValueError(f"unsupported debug preset {preset}")
     # vcpkg also detects the host. Only the GCC job installs versioned GCC in CI.
     cc, cxx = (
         ("gcc-16", "g++-16")
@@ -298,6 +303,7 @@ def run_preset(preset: str) -> None:
         "CMAKE_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/vcpkg-host.cmake",
         "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": ROOT / "cmake/toolchains/cpp-core.cmake",
         "CPP_CORE_COMPILER": family,
+        "CPP_CORE_COMPONENTS": components[variant],
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": triplet(family),
     }
@@ -393,6 +399,8 @@ def main() -> None:
         raise ValueError("empty CI debug matrix")
     for preset in presets:
         run_preset(preset)
+        run_preset(preset.removesuffix("-debug") + "-exec-debug")
+        run_preset(preset.removesuffix("-debug") + "-mixed-debug")
         if template and clean_head() != head:
             raise ValueError(f"HEAD changed during {preset}")
     subprocess.run(

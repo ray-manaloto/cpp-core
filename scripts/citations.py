@@ -44,6 +44,7 @@ AUDIT_DIR = REPO_ROOT / "docs" / "cxx26-features-audit"
 # The library's own code.
 LIBRARY_GLOBS = [
     "modules/**/*.cppm",
+    "modules/**/*.cpp",
     "modules/**/*.hpp",
     "include/**/*.hpp",
     "src/**/*.cpp",

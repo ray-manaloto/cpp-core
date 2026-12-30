@@ -1,0 +1,211 @@
+// Only the owner thread mutates a wait slot or invokes its receiver.
+export module com.rsm.exec;
+
+export namespace com::rsm::exec {
+
+enum class error {
+  none,
+  cancelled,
+  already_waiting,
+  still_ending,
+  exhausted,
+  closed,
+  wrong_thread,
+  no_room,
+  bad_handle,
+  place_too_small
+};
+
+// A reactor retains this reference, never the receiver or its captures.
+struct completion {
+  void (*deliver)(completion *operation, error result) noexcept;
+  bool (*stop_requested)(completion *operation) noexcept;
+
+  void operator()(error result) noexcept { deliver(this, result); }
+};
+
+class wait_slot {
+public:
+  wait_slot() = default;
+  // If reusing the same storage, resume after its last issued ticket.
+  explicit wait_slot(unsigned long long last) noexcept : generation_(last) {}
+  wait_slot(wait_slot const &) = delete;
+  auto operator=(wait_slot const &) -> wait_slot & = delete;
+
+  ~wait_slot() {
+    closing_ = true;
+    if (pending()) {
+      finish(ticket(), error::cancelled);
+    }
+  }
+
+  struct id {
+    wait_slot const *slot;
+    unsigned long long generation;
+    bool operator==(id const &) const = default;
+  };
+
+  [[nodiscard]] auto ticket() const noexcept -> id { return {this, generation_}; }
+  [[nodiscard]] bool pending() const noexcept { return current_ != nullptr; }
+  [[nodiscard]] bool stopping() const noexcept {
+    return pending() && (cancelled_ || current_->stop_requested(current_));
+  }
+
+  // The caller keeps the operation alive until delivery. A cancelled engine wait
+  // still owns its place until the engine acknowledges it.
+  [[nodiscard]] auto arm(completion &next) noexcept -> error {
+    if (owner_ != thread()) {
+      return error::wrong_thread;
+    }
+    if (closing_) {
+      return error::closed;
+    }
+    if (pending()) {
+      return stopping() ? error::still_ending : error::already_waiting;
+    }
+    if (generation_ == ~0ULL) {
+      return error::exhausted;
+    }
+    ++generation_;
+    current_ = &next;
+    return error::none;
+  }
+
+  bool cancel() noexcept {
+    if (owner_ != thread() || !pending()) {
+      return false;
+    }
+    cancelled_ = true;
+    return true;
+  }
+
+  bool finish(id which, error result = error::none) noexcept {
+    return deliver(which, result, nullptr);
+  }
+
+  struct source {
+    wait_slot *slot;
+    void start(completion &next) const noexcept {
+      if (auto e = slot->arm(next); e != error::none) {
+        next(e);
+      }
+    }
+    void wake() const noexcept {} // A manual source has no sleeping reactor.
+  };
+
+  [[nodiscard]] auto wait() noexcept -> source { return {this}; }
+
+private:
+  friend class loop;
+
+  // A drained notification belongs to the next receiver if cancellation
+  // wins. Consume it at the last stop check, before any reentrant start.
+  bool deliver(id which, error result, bool *notification) noexcept {
+    if (owner_ != thread() || !pending() || which != ticket()) {
+      return false;
+    }
+    auto const previous = current_;
+    if (stopping()) {
+      result = error::cancelled;
+    } else if (notification) {
+      *notification = false;
+    }
+    current_ = nullptr;
+    cancelled_ = false;
+    (*previous)(result); // May immediately arm this place again or destroy it.
+    return true;
+  }
+
+  static auto thread() noexcept -> void const * {
+    static thread_local char key;
+    return &key;
+  }
+
+  void const *const owner_ = thread();
+  completion *current_{};
+  unsigned long long generation_{};
+  bool cancelled_{};
+  bool closing_{};
+};
+
+// Counts cover caller resources. The loop also reserves places for its own
+// bell, folder, signal, helper, safety timer and two gateway generations.
+enum class wait_kind { read, write, timer, signal, helper };
+struct capacity {
+  unsigned handles{};
+  unsigned followers{};
+  unsigned timers{};
+  int signal{}; // Zero disables signal waits. Otherwise dedicate this signal to the loop.
+  long long (*clock_ms)() noexcept {}; // Monotonic milliseconds, sampled on the owner.
+  // Per-operation byte limits in wait_kind order, checked during construction.
+  unsigned bytes[5]{256, 256, 256, 256, 256};
+};
+
+// Construct, use and destroy a loop on its owning thread. A stop request may
+// come from another thread. Keep the loop alive through the last delivery.
+class loop {
+public:
+  explicit loop(capacity limits) noexcept;
+  ~loop();
+  loop(loop const &) = delete;
+  auto operator=(loop const &) -> loop & = delete;
+
+  struct handle {
+    loop const *owner{};
+    unsigned index{};
+    unsigned long long generation{};
+  };
+  struct registration {
+    error result;
+    handle key{};
+  };
+  struct source {
+    loop *owner{};
+    wait_kind kind{};
+    handle key{};
+    long long delay_ms{};
+    bool safety{};
+    void start(completion &next) const noexcept;
+    void wake() const noexcept;
+  };
+
+  [[nodiscard]] auto status() const noexcept -> error { return status_; }
+  [[nodiscard]] auto short_place() const noexcept -> wait_kind { return short_; }
+
+  // Keep borrowed descriptors open until remove() returns. Removal frees
+  // the descriptor immediately. Outstanding waits retain their slots until
+  // their cancellation callbacks run on the owner.
+  [[nodiscard]] auto add(int descriptor) noexcept -> registration;
+  [[nodiscard]] auto gateway(int descriptor) noexcept -> registration;
+  // Use read() for process exit and directory changes. The loop owns these
+  // watches. The caller still collects a child and inspects the directory.
+  [[nodiscard]] auto process(int child) noexcept -> registration;
+  [[nodiscard]] auto folder(char const *path) noexcept -> registration;
+  [[nodiscard]] auto remove(handle key) noexcept -> error;
+
+  [[nodiscard]] auto read(handle key) noexcept -> source { return {this, wait_kind::read, key}; }
+  [[nodiscard]] auto write(handle key) noexcept -> source { return {this, wait_kind::write, key}; }
+  [[nodiscard]] auto after(long long ms) noexcept -> source {
+    return {this, wait_kind::timer, {}, ms};
+  }
+  // Reserve one independent deadline for recovery even at full capacity.
+  [[nodiscard]] auto safety_after(long long ms) noexcept -> source {
+    return {this, wait_kind::timer, {}, ms, true};
+  }
+  [[nodiscard]] auto signal() noexcept -> source { return {this, wait_kind::signal}; }
+
+  // poll() never waits. run_one() may return on a wake hint, including a stop.
+  // close() cancels pending operations and delivers their completions.
+  [[nodiscard]] auto poll() noexcept -> error;
+  [[nodiscard]] auto run_one() noexcept -> error;
+  void close() noexcept;
+
+private:
+  struct impl;
+  impl *state_{};
+  error status_{error::no_room};
+  wait_kind short_{};
+  auto ready() const noexcept -> error;
+};
+
+} // namespace com::rsm::exec

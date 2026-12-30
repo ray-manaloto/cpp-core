@@ -170,35 +170,26 @@
   ],
   "testPresets": [
     {
+      "name": "checks",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
       "name": "gcc16-debug",
       "configurePreset": "gcc16-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "gcc16-release",
       "configurePreset": "gcc16-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "gcc16-asan",
       "$comment": "detect_leaks=0 because GCC 16's LeakSanitizer deadlocks on macOS: at exit it stops the world and its helper thread blocks on ASan's own allocator semaphore, in a hello-world as well. See docs/asan-leak-check/README.md.",
       "configurePreset": "gcc16-asan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
@@ -207,43 +198,23 @@
     {
       "name": "p2996-debug",
       "configurePreset": "p2996-debug",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-release",
       "configurePreset": "p2996-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-profile",
       "configurePreset": "p2996-profile",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     },
     {
       "name": "p2996-asan",
       "$comment": "detect_leaks=1: the clang runtime's leak check works on macOS, but it reports the allocations that macOS itself makes (libobjc, dyld's thread-local storage, Apple's float formatting). cmake/lsan.supp suppresses exactly those; a leak in our own code is still reported.",
       "configurePreset": "p2996-asan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
         "LSAN_OPTIONS": "suppressions=${sourceDir}/cmake/lsan.supp",
@@ -253,12 +224,7 @@
     {
       "name": "p2996-tsan",
       "configurePreset": "p2996-tsan",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      },
+      "inherits": "checks",
       "environment": {
         "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
       }
@@ -266,12 +232,7 @@
     {
       "name": "p2996-iwyu",
       "configurePreset": "p2996-iwyu",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "checks"
     }
   ],
   "workflowPresets": [

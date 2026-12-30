@@ -1,4 +1,4 @@
-# Stage, relocate, audit, and verify the installed cpp-core::logging package from an isolated
+# Stage, relocate, audit, and verify the selected cpp-core package from an isolated
 # outside consumer project (positive run plus negative/optional controls).
 #
 # Usage:
@@ -6,11 +6,21 @@
 
 cmake_minimum_required(VERSION 3.31)
 
-set(_allowed_presets gcc16-debug gcc16-release p2996-debug p2996-release)
+set(
+  _allowed_presets
+  gcc16-debug
+  gcc16-release
+  p2996-debug
+  p2996-release
+  gcc16-exec-debug
+  p2996-exec-debug
+  gcc16-mixed-debug
+  p2996-mixed-debug
+)
 if(NOT DEFINED CPP_CORE_PRESET OR NOT CPP_CORE_PRESET IN_LIST _allowed_presets)
   message(
     FATAL_ERROR
-    "CPP_CORE_PRESET must be one of: gcc16-debug, gcc16-release, p2996-debug, p2996-release "
+    "CPP_CORE_PRESET must be one of: ${_allowed_presets} "
     "(got '${CPP_CORE_PRESET}')"
   )
 endif()
@@ -58,9 +68,11 @@ _read_cache_var(_c_compiler CMAKE_C_COMPILER)
 _read_cache_var(_cxx_flags CMAKE_CXX_FLAGS)
 _read_cache_var(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
 _read_cache_var(_build_type CMAKE_BUILD_TYPE)
+_read_cache_var(_configured_components CPP_CORE_COMPONENTS)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
 _read_cache_var(_clang_scan_deps CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)
+_read_cache_var(_osx_sysroot CMAKE_OSX_SYSROOT)
 _read_cache_var(_cm_major CMAKE_CACHE_MAJOR_VERSION)
 _read_cache_var(_cm_minor CMAKE_CACHE_MINOR_VERSION)
 _read_cache_var(_cm_patch CMAKE_CACHE_PATCH_VERSION)
@@ -113,8 +125,25 @@ foreach(_req _cxx_compiler _build_type _vcpkg_triplet _vcpkg_installed_dir)
 endforeach()
 
 set(_triplet_root "${_vcpkg_installed_dir}/${_vcpkg_triplet}")
-if(NOT EXISTS "${_triplet_root}/share/quill/quill-config.cmake")
-  message(FATAL_ERROR "Expected quill-config.cmake under ${_triplet_root}/share/quill")
+if(CPP_CORE_PRESET MATCHES "-(exec|mixed)-")
+  set(_component exec)
+  set(_dependency stdexec)
+else()
+  set(_component logging)
+  set(_dependency quill)
+endif()
+set(_expected_components "${_component}")
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  set(_expected_components "logging;exec")
+endif()
+if(NOT _configured_components STREQUAL _expected_components)
+  message(
+    FATAL_ERROR
+    "Expected '${_expected_components}', got '${_configured_components}' in ${_cache_file}"
+  )
+endif()
+if(NOT EXISTS "${_triplet_root}/share/${_dependency}/${_dependency}-config.cmake")
+  message(FATAL_ERROR "Missing ${_dependency} in ${_triplet_root}")
 endif()
 
 # Create a fresh isolated scratch root outside the repository.
@@ -178,8 +207,8 @@ foreach(
   _rel
   "${_installed_libdir}/cmake/cpp-core/cpp-core-config-version.cmake"
   "${_installed_libdir}/cmake/cpp-core/cpp-core-targets.cmake"
-  "${_installed_libdir}/libcpp-core-logging.a"
-  "share/cpp-core/modules/logging.cppm"
+  "${_installed_libdir}/libcpp-core-${_component}.a"
+  "share/cpp-core/modules/${_component}.cppm"
 )
   if(NOT EXISTS "${_stage_moved}/${_rel}")
     _fail("Missing expected installed file: ${_stage_moved}/${_rel}")
@@ -196,7 +225,12 @@ if(NOT _bmi_files)
   _fail("No installed BMI files under ${_installed_libdir}/cpp-core/bmi/${_build_type}")
 endif()
 
-if(EXISTS "${_stage_moved}/include")
+if(_component STREQUAL "exec")
+  file(GLOB_RECURSE _headers RELATIVE "${_stage_moved}" "${_stage_moved}/include/*")
+  if(NOT _headers STREQUAL "include/cpp-core/exec.hpp")
+    _fail("Unexpected public header set: ${_headers}")
+  endif()
+elseif(EXISTS "${_stage_moved}/include")
   _fail("Private include directory was unexpectedly installed under ${_stage_moved}/include")
 endif()
 
@@ -225,15 +259,24 @@ set(
   "include/cpp-core"
   "intel::cib"
   "intel-cib"
+  "Boost::asio"
+  "boost_asio"
+  "boost-asio"
+  "BOOST_ASIO"
 )
 list(REMOVE_DUPLICATES _forbidden_cmake_tokens)
 
 set(_scanned_files 0)
 foreach(_path IN LISTS _all_installed)
-  if(_path MATCHES "\\.(h|hpp|hxx|hh)$")
+  if(
+    _path MATCHES "\\.(h|hpp|hxx|hh)$"
+    AND
+      NOT
+        (_component STREQUAL "exec" AND _path STREQUAL "${_stage_moved}/include/cpp-core/exec.hpp")
+  )
     _fail("Private header unexpectedly installed: ${_path}")
   endif()
-  # Scan package metadata and module sources only; never scan debug info in compiled archives/BMIs.
+  # Scan installed text only. Archives and BMIs can carry debug info.
   if(_path MATCHES "\\.(cmake|json)$")
     math(EXPR _scanned_files "${_scanned_files} + 1")
     file(READ "${_path}" _content)
@@ -248,17 +291,23 @@ foreach(_path IN LISTS _all_installed)
     if(_content MATCHES "IMPORTED_CXX_MODULES_INCLUDE_DIRECTORIES[ \t]+\"[^\"]+\"")
       _fail("Metadata leak scan failed: non-empty IMPORTED_CXX_MODULES_INCLUDE_DIRECTORIES in ${_path}")
     endif()
-  elseif(_path MATCHES "\\.cppm$")
+  elseif(_path MATCHES "\\.(cppm|hpp)$")
     math(EXPR _scanned_files "${_scanned_files} + 1")
     file(READ "${_path}" _content)
     foreach(_tok IN LISTS _forbidden_paths)
       if(NOT "${_tok}" STREQUAL "")
         string(FIND "${_content}" "${_tok}" _pos)
         if(NOT _pos EQUAL -1)
-          _fail("Module source path leak scan failed: '${_tok}' found in ${_path}")
+          _fail("Public source path leak scan failed: '${_tok}' found in ${_path}")
         endif()
       endif()
     endforeach()
+    if(_component STREQUAL "exec" AND _content MATCHES "(^|[^a-zA-Z0-9])[aA][sS][iI][oO]")
+      _fail("Private engine name in public source: ${_path}")
+    endif()
+    if(_path MATCHES "\\.hpp$")
+      continue()
+    endif()
     if(_content MATCHES "(^|\n)[ \t]*#[ \t]*include([ \t<\"])")
       _fail("Installed module source unexpectedly contains an #include directive: ${_path}"
       )
@@ -274,12 +323,39 @@ if(_scanned_files EQUAL 0)
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] metadata scan clean (${_scanned_files} files)")
 
-# 3. Copy ONLY the required runtime/CMake dependency (quill) and consumer sources into scratch.
-file(COPY "${_triplet_root}/share/quill" DESTINATION "${_deps_dir}/share")
-file(COPY "${_triplet_root}/include/quill" DESTINATION "${_deps_dir}/include")
+# 3. Copy only public dependencies and the consumer sources.
+foreach(_part IN LISTS _expected_components)
+  if(_part STREQUAL "exec")
+    set(_dep stdexec)
+  else()
+    set(_dep quill)
+  endif()
+  file(COPY "${_triplet_root}/share/${_dep}" DESTINATION "${_deps_dir}/share")
+  file(COPY "${_triplet_root}/include/${_dep}" DESTINATION "${_deps_dir}/include")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_${_part}.cpp" DESTINATION "${_consumer_src}")
+endforeach()
+if(_component STREQUAL "exec")
+  # Build the same tests from a fresh source tree against the moved package.
+  file(COPY "${_triplet_root}/share/ut" DESTINATION "${_deps_dir}/share")
+  file(COPY "${_triplet_root}/include/ut" DESTINATION "${_deps_dir}/include")
+  file(
+    COPY
+      "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt"
+      "${CMAKE_CURRENT_LIST_DIR}/../exec_test.cpp"
+      "${CMAKE_CURRENT_LIST_DIR}/../loop_test.cpp"
+    DESTINATION "${_consumer_src}/suite"
+  )
+  file(
+    COPY "${_triplet_root}/include/exec" "${_triplet_root}/include/stdexec_version_config.hpp"
+    DESTINATION "${_deps_dir}/include"
+  )
+  # The package import validates both configurations even for header-only users.
+  foreach(_dir lib debug/lib)
+    file(COPY "${_triplet_root}/${_dir}/libparallel_scheduler.a" DESTINATION "${_deps_dir}/${_dir}")
+  endforeach()
+endif()
 file(MAKE_DIRECTORY "${_consumer_src}")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" DESTINATION "${_consumer_src}")
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_logging.cpp" DESTINATION "${_consumer_src}")
 
 # Common isolated configure arguments (no producer toolchain, no env search paths, no registries).
 set(
@@ -291,6 +367,7 @@ set(
   "-DCMAKE_CXX_FLAGS=${_cxx_flags}"
   "-DCMAKE_EXE_LINKER_FLAGS=${_exe_linker_flags}"
   "-DCMAKE_PREFIX_PATH=${_deps_dir}"
+  "-DCPP_CORE_REQUIRED_COMPONENTS=${_component}"
   -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
   -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF
   -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=OFF
@@ -301,6 +378,9 @@ if(NOT "${_c_compiler}" STREQUAL "")
 endif()
 if(NOT "${_clang_scan_deps}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=${_clang_scan_deps}")
+endif()
+if(NOT "${_osx_sysroot}" STREQUAL "")
+  list(APPEND _base_cmake_args "-DCMAKE_OSX_SYSROOT=${_osx_sysroot}")
 endif()
 
 # Strip inherited producer and package search env overrides inside consumer subprocesses.
@@ -316,6 +396,8 @@ set(
   --unset=quill_DIR
   --unset=quill_ROOT
   --unset=QUILL_ROOT
+  --unset=stdexec_DIR
+  --unset=stdexec_ROOT
   --unset=cpp-core_DIR
   --unset=cpp-core_ROOT
 )
@@ -332,6 +414,72 @@ function(_run_consumer_configure build_dir out_rc out_log)
   set(${out_rc} "${_rc}" PARENT_SCOPE)
   set(${out_log} "${_out}\n${_err}" PARENT_SCOPE)
 endfunction()
+
+function(_require_passed test_name output)
+  if(NOT output MATCHES "Test +#[0-9]+: ${test_name} +[.]+ +Passed")
+    _fail("Expected a passing installed test named ${test_name} in:\n${output}")
+  endif()
+  message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${test_name} PASS")
+endfunction()
+
+# A combined installation must let a consumer use either component alone.
+function(_check_selection required other dependency)
+  foreach(_mode IN ITEMS unrequested unavailable available)
+    set(_args "")
+    if(NOT _mode STREQUAL "unrequested")
+      list(APPEND _args "-DCPP_CORE_OPTIONAL_COMPONENTS=${other}")
+    endif()
+    if(NOT _mode STREQUAL "available")
+      list(
+        APPEND _args
+        "-DCMAKE_DISABLE_FIND_PACKAGE_${dependency}=ON"
+        "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=${other}"
+      )
+    endif()
+    set(_dir "${_scratch_real}/${required}-${_mode}")
+    _run_consumer_configure(
+      "${_dir}" _rc _log
+      "-DCPP_CORE_STAGE=${_stage_moved}"
+      "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+      "-DCPP_CORE_EXPECTED_CONFIG=${_expected_config}"
+      "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
+      "-DCPP_CORE_REQUIRED_COMPONENTS=${required}"
+      ${_args}
+    )
+    if(NOT _rc EQUAL 0)
+      _fail("Required ${required} with ${other} ${_mode} failed:\n${_log}")
+    endif()
+    if(_mode STREQUAL "unavailable")
+      execute_process(
+        COMMAND
+          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "installed-${required}"
+          --parallel 3
+        RESULT_VARIABLE _rc
+      )
+      if(NOT _rc EQUAL 0)
+        _fail("Could not build ${required} without ${dependency}")
+      endif()
+      execute_process(
+        COMMAND
+          ${_clean_env} "${CMAKE_CTEST_COMMAND}" --test-dir "${_dir}" --no-tests=error
+          --output-on-failure -R "^installed-${required}$"
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _out
+        ERROR_VARIABLE _err
+      )
+      if(NOT _rc EQUAL 0)
+        _fail("Could not run ${required} without ${dependency}:\n${_out}\n${_err}")
+      endif()
+      _require_passed("installed-${required}" "${_out}")
+    endif()
+    message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${required} with ${other} ${_mode} PASS")
+  endforeach()
+endfunction()
+
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  _check_selection(exec logging quill)
+  _check_selection(logging exec stdexec)
+endif()
 
 # 4. Positive outside consumer test.
 set(_build_ok "${_scratch_real}/build-ok")
@@ -360,7 +508,7 @@ if(NOT _in_stage EQUAL 0 OR NOT EXISTS "${_target_file_real}")
 endif()
 
 execute_process(
-  COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_ok}" --parallel 6
+  COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_ok}" --parallel 4
   RESULT_VARIABLE _rc
   OUTPUT_VARIABLE _out
   ERROR_VARIABLE _err
@@ -380,6 +528,13 @@ execute_process(
 if(NOT _rc EQUAL 0)
   _fail("Positive consumer ctest failed (rc=${_rc}):\n${_out}\n${_err}")
 endif()
+set(_expected_tests "installed-${_component}")
+if(_component STREQUAL "exec")
+  list(APPEND _expected_tests cpp-core-exec-tests cpp-core-loop-tests)
+endif()
+foreach(_test IN LISTS _expected_tests)
+  _require_passed("${_test}" "${_out}")
+endforeach()
 message(
   STATUS
   "[audit:package:${CPP_CORE_PRESET}] positive consumer PASS (archive=${_target_file_real})"
@@ -426,7 +581,7 @@ _run_consumer_configure(
   _log
   "-DCPP_CORE_STAGE=${_stage_moved}"
   "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
-  "-DCPP_CORE_REQUIRED_COMPONENTS=logging,nonexistent"
+  "-DCPP_CORE_REQUIRED_COMPONENTS=${_component},nonexistent"
 )
 if(_rc EQUAL 0 OR NOT _log MATCHES "Unsupported component: nonexistent")
   _fail("Negative control (missing required component) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
@@ -443,7 +598,7 @@ _run_consumer_configure(
   _log
   "-DCPP_CORE_STAGE=${_stage_moved}"
   "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
-  "-DCPP_CORE_REQUIRED_COMPONENTS=logging"
+  "-DCPP_CORE_REQUIRED_COMPONENTS=${_component}"
   "-DCPP_CORE_OPTIONAL_COMPONENTS=nonexistent"
   "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=nonexistent"
   "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
@@ -456,10 +611,27 @@ message(
   "[audit:package:${CPP_CORE_PRESET}] positive control (missing optional component allowed) PASS"
 )
 
+# A supported component is unavailable when its own dependency is absent.
+_run_consumer_configure(
+  "${_scratch_real}/build-optional-no-dep"
+  _rc
+  _log
+  "-DCPP_CORE_STAGE=${_stage_moved}"
+  "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+  "-DCPP_CORE_REQUIRED_COMPONENTS="
+  "-DCPP_CORE_OPTIONAL_COMPONENTS=${_component}"
+  "-DCPP_CORE_EXPECT_MISSING_OPTIONAL=${_component}"
+  "-DCMAKE_DISABLE_FIND_PACKAGE_${_dependency}=ON"
+)
+if(NOT _rc EQUAL 0)
+  _fail("Optional component without ${_dependency} broke package discovery:\n${_log}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional component without ${_dependency} PASS")
+
 # 9. Negative control 5: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")
 file(COPY "${_stage_moved}/" DESTINATION "${_stage_broken}")
-file(REMOVE "${_stage_broken}/share/cpp-core/modules/logging.cppm")
+file(REMOVE "${_stage_broken}/share/cpp-core/modules/${_component}.cppm")
 set(_build_broken "${_scratch_real}/build-neg-hidden-module")
 _run_consumer_configure(
   "${_build_broken}"
@@ -470,7 +642,7 @@ _run_consumer_configure(
 )
 if(_rc EQUAL 0)
   execute_process(
-    COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_broken}" --parallel 6
+    COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_broken}" --parallel 4
     RESULT_VARIABLE _brc
     OUTPUT_VARIABLE _bout
     ERROR_VARIABLE _berr
@@ -478,8 +650,8 @@ if(_rc EQUAL 0)
   set(_rc "${_brc}")
   set(_log "${_bout}\n${_berr}")
 endif()
-if(_rc EQUAL 0 OR NOT _log MATCHES "logging\\.cppm")
-  _fail("Negative control (hidden installed module source) failed to fail citing logging.cppm (rc=${_rc}):\n${_log}")
+if(_rc EQUAL 0 OR NOT _log MATCHES "${_component}\\.cppm")
+  _fail("Negative control (hidden installed module source) failed to fail citing ${_component}.cppm (rc=${_rc}):\n${_log}")
 endif()
 message(
   STATUS

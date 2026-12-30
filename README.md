@@ -64,6 +64,7 @@ and it is deliberately conservative about what enters the module interface.
 | Path | What it is |
 |------|------------|
 | `modules/logging/` | The `com.rsm.logging` module: the logging library's public interface. |
+| `modules/exec/` | The `com.rsm.exec` module and its stdexec sender adapter. |
 | `include/cpp-core/logging/` | The headers that the module's implementation and the cib path share. |
 | `src/` | The application: the CIB demo (`app.cpp`), the reflection demo (`reflection_demo.cpp`) and the quill logger (`logging/quill_logger.cpp`). |
 | `tests/` | The tests, written with [ut](https://github.com/stephenberry/ut). |
@@ -92,6 +93,66 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 | clang-p2996 (libc++, reflection) | `p2996-debug` | `p2996-release` | `p2996-asan` | `p2996-tsan` | `p2996-iwyu` |
 
 See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dependency-graph.md) for full dependency graph and version matrix.
+
+### Execution
+
+The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
+`p2996-mixed-debug` workflows build both. Run `mise run audit:package gcc16-mixed-debug` or
+`mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
+missing dependencies of unrequested and optional components. The audit measures each
+component in its own build directory. Each compiler checks the separate header ceilings
+in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
+identify which library supplied the new headers and which feature uses them.
+
+After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
+`cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.
+`com::rsm::exec::execution` names the execution library. The
+[installed example](tests/consumer/installed_exec.cpp) connects a receiver and completes a wait.
+
+Create, start, finish and destroy each `wait_slot` on its owning thread. The slot and the
+connected operation must stay at stable addresses until delivery. Keep the ticket from
+the start of a wait for its completion. When reconstructing a slot in the same storage
+while old answers can still arrive, pass its last ticket's generation to the constructor.
+A stop request can come from another thread. A custom source must provide a `wake()`
+callable on a const source from that thread, before `start()` and during delivery.
+The owner still finishes the cancelled wait, then the receiver can reuse its place.
+
+#### Waiting on the operating system
+
+The private implementation uses Boost.Asio. Installed consumers link the archive
+and use stdexec through the sender adapter. See [the installed example](tests/consumer/installed_exec.cpp)
+for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal waits.
+Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
+Keep the operation and its receiver's state alive through completion. A wake can be a
+hint, so check the receiver's state again after each `run_one()`. Use `poll()` for a
+nonblocking pass. Each pass limits the number of handlers according to the loop's
+capacity so a receiver that keeps rearming can yield to the caller.
+Only the owning thread drives, closes or destroys the loop. A stop
+from another thread wakes the owner, which delivers the cancellation. `close()` drains
+pending waits before returning.
+
+- `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
+  One read and one write can wait together. A cancelled operation retains its place
+  until delivery. A pending socket error counts as readiness. The caller can still
+  read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
+  `read(key)` on either. The loop owns these watches. The caller reaps its child or
+  checks the directory contents. An exited child can still be registered until it
+  is reaped. Losing the directory or overflowing its event queue reports `bad_handle`.
+  Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
+- `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
+  timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
+  `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
+  for `signal()`. Zero disables signal waits. If cancellation wins after the loop
+  dequeues a signal or directory change, the next wait receives that notification.
+- After `fork()`, the child must call an exec function or `_exit()` without using the
+  inherited loop. Its inherited handler ignores the dedicated signal until exec.
+  To change that behavior, block the signal around the fork and restore the
+  desired disposition in the child before unblocking it.
+- Construction checks for nine free descriptors and runs the five wait types once.
+  Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
+  returns `place_too_small` and `short_place()` identifies the wait type.
 
 ### Logging
 

@@ -4,12 +4,9 @@
 description = "Run all hk checks + audit verification in parallel"
 run = "mise run hk_check ::: verify"
 
-[check_ci]
-description = "Run CI checks (hk + audit + doctor) in parallel"
-run = "mise run hk_check ::: verify ::: doctor"
-
 # CI integration - runs in parallel
 [ci]
+alias = "check_ci"
 description = "Run all CI checks in parallel"
 run = "mise run hk_check ::: verify ::: doctor"
 
@@ -54,31 +51,37 @@ print(f"mise doctor project passed ({len(raw_checks)} checks; debug-presets=pass
 ''',
 ]
 
-# Lint via hk
-[lint]
-description = "Lint all files with hk"
-run = "hk check --all"
-
 [cpp_profile]
 alias = "cpp:profile"
 description = "Build and test the Linux XRay preset, then profile the example"
+env.VCPKG_ROOT = "{{ get_env(name='VCPKG_ROOT', default='') }}"
+env.MISE_AUTO_INSTALL = "0"
+env.MISE_NOT_FOUND_AUTO_INSTALL = "0"
 shell = "bash -euo pipefail -c"
 run = '''
+vcpkg=$(mise where github:microsoft/vcpkg-tool)
+if [[ -n "$VCPKG_ROOT" && ! "$VCPKG_ROOT" -ef "$vcpkg" ]]; then
+  echo "VCPKG_ROOT differs from mise. Unset it or use $vcpkg" >&2
+  exit 1
+fi
+export VCPKG_ROOT="$vcpkg"
 bin=$(mise where packslip:github.com/ray-manaloto/toolchains/clang-p2996)/.mise-bins
 export CPP_CORE_CC="$bin/clang" CPP_CORE_CXX="$bin/clang++"
-cmake --workflow --preset p2996-profile
+cmake --workflow --preset p2996-profile --fresh
 out=$(mktemp -d build/p2996-profile/xray.XXXXXXXX)
 echo "XRay report: $out/account.csv"
 cd "$out"
 XRAY_OPTIONS=patch_premain=true:xray_mode=xray-basic:xray_logfile_base=xray-log. \
   XRAY_BASIC_OPTIONS=func_duration_threshold_us=0 ../cpp-core
 shopt -s nullglob
-traces=(xray-log.*)
-if (( ${#traces[@]} != 1 )) || [[ ! -s ${traces[0]} ]]; then
+set -- xray-log.*
+if (( $# != 1 )) || [[ ! -s "$1" ]]; then
   echo "Expected one new, nonempty XRay trace" >&2
   exit 1
 fi
-llvm-xray account --instr_map=../cpp-core --format=csv --output=account.csv "${traces[0]}"
+# The logging thread can flush its records before older application events.
+llvm-xray convert --sort --output-format=raw --output=sorted.xray "$1"
+llvm-xray account --instr_map=../cpp-core --format=csv --output=account.csv sorted.xray
 grep -F 'demo::run(' account.csv
 '''
 
