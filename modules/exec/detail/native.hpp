@@ -151,7 +151,7 @@ struct loop::impl {
     owned_fd owned, directory;
     bool lost{}, notified{};
     unsigned watched{}, immediate{};
-    bool unsupported{};
+    bool unsupported{}, prefer_write{};
     unsigned long long generation{};
     wait_slot read, write;
 
@@ -242,7 +242,7 @@ struct loop::impl {
     for (unsigned i = first; i < last; ++i) {
       auto& ch = channels[i];
       if (!ch.free()) continue;
-      ch.unsupported = false;
+      ch.unsupported = ch.prefer_write = false;
       if (!system.set(fd, i, 0, kernel::read)) {
 #ifdef __linux__
         // epoll declines regular files. Like the default engine, defer that
@@ -440,14 +440,20 @@ struct loop::impl {
 
   auto run(bool block) noexcept -> error {
     auto budget = 2ULL * count + limits.timers + 6;
+    // Poll sweeps the local slots before and after the kernel batch. Repeating
+    // the sweep per event would let every timer run once per busy descriptor.
+    bool rang{};
+    if (!block) {
+      sweep(false);
+      if (closing) return error::none;
+    }
     do {
       // Alternate immediately ready slots with a nonblocking kernel poll.
       // Neither a repeating timer nor a busy socket can starve the other.
       bool probe_first = block && prefer_kernel;
-      if (!probe_first) {
-        prefer_kernel = block;
-        bool delivered = sweep(block);
-        if (closing || (block && delivered)) return error::none;
+      if (block && !probe_first) {
+        prefer_kernel = true;
+        if (sweep(true) || closing) return error::none;
       }
       prefer_kernel = false;
       kernel::event event{};
@@ -458,31 +464,40 @@ struct loop::impl {
       }
       if (!n) {
         if (block) continue;
-        return error::none;
+        break;
       }
       if (event.index == count) {
         char data[128];
         while (::read(input.fd, data, sizeof(data)) < 0 && errno == EINTR) {
         }
         jobs.deliver();
-        sweep(false);
+        if (block) sweep(false);
       } else if (event.index == count + 1) {
+        // A bell dispatch can visit every follower. Leave the next batch
+        // readable for the next pass, even when callbacks ring again.
+        if (rang) break;
+        rang = true;
         ring();
       } else if (event.index == count + 2) {
         if (system.read_signal()) signalled = true;
-        sweep(false);
+        if (block) sweep(false);
       } else if (event.index < count) {
         auto& ch = channels[event.index];
         // Hangup and error can report both directions. A locally ready
         // read must not consume the kernel turn of a blocked write.
         auto ready = event.ready & ch.watched;
-        if (ready & kernel::read)
-          dispatch(ch, kernel::read);
-        else if (ready & kernel::write)
-          dispatch(ch, kernel::write);
+        if (ready) {
+          // A callback may drain, rearm and refill before the next poll.
+          // Alternate ties, recording the choice before a nested dispatch.
+          bool write = (ready & kernel::write) &&
+                       (!(ready & kernel::read) || ch.prefer_write);
+          ch.prefer_write = !write;
+          dispatch(ch, write ? kernel::write : kernel::read);
+        }
       }
       if (block || closing) return error::none;
     } while (block || --budget);
+    sweep(false);
     return error::none;
   }
 

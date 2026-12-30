@@ -818,6 +818,44 @@ suite loop_tests = [] {
         expect(reactor.add(p.fd[0]).result == error::none);
       };
 
+  "a rearmed kernel read yields to an already writable socket"_test = [] {
+    pair p;
+    char bytes[4096]{};
+    while (::send(p.fd[0], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    loop reactor({.handles = 1});
+    auto h = reactor.add(p.fd[0]);
+    pending write(reactor.write(h.key));
+    expect(reactor.poll() == error::none && !write.out.calls);
+    struct refill : io::completion {
+      loop::source source;
+      pair& sockets;
+      unsigned calls{};
+      static void again(io::completion* op, error result) noexcept {
+        auto& self = *static_cast<refill*>(op);
+        if (result != error::none || ++self.calls >= 64) return;
+        char data;
+        if (::recv(self.sockets.fd[0], &data, 1, MSG_DONTWAIT) != 1)
+          std::abort();
+        self.source.start(self);
+        self.sockets.send();
+      }
+    };
+    refill read{{refill::again, [](io::completion*) noexcept { return false; }},
+                reactor.read(h.key),
+                p};
+    read.source.start(read);
+    while (::recv(p.fd[1], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    p.send();
+    for (int i = 0; i < 8 && (!write.out.calls || !read.calls); ++i)
+      expect(reactor.run_one() == error::none);
+    expect(write.ended() && read.calls) << read.calls;
+    reactor.close();
+  };
+
   "a rearmed read on socket hangup yields to a blocked write"_test = [] {
     pair p;
     char bytes[4096]{};
@@ -956,6 +994,27 @@ suite loop_tests = [] {
     expect(refused && good.result == error::none);
     expect(!heap_requests) << heap_requests;
     expect(reactor.remove(good.key) == error::none);
+  };
+
+  "one poll bounds rearmed timers across successive wake hints"_test = [] {
+    loop reactor({.timers = 8});
+    repeat timers[8]{};
+    for (auto& timer : timers) {
+      timer = {{repeat::again, [](io::completion*) noexcept { return false; }},
+               reactor.after(0)};
+      timer.source.start(timer);
+    }
+    auto const hint = reactor.after(0);
+    refills = 0;
+    replenish = &hint;
+    hint.wake();
+    auto const status = reactor.poll();
+    replenish = nullptr;
+    unsigned calls{};
+    for (auto& timer : timers) calls += timer.calls;
+    expect(status == error::none && refills && calls >= 8 && calls <= 32)
+        << calls;
+    reactor.close();
   };
 
   "a wake hint returns alone and repeated wakes yield to ready I/O"_test = [] {
