@@ -69,8 +69,8 @@ struct follower_list {
     wait_slot::id marked{};
     error outcome{};
     unsigned long long generation{};
-    unsigned long long* flag{};
-    unsigned long long stamp{};
+    std::uint64_t* flag{};
+    std::uint64_t stamp{};
     void* page{};
 
     void finish(error e, bool end = false) noexcept {
@@ -99,8 +99,7 @@ struct follower_list {
     auto& item = entries[key.index];
     return item.page && item.generation == key.generation ? &item : nullptr;
   }
-  auto follow(void* page, unsigned long long& flag) noexcept
-      -> loop::subscription {
+  auto follow(void* page, std::uint64_t& flag) noexcept -> loop::subscription {
     if (!page) return {error::bad_handle};
     unsigned available = size;
     for (unsigned i = 0; i < size; ++i) {
@@ -123,7 +122,7 @@ struct follower_list {
       return e;
     }
     auto ticket = item->slot.ticket();
-    auto expected = s.stamp & ~number;
+    std::uint64_t expected = s.stamp & ~number;
     if (s.stamp <= item->stamp ||
         !std::atomic_ref(*item->flag)
              .compare_exchange_strong(expected, s.stamp,

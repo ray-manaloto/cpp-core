@@ -195,6 +195,9 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
   One read and one write can wait together. A cancelled operation retains its place
   until delivery. A pending socket error counts as readiness. The caller can still
   read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
+  On Linux, callers using `unsigned long long` may need to change the declaration
+  and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
 - On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
   for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
   despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable

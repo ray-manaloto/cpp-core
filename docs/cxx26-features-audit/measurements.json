@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 7077,
+    "library_lines_cited_specifically": 7080,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 7077,
-    "library_source_lines": 7077,
+    "library_lines_seen": 7080,
+    "library_source_lines": 7080,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -141,13 +141,13 @@
         "whole_file_cited": false
       },
       "modules/exec/detail/notifications.hpp": {
-        "cited_lines": 175,
-        "source_lines": 175,
+        "cited_lines": 174,
+        "source_lines": 174,
         "whole_file_cited": false
       },
       "modules/exec/exec.cppm": {
-        "cited_lines": 356,
-        "source_lines": 356,
+        "cited_lines": 361,
+        "source_lines": 361,
         "whole_file_cited": false
       },
       "modules/exec/include/cpp-core/exec.hpp": {
@@ -156,8 +156,8 @@
         "whole_file_cited": false
       },
       "modules/exec/loop.cpp": {
-        "cited_lines": 993,
-        "source_lines": 993,
+        "cited_lines": 992,
+        "source_lines": 992,
         "whole_file_cited": false
       },
       "modules/logging/CMakeLists.txt": {
@@ -423,7 +423,7 @@
   "exec_dependencies": {
     "available": true,
     "distinct_closure_sizes": 2,
-    "installed_headers": 1398,
+    "installed_headers": 1406,
     "installed_packages": [
       "boost",
       "exec",
@@ -431,13 +431,13 @@
       "ut"
     ],
     "packages": {
-      "boost": 246,
-      "stdexec": 105,
+      "boost": 242,
+      "stdexec": 109,
       "ut": 1
     },
     "per_tree": [
       {
-        "installed_headers": 1398,
+        "installed_headers": 1406,
         "installed_packages": [
           "boost",
           "exec",
@@ -445,8 +445,8 @@
           "ut"
         ],
         "packages": {
-          "boost": 245,
-          "stdexec": 101,
+          "boost": 241,
+          "stdexec": 105,
           "ut": 1
         },
         "reached_headers": 347,
@@ -454,7 +454,7 @@
         "tree": "gcc16-exec-debug"
       },
       {
-        "installed_headers": 1398,
+        "installed_headers": 1406,
         "installed_packages": [
           "boost",
           "exec",
@@ -462,8 +462,8 @@
           "ut"
         ],
         "packages": {
-          "boost": 246,
-          "stdexec": 105,
+          "boost": 242,
+          "stdexec": 109,
           "ut": 1
         },
         "reached_headers": 352,
@@ -494,8 +494,8 @@
   },
   "library": {
     "all_test_lines": 3088,
-    "all_test_to_production_ratio": 1.045,
-    "code_lines": 5942,
+    "all_test_to_production_ratio": 1.044,
+    "code_lines": 5943,
     "consumer_test_files": 2,
     "consumer_test_lines": 102,
     "consumer_test_per_file": {
@@ -514,10 +514,10 @@
       "modules/exec/address.cpp": 113,
       "modules/exec/bell.cpp": 48,
       "modules/exec/detail/native.hpp": 461,
-      "modules/exec/detail/notifications.hpp": 159,
-      "modules/exec/exec.cppm": 256,
+      "modules/exec/detail/notifications.hpp": 158,
+      "modules/exec/exec.cppm": 259,
       "modules/exec/include/cpp-core/exec.hpp": 63,
-      "modules/exec/loop.cpp": 896,
+      "modules/exec/loop.cpp": 895,
       "modules/logging/format.hpp": 556,
       "modules/logging/logging.cppm": 80,
       "src/app.cpp": 13,
@@ -532,10 +532,10 @@
       "tests/loop_test.cpp": 1615,
       "tests/realtime.cpp": 26
     },
-    "production_code_lines": 2956,
+    "production_code_lines": 2957,
     "test_files": 7,
     "test_lines": 2986,
-    "test_to_library_ratio": 0.503
+    "test_to_library_ratio": 0.502
   },
   "macros": {
     "cib_call_site_list": [

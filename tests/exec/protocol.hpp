@@ -3,8 +3,8 @@
 #ifdef CPP_CORE_WRAP_CALLS
 namespace {
 thread_local unsigned interrupt_sends{}, send_calls{};
-thread_local unsigned long long* rearm_during_send{};
-thread_local unsigned long long replacement_stamp{};
+thread_local std::uint64_t* rearm_during_send{};
+thread_local std::uint64_t replacement_stamp{};
 thread_local bool drop_send{};
 }  // namespace
 
@@ -84,7 +84,7 @@ bool wakes(bool reader_first, bool reader_fence, bool writer_fence,
   result got;
   auto op =
       ex::connect(waiting(reactor, subscription.key, life | 1), receiver{got});
-  unsigned long long hidden = life;
+  std::uint64_t hidden = life;
   table writer;
   writer.entries[0] = {reader_fence ? &p.flag : &hidden, 1, reactor.writer()};
   if (reader_first) ex::start(op);
@@ -117,7 +117,7 @@ suite notification_protocol = [] {
       [] {
         nonblocking_pair wire;
         constexpr auto life = 1ULL << 40;
-        unsigned long long flag = life | 1;
+        std::uint64_t flag = life | 1;
         table writer;
         writer.entries[0] = {&flag, 1, wire.fd[1]};
         rearm_during_send = &flag;
@@ -200,7 +200,7 @@ suite notification_protocol = [] {
     expect(fill_writer(wire.fd[1]));
     expect(bell::ring(wire.fd[1]) == bell::delivery::full);
     constexpr auto life = 1ULL << 40;
-    unsigned long long flag = life | 5;
+    std::uint64_t flag = life | 5;
     table writer;
     writer.entries[0] = {&flag, 1, wire.fd[1]};
     heap_requests = 0;
@@ -223,7 +223,7 @@ suite notification_protocol = [] {
           if (flags < 0 || ::fcntl(alias, F_SETFL, flags & ~O_NONBLOCK))
             _exit(3);
           constexpr auto life = 1ULL << 40;
-          unsigned long long a = life | 1, b = life | 2;
+          std::uint64_t a = life | 1, b = life | 2;
           table writer;
           writer.entries[0] = {&a, 1, full.fd[1]};
           writer.entries[1] = {&b, 1, live.fd[1]};
@@ -246,7 +246,7 @@ suite notification_protocol = [] {
       [] {
         nonblocking_pair wire;
         constexpr auto life = 2ULL << 40;
-        unsigned long long flag = life | 5;
+        std::uint64_t flag = life | 5;
         table writer;
         writer.entries[0] = {nullptr, 2, wire.fd[1]};
         expect(!writer.publish());
@@ -299,7 +299,7 @@ suite notification_protocol = [] {
           if (::close(dead.fd[0])) _exit(2);
           dead.fd[0] = -1;
           constexpr auto life = 3ULL << 40;
-          unsigned long long a = life | 1, b = life | 2;
+          std::uint64_t a = life | 1, b = life | 2;
           table writer;
           writer.entries[0] = {&a, 3, dead.fd[1]};
           writer.entries[1] = {&b, 3, live.fd[1]};

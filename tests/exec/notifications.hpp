@@ -4,7 +4,7 @@
 // monitor.
 namespace {
 struct page {
-  unsigned long long flag{};
+  std::uint64_t flag{};
   bool has_news{};
 };
 

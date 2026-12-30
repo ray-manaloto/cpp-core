@@ -1,6 +1,11 @@
 // Only the owner thread mutates a wait slot or invokes its receiver.
 export module com.rsm.exec;
 
+// Match std::uint64_t on each target without a standard header here.
+namespace com::rsm::exec::detail {
+using flag_word = __UINT64_TYPE__;
+}
+
 export namespace com::rsm::exec {
 
 enum class error {
@@ -240,7 +245,7 @@ class loop {
   // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
   // 40-bit wait number in each stamp. The owner checks for changes after
   // publishing the stamp. A ring is a hint to check again.
-  [[nodiscard]] auto follow(void* page, unsigned long long& flag) noexcept
+  [[nodiscard]] auto follow(void* page, detail::flag_word& flag) noexcept
       -> subscription;
   [[nodiscard]] auto wait(follower key, unsigned long long stamp,
                           check changed) noexcept -> bell_source {
@@ -288,7 +293,7 @@ enum class delivery { sent, full, failed };
 [[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
 
 struct target {
-  unsigned long long* flag{};
+  detail::flag_word* flag{};
   unsigned life{};  // The high 24 bits of the flag, shifted down.
   int writer{-1};
 };

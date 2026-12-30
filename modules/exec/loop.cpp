@@ -842,8 +842,7 @@ auto loop::remove(handle key) noexcept -> error {
   return error::none;
 }
 
-auto loop::follow(void* page, unsigned long long& flag) noexcept
-    -> subscription {
+auto loop::follow(void* page, std::uint64_t& flag) noexcept -> subscription {
   if (auto e = ready(); e != error::none) {
     return {e};
   }
