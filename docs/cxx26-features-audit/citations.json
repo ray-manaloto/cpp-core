@@ -5,7 +5,7 @@
   "derived_from": "the audit's Markdown documents and the files they cite",
   "citation_count": 612,
   "file_count": 42,
-  "line_count": 7232,
+  "line_count": 7233,
   "citations": {
     "README.md": [
       "include/cpp-core/logging/cib_quill.hpp:166-176",
@@ -521,8 +521,8 @@
       "src/reflection_demo.cpp:1-24",
       "src/reflection_demo.cpp:29",
       "src/reflection_demo.cpp:30-36",
-      "tests/consumer/installed_both.cpp:1-19",
-      "tests/consumer/installed_both.cpp:20-32",
+      "tests/consumer/installed_both.cpp:1-15",
+      "tests/consumer/installed_both.cpp:16-33",
       "tests/consumer/installed_exec.cpp:1-27",
       "tests/consumer/installed_exec_module.cpp:1-22",
       "tests/consumer/installed_exec_module.cpp:23-36",

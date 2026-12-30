@@ -110,7 +110,7 @@ if(_component STREQUAL "exec")
     _add_consumer(installed-both installed_both.cpp cpp-core::logging cpp-core::exec)
     set_tests_properties(
       installed-both
-      PROPERTIES PASS_REGULAR_EXPRESSION "installed timer completed: calls=1"
+      PROPERTIES PASS_REGULAR_EXPRESSION "installed components work together: calls=1"
     )
   endif()
 endif()

@@ -75,12 +75,10 @@ install(
 )
 
 # The package refuses a consumer with another C++ library.
-include(CheckCXXSymbolExists)
-check_cxx_symbol_exists(_LIBCPP_VERSION version CPP_CORE_USES_LIBCXX)
-if(CPP_CORE_USES_LIBCXX)
-  set(_cpp_core_library "libc++")
-else()
-  set(_cpp_core_library "libstdc++")
+include(cmake/cpp-core-library.cmake)
+_cpp_core_find_library(_cpp_core_library)
+if(NOT _cpp_core_library)
+  message(FATAL_ERROR "The compiler uses neither libc++ nor libstdc++")
 endif()
 
 configure_package_config_file(
@@ -99,5 +97,6 @@ install(
   FILES
     "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/cpp-core-config-version.cmake"
+    cmake/cpp-core-library.cmake
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cpp-core"
 )
