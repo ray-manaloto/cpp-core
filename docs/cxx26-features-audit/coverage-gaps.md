@@ -73,13 +73,13 @@ or read the file in pieces.
 | `format_integer`, the `#` alternate form | `format.hpp:373-383` | `"{:#x}"`, `"{:#o}"`, `"{:#b}"` of `255` give `0xff`, `0377`, `0b11111111` |
 | `format_integer`, the zero padding | `format.hpp:395-398`, `:407-409` | `"{:08}"` of `42` gives `00000042` - and `"{:08}"` of `-42` gives `-0000042`, the sign **before** the zeros |
 | **the truncation at the capacity** | `format.hpp:399-401` | **corrected by part 20: this branch does nothing.** `total` is clamped and never read again; the real bound is the `at < capacity` guards at `format.hpp:404`, `:407`, `:410`. The test to write is "an integer wider than the 1024-byte argument buffer" → assert the message is cut at 1024 bytes and does not overrun |
-| `format_value`, the `char const *` / `char *` branch | `format.hpp:434-436` | a `char const *` **variable** holding `hello` gives `hello` - a string *literal* takes the array branch instead |
-| `format_value`, the `string_like` branch | `format.hpp:451-454` | a `std::string` and a `std::string_view` holding the same text give the same output |
-| `format_value`, the `self_formatting` branch | `format.hpp:455-457` | **the project has no such type and no test for it.** The test has to define one - a type with a `constexpr format_to(buffer, capacity)` member - and assert the text it wrote. This is the only way that branch is ever executed |
-| `parse_spec`, every specification | `format.hpp:477-514` | `"{:*>8+#.3x}"` gives its exact rendering, and every single-character case (`<`, `>`, `^`, `+`, `-`, `#`, `0`) gives its own exact output |
-| `format_message`, the `{:spec}` field | `format.hpp:563-569` | any specification produces the specified output - the rows above, together |
-| `format_message`, the `char const *` branch | `format.hpp:434-436` | see above |
-| `format_message`, an argument index beyond the argument list | `format.hpp:579` | **unreachable by construction** - `format_matches` rejects it at compile time |
+| `format_value`, the `char const *` / `char *` branch | `format.hpp:435-437` | a `char const *` **variable** holding `hello` gives `hello` - a string *literal* takes the array branch instead |
+| `format_value`, the `string_like` branch | `format.hpp:452-455` | a `std::string` and a `std::string_view` holding the same text give the same output |
+| `format_value`, the `self_formatting` branch | `format.hpp:456-458` | **the project has no such type and no test for it.** The test has to define one - a type with a `constexpr format_to(buffer, capacity)` member - and assert the text it wrote. This is the only way that branch is ever executed |
+| `parse_spec`, every specification | `format.hpp:478-515` | `"{:*>8+#.3x}"` gives its exact rendering, and every single-character case (`<`, `>`, `^`, `+`, `-`, `#`, `0`) gives its own exact output |
+| `format_message`, the `{:spec}` field | `format.hpp:564-570` | any specification produces the specified output - the rows above, together |
+| `format_message`, the `char const *` branch | `format.hpp:435-437` | see above |
+| `format_message`, an argument index beyond the argument list | `format.hpp:580` | **unreachable by construction** - `format_matches` rejects it at compile time |
 
 ### 1.2 Branches that no test can reach
 
@@ -89,8 +89,8 @@ or read the file in pieces.
 | the `volatile` and `const volatile` specialisations of `remove_cv` | `format.hpp:38-42` | nothing in the project has a volatile-qualified type | harmless - a type-only template produces no code |
 | `remove_extent<T[]>` and `is_array<T[]>` | `format.hpp:64-66`, `:71` | no unbounded array is ever passed | harmless |
 | the `is_integral` specialisations for `signed char`, `unsigned char`, `wchar_t`, `char16_t`, `char32_t`, `short`, `unsigned short`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long` | `format.hpp:86-98` | the tests log `int`, `bool` and `char` only | each one is a separate `if constexpr` branch of `format_value`; they need a test each, or one test that logs one value of each width and signedness - **and each has to assert its exact text**, because the branch is the type dispatch, not the rendering |
-| `is_floating_point` for `float` and `long double` | `format.hpp:101-103` | only `double` is logged | two more tests, each asserting its exact text - and note that `float` and `long double` both go through `static_cast<double>` (`format.hpp:450`), so the assertion is about the **double** rendering |
-| the `static_assert` in the `else` branch of `format_value` | `format.hpp:459-461` | it is a compile-time error, not a runtime path | no coverage needed, but it is the one place where a wrong argument type produces a diagnostic - and there is no negative-compile test for it |
+| `is_floating_point` for `float` and `long double` | `format.hpp:101-103` | only `double` is logged | two more tests, each asserting its exact text - and note that `float` and `long double` both go through `static_cast<double>` (`format.hpp:451`), so the assertion is about the **double** rendering |
+| the `static_assert` in the `else` branch of `format_value` | `format.hpp:460-462` | it is a compile-time error, not a runtime path | no coverage needed, but it is the one place where a wrong argument type produces a diagnostic - and there is no negative-compile test for it |
 
 ## 2. `src/logging/quill_logger.cpp` - the implementation behind the standard-library-free boundary
 

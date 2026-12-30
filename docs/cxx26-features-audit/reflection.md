@@ -143,7 +143,7 @@ reflection cannot replace the parse **[inferred]**. The argument-count check alr
 **[doc]**.
 
 **(c) Naming a member or a type as a compile-time string - named fields like `{"count": 42}`
-instead of `{0}` (`format.hpp:239-241, 575-578`). Verdict: not yet.** `identifier_of(reflection)`
+instead of `{0}` (`format.hpp:239-241, 576-579`). Verdict: not yet.** `identifier_of(reflection)`
 can yield an entity's name as a `std::string_view` (P2996R13 §4.4.11) **[doc]**, but:
 
 1. collecting the names means walking `members_of`, which is blocked in `constexpr` by allocation;
@@ -156,7 +156,7 @@ can yield an entity's name as a `std::string_view` (P2996R13 §4.4.11) **[doc]**
 Wait for non-transient constexpr allocation and for the annotations story (P3394R4) to settle.
 
 **(d) Replacing the per-type `format_value` dispatch with a generated formatter
-(`format.hpp:423-463`). Verdict: not yet, and not worth it.** `format_value` dispatches per
+(`format.hpp:423-464`). Verdict: not yet, and not worth it.** `format_value` dispatches per
 *argument type*; reflection enumerates *class members* and gives no "how do I format T" answer
 **[inferred]**. Generating the dispatch would mean walking an allocating range in `constexpr`
 (blocked) **[doc]**, would raise compile time (clang-p2996's implementation notes warn that memory

@@ -106,7 +106,7 @@ The other seven, in the order they were found:
 | **DEF-5** | the module never validates the format specification against the argument's type, so `info("{:s}", 42)` compiles and is silently ignored | a format string that `std::format` and fmt reject is accepted here | 13 |
 | **DEF-6** | **the catalog IDs are renumbered on every regeneration** - the ID is the message's rank in text order, and the build does not use the tool's `STABLE_JSON` mechanism, so adding a message renumbers the ones after it | the XML is MIPI Sys-T deployment collateral, and the IDs are its wire identifiers | 15 |
 | **DEF-7** | **the catalog path's level mapping is inverted at both ends** - cib's most severe level (`MAX`) maps to quill's least severe (`TraceL3`), and cib's least severe (`TRACE`) maps to quill's second-least severe | with a sink at `Error`, a `MAX` message is dropped and a `FATAL` message is kept - the exact opposite of the intent. Latent: the project never logs at `MAX` | 20 |
-| **DEF-8** | **the formatter's section header names the wrong function** - `format.hpp:473` says "The formatter of a whole message" and heads `parse_spec`; `format_message` is 59 lines further down | a comment defect: the code is right and the comment is wrong. Nothing depends on it, and nothing breaks | 20 |
+| **DEF-8** | **the formatter's section header names the wrong function** - `format.hpp:474` says "The formatter of a whole message" and heads `parse_spec`; `format_message` is 59 lines further down | a comment defect: the code is right and the comment is wrong. Nothing depends on it, and nothing breaks | 20 |
 
 ## The verdict in one paragraph
 
@@ -164,7 +164,7 @@ therefore:
   plain `char const*` (`quill/Logger.h:426-431`) - and quill has **no compile-time format-string
   check to lose** (it never uses fmt's compile-time checker), so cpp-core's own `consteval` check
   is strictly stronger and survives either way. The type-erasure boundary is already half built in
-  `format.hpp:537-540`; the missing piece is a custom `quill::Codec` that pushes *N* arguments
+  `format.hpp:538-541`; the missing piece is a custom `quill::Codec` that pushes *N* arguments
   from one pack element, which the sources say works and which is the one thing that needs a
   compile to confirm. Part 8.
 
@@ -178,9 +178,9 @@ therefore:
 | 4 | `message_buffer` (2048-byte stack buffer) | `format.hpp:154-206` | `std::inplace_vector<char, 2048>` | **defer** | `std::inplace_vector` is C++26 but exists in **libstdc++ only**; libc++ 21 has no `<inplace_vector>` **at all**, not merely a missing macro. Two compilers must keep working. Part 11 confirms it |
 | 5 | `scan_format` + `format_matches` (the consteval format-string scanner) | `format.hpp:213-294` | `stdx::ct_format` / `stdx::ct_string` (Intel), or `std::format_string<Args...>` | **keep the hand-rolled scanner** | Intel's `stdx` is ruled out: `stdx/ct_string.hpp:8-14` includes seven standard headers and `stdx/ct_format.hpp` adds `<algorithm>`, fmt and Boost.MP11 - none of which may enter the module interface (part 6). And Intel's own compile-time formatter **is** fmt's (`STDX_FMT_COMPILE` is `FMT_COMPILE`, `stdx/detail/fmt.hpp:14`), so there is no second implementation to borrow (part 14). `std::format_string<Args...>` would work, but only if the module may reach the standard library, and it is not `constexpr`-usable at runtime yet in either implementation (see the `std::format` row below) |
 | 6 | `format_integer` | `format.hpp:329-421` | `std::to_chars` | **replace if the module may use the standard library** | the hand-rolled version is 94 lines of base/sign/prefix/zero-padding logic |
-| 7 | `format_value` (the per-type dispatch) | `format.hpp:423-463` | `std::formatter<T>` / `fmt::formatter<T>` | **replace if the module may use the standard library** | the hand-rolled version is a closed set of `if constexpr` branches; the standard has an extensible `formatter` specialisation point |
-| 8 | `parse_spec` (the runtime format-spec parser) | `format.hpp:476-514` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | 39 lines re-implementing `[[fill]align][sign][#][0][width][.prec][type]` |
-| 9 | `format_message` (the field loop) | `format.hpp:531-600` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | this is the engine the whole file exists for |
+| 7 | `format_value` (the per-type dispatch) | `format.hpp:423-464` | `std::formatter<T>` / `fmt::formatter<T>` | **replace if the module may use the standard library** | the hand-rolled version is a closed set of `if constexpr` branches; the standard has an extensible `formatter` specialisation point |
+| 8 | `parse_spec` (the runtime format-spec parser) | `format.hpp:477-515` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | 39 lines re-implementing `[[fill]align][sign][#][0][width][.prec][type]` |
+| 9 | `format_message` (the field loop) | `format.hpp:532-601` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | this is the engine the whole file exists for |
 | 10 | `format_double` (`snprintf` with `%g`) | `quill_logger.cpp:121-167` | `fmt::format_to_n` | **replace - and fix a divergence** | this translation unit already uses the standard library, so fmt is available here. The hand-rolled version treats `'f'` and the default type alike, so an explicit `{:f}` gives `3.5` where fmt (like `std::format`) gives `3.500000` |
 | 11 | `to_quill_level` / `from_quill_level` | `quill_logger.cpp:37-79` and `cib_quill.hpp:63-88` | a single shared mapping | **shrink** | the two mappings are written twice, in two files, in two different type systems (an `int` and cib's `::logging::level`). They cannot be merged as they stand |
 | 12 | `decay_enum_value` | `cib_quill.hpp:53-61` | `std::to_underlying` (C++23) | **replace** | `std::to_underlying` is in libstdc++ and libc++ alike; this header is not standard-library-free |
@@ -390,7 +390,7 @@ own comment (lines 8-10), and it is true of the *structure* and misleading about
 and manual indexing, the rule that they may not be mixed, the alignment defaults, the centring -
 but it implements the format specification loosely and **never validates it**: `scan_format` only
 finds the specification's end (`format.hpp:244-250`), and `parse_spec` takes any trailing character
-as the type (`format.hpp:511-513`). So `info("{:s}", 42)` compiles, and prints "42".
+as the type (`format.hpp:512-514`). So `info("{:s}", 42)` compiles, and prints "42".
 
 Part 13 lists the fifteen differences from the C++26 grammar, and the one that is not a formatting
 difference at all is **D1**: the standard says a format string whose specification does not fit the
