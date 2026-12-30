@@ -610,8 +610,8 @@
       "cmake/toolchains/cpp-core.cmake:41-48",
       "cmake/toolchains/cpp-core.cmake:69-72",
       "cmake/toolchains/cpp-core.cmake:88",
-      "cmake/variables.cmake:23",
-      "cmake/variables.cmake:32"
+      "cmake/variables.cmake:35",
+      "cmake/variables.cmake:44"
     ]
   },
   "files": {
@@ -815,8 +815,8 @@
       "210": "sha256:ba3dd58b25e26565d4a580070413b3190e71c78b1386225c7d3377e0f0e0b608"
     },
     "cmake/variables.cmake": {
-      "23": "sha256:bdd41a3b748cf2ab7ea4c2af9a41c8ff1be8b457d265b6357f358531f6161289",
-      "32": "sha256:12e023f3cb90c90ab3a39c38282f8bafdbebe550d527b17d405b972a89a7dfae"
+      "35": "sha256:bdd41a3b748cf2ab7ea4c2af9a41c8ff1be8b457d265b6357f358531f6161289",
+      "44": "sha256:12e023f3cb90c90ab3a39c38282f8bafdbebe550d527b17d405b972a89a7dfae"
     },
     "include/cpp-core/logging/cib_quill.hpp": {
       "1": "sha256:1ce07d643cd03d89b802861f625f8aa97eac4d780c139b5fc8b4dcdcbc2721bf",

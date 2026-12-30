@@ -224,6 +224,18 @@ auto f() {
 
 See [Architecture Bundle → Wire Protocol](./okf-bundles/architecture/02-wire-protocol.md) for wire format comparison.
 
+### Runtime profiling
+
+On Linux, run `mise run cpp:profile` with the installed clang-p2996 toolchain
+and `llvm-xray`. It builds and tests `p2996-profile` with debug information,
+then traces the example application. Each run creates a fresh directory under
+`build/p2996-profile` for the trace and `account.csv`. The task checks that the
+report includes `demo::run()` and prints its row.
+
+The example exercises the logging and reflection paths. Tracing even the
+shortest functions adds overhead. Use this profile to inspect calls and their
+relative costs. Measure release performance on representative inputs separately.
+
 ### Tests
 
 The tests use [ut](https://github.com/stephenberry/ut):

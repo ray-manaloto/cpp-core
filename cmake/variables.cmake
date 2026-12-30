@@ -15,6 +15,18 @@ if(PROJECT_IS_TOP_LEVEL)
   )
 endif()
 
+if(PROJECT_IS_TOP_LEVEL)
+  option(CPP_CORE_XRAY "Instrument the application with LLVM XRay" OFF)
+  if(CPP_CORE_XRAY)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CPP_CORE_COMPILER STREQUAL "p2996")
+      message(FATAL_ERROR "The XRay profile requires clang-p2996 on Linux")
+    endif()
+    # Cover small functions in the demo as well as the logging implementation.
+    add_compile_options(-fxray-instrument -fxray-instruction-threshold=1)
+    add_link_options(-fxray-instrument)
+  endif()
+endif()
+
 # ---- Warning guard ----
 
 # target_include_directories with the SYSTEM modifier will request the compiler to omit warnings
