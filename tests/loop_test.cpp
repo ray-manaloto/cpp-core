@@ -1302,5 +1302,6 @@ suite loop_tests = [] {
 } // namespace
 
 #include "exec/notifications.hpp"
+#include "exec/protocol.hpp"
 
 int main() {}

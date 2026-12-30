@@ -314,7 +314,11 @@ describes.
 | `modules/exec/exec.cppm:130-171` | Capacity, handle and source | The caller chooses counts and five operation sizes. A handle identifies its loop, position and generation. Each source describes a wait without moving the receiver into the loop. |
 | `modules/exec/exec.cppm:172-202` | Registration and dispatch | The owner loans descriptors and delegates process and folder watches to the loop. The safety timer has its own slot. |
 | `modules/exec/exec.cppm:203-239` | Shared wakeups | Each follower has its own page and wait identity. The loop owns the receive end and retires it on replacement. |
-| `modules/exec/exec.cppm:240-262` | Helper submission | One caller-owned context stays live until completion. Only the implementation sees the engine. |
+| `modules/exec/exec.cppm:240-261` | Helper submission | One caller-owned context stays live until completion. Only the implementation sees the engine. |
+| `modules/exec/exec.cppm:262-284` | Publishing a wake | The caller supplies a lookup over a bounded set of slots. A full socket counts as a wake. The caller advances its progress record only if the entire pass succeeds. |
+| `modules/exec/exec.cppm:285-312` | Recovery checks | Each source tracks whether a confirmed change still lacks a wake. The first deadline reports a late publication or starts the grace period. The next detects a lost wake unless the reader heard one. |
+| `modules/exec/bell.cpp:1-30` | One send | The socket send is nonblocking and suppresses the broken-pipe signal. Only an interrupted call spends the retry budget. |
+| `modules/exec/bell.cpp:31-62` | Publication order | A full fence precedes even the first lookup. A missing or stale endpoint leaves the pass incomplete while other readers still get a wake. Only the observed stamp can be cleared. |
 | `modules/exec/include/cpp-core/exec.hpp:1-36` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. A stop can wake a const source from another thread. |
 | `modules/exec/include/cpp-core/exec.hpp:37-73` | Delivery and connection | A stop before start leaves the slot free. Completion detaches the callback before handing control to the receiver. |
 | `tests/exec_test.cpp:1-59` | Receiver and composition | A chain rearms one place inside a join. A 4 KiB capture remains in caller storage. A stale ticket cannot finish the second wait. |
@@ -362,7 +366,7 @@ describes.
 | `tests/loop_test.cpp:1012-1078` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
 | `tests/loop_test.cpp:1079-1128` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
 | `tests/loop_test.cpp:1129-1173` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
-| `tests/loop_test.cpp:1174-1306` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. The same executable runs the shared notification cases. |
+| `tests/loop_test.cpp:1174-1307` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. The same executable runs the shared notification and publisher cases. |
 | `tests/exec/notifications.hpp:1-52` | Shared fixtures and cancellation | A stopped receiver in the first sweep satisfies a blocking dispatch without consuming an unrelated timer. |
 | `tests/exec/notifications.hpp:53-126` | Draining and lifetime | A queued batch wakes a receiver once. An unconnected socket cannot replace the bell. Stale stamps and old keys leave later registrations intact. |
 | `tests/exec/notifications.hpp:127-194` | Shutdown and setup faults | A callback can close with pending work. The helper keeps its context until return. Failing to create the second socket pair or launch the helper releases the descriptors. |
@@ -370,6 +374,10 @@ describes.
 | `tests/exec/notifications.hpp:268-346` | Reentrant work and ownership | Both threads count heap requests around consecutive jobs. Replacing a borrowed descriptor fails. Repeated replacement with a pending read leaves only the last bell active. |
 | `tests/exec/notifications.hpp:347-432` | Shared dispatch | The first callback can end a later wait and rearm itself. Registration leaves queued rings for the loop. The second check sees news that arrived during registration. |
 | `tests/exec/notifications.hpp:433-504` | Cancellation and delivery | Rearming a later follower skips the current batch. Only the owner delivers results. A queued ring wakes two followers and preserves their separate page lifetimes. |
+| `tests/exec/protocol.hpp:1-78` | Publisher fixture and visibility model | A small publisher records the latest completed pass. The model delays the visibility of an unfenced store on either side and uses the real registration and send paths. |
+| `tests/exec/protocol.hpp:79-133` | Send faults | The Linux wrapper interrupts, rearms or discards a wake. A discarded wake becomes a loss only at the second deadline. |
+| `tests/exec/protocol.hpp:134-183` | Alternate sender and ordering | Another sender can cover a failed publication. Omitting either fence or the second observation admits a missed wake. A full blocking socket still returns promptly. |
+| `tests/exec/protocol.hpp:184-250` | Lifetime and independent progress | A stale page fails the pass. A second source needs only two counters. With the default broken-pipe action a publisher survives a closed peer and wakes the next one. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 

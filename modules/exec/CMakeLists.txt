@@ -2,7 +2,7 @@ find_package(stdexec CONFIG REQUIRED)
 find_package(boost_asio CONFIG REQUIRED)
 
 add_library(cpp-core-exec STATIC)
-target_sources(cpp-core-exec PRIVATE loop.cpp)
+target_sources(cpp-core-exec PRIVATE loop.cpp bell.cpp)
 # Isolate the patched reactor from a consumer's own inline definitions.
 set_source_files_properties(
   loop.cpp

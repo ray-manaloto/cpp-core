@@ -40,6 +40,7 @@ import citations
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AUDIT_DIR = REPO_ROOT / "docs" / "cxx26-features-audit"
 BASELINE = AUDIT_DIR / "citations.json"
+TEST_BASELINE = AUDIT_DIR / "test-citations.json"
 
 
 def line_hash(line: str) -> str:
@@ -81,10 +82,14 @@ def current_citations() -> dict[str, list[str]]:
     return {name: sorted(values) for name, values in sorted(grouped.items())}
 
 
-def render(anchors: dict[str, dict[str, str]]) -> str:
-    """The baseline, rendered. The order is fixed, so the diff is readable."""
+def render(anchors: dict[str, dict[str, str]]) -> tuple[str, str]:
+    """Keep each generated file below the size limit, with one digest per line."""
+    sources, tests = {}, {}
+    for name, lines in sorted(anchors.items()):
+        group = tests if name.startswith("tests/") else sources
+        group[name] = dict(sorted(lines.items(), key=lambda item: int(item[0])))
     payload = {
-        "schema": 1,
+        "schema": 2,
         "what_this_is": (
             "The audit's claims about the code: every citation it makes, and what every "
             "source line those citations name says. A citation that has drifted off the code "
@@ -96,20 +101,31 @@ def render(anchors: dict[str, dict[str, str]]) -> str:
         "file_count": len(anchors),
         "line_count": sum(len(lines) for lines in anchors.values()),
         "citations": current_citations(),
-        "files": {
-            name: dict(sorted(lines.items(), key=lambda item: int(item[0])))
-            for name, lines in sorted(anchors.items())
-        },
+        "files": sources,
+        "test_files": TEST_BASELINE.name,
     }
-    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    return (
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        json.dumps(tests, indent=2, ensure_ascii=False) + "\n",
+    )
 
 
 def load() -> dict:
-    if not BASELINE.exists():
-        return {}
     try:
-        return json.loads(BASELINE.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        data = json.loads(BASELINE.read_text(encoding="utf-8"))
+        # Read the old format as well so the first write still reports drift.
+        if data.get("schema") == 2:
+            tests = json.loads(TEST_BASELINE.read_text(encoding="utf-8"))
+            if (
+                data.get("test_files") != TEST_BASELINE.name
+                or not isinstance(tests, dict)
+                or any(not name.startswith("tests/") for name in tests)
+                or any(name.startswith("tests/") for name in data["files"])
+            ):
+                return {}
+            data["files"].update(tests)
+        return data
+    except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
 
@@ -141,10 +157,12 @@ def write() -> int:
             print(f"  drift: {line}")
     else:
         print("nothing has drifted since the last baseline")
-    BASELINE.write_text(render(anchors), encoding="utf-8")
+    sources, tests = render(anchors)
+    TEST_BASELINE.write_text(tests, encoding="utf-8")
+    BASELINE.write_text(sources, encoding="utf-8")
     lines = sum(len(values) for values in anchors.values())
     print(
-        f"wrote {BASELINE.relative_to(REPO_ROOT)}: "
+        f"wrote {BASELINE.relative_to(REPO_ROOT)} and {TEST_BASELINE.name}: "
         f"{len(citations.all_citations())} citations, {lines} cited lines, {len(anchors)} files"
     )
     return 0
@@ -159,6 +177,9 @@ def check() -> int:
         )
         return 1
     baseline = load()
+    if baseline.get("schema") != 2:
+        print("problem: incomplete citation files - run `mise run audit:anchor`")
+        return 1
     known = baseline.get("files", {})
     all_citations = citations.all_citations()
 
