@@ -14,6 +14,10 @@ if(NOT CPP_CORE_COMPONENTS)
 endif()
 set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
 set(VCPKG_MANIFEST_FEATURES ${CPP_CORE_COMPONENTS})
+option(CPP_CORE_BENCHMARKS "Build the event loop benchmark in bench/" OFF)
+if(CPP_CORE_BENCHMARKS)
+  list(APPEND VCPKG_MANIFEST_FEATURES benchmarks)
+endif()
 
 project(cpp-core VERSION 0.1.0 LANGUAGES CXX)
 
@@ -45,6 +49,9 @@ endif()
 
 if(cpp_core_DEVELOPER_MODE)
   include(cmake/dev-mode.cmake)
+endif()
+if(CPP_CORE_BENCHMARKS)
+  add_subdirectory(bench)
 endif()
 
 # The string catalog: the IDs of the log messages of the application and of the tests.

@@ -17,6 +17,10 @@
         "stdexec",
         { "name": "boost-asio", "default-features": false }
       ]
+    },
+    "benchmarks": {
+      "description": "The event loop benchmark in bench/",
+      "dependencies": ["benchmark"]
     }
   }
 }
