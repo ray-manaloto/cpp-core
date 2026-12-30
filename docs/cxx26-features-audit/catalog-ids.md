@@ -15,7 +15,7 @@ JSON and the XML.
 The ID ends up in the log line's tag field:
 
 ```text
-07:01:52.811080209 [51816462] app.cpp:28 LOG_INFO  cpp-core [cpp_core id=1 mod=0] compile-time formatted: the answer is 42
+07:01:52.811080209 [51816462] app.cpp:30 LOG_INFO  cpp-core [cpp_core id=1 mod=0] compile-time formatted: the answer is 42
 ```
 
 **BUILD-6** asked: *are the IDs stable across compilers?* `nm` output depends on the compiler's
@@ -255,15 +255,15 @@ and the same formula in `stable_msg_key`, `:744-745`). Two consequences:
 - **The module ID has a ceiling.** `check_module_limit` enforces `module_id_max`, 127 by default
   (`gen_str_catalog.py:719-724`). This project has one module.
 - **The identifiers are traced from the source to the queue.** Part 20 read the whole catalog path
-  line by line, and the chain is: the three `CIB_*` calls in `src/app.cpp:27-30` name the
-  messages; `CIB_LOG_MODULE("cpp_core")` (`src/app.cpp:21`) names the module; the format string
+  line by line, and the chain is: the three `CIB_*` calls in `src/app.cpp:29-33` name the
+  messages; `CIB_LOG_MODULE("cpp_core")` (`src/app.cpp:23`) names the module; the format string
   and the argument types become the message's **type**
-  (`include/cpp-core/logging/cib_quill.hpp:89-105`), so the text never reaches the payload; the
+  (`include/cpp-core/logging/cib_quill.hpp:103-122`), so the text never reaches the payload; the
   module name is kept in a `static constexpr` so that its characters have static storage duration
-  (`include/cpp-core/logging/cib_quill.hpp:108-116`); and the two IDs are looked up at run time
-  (`include/cpp-core/logging/cib_quill.hpp:139-140`) and attached to the message as a **tag**
-  (`include/cpp-core/logging/cib_quill.hpp:146-148`) - `cpp_core id=<n> mod=<n>` - which the
-  pattern prints as `[%(tags)]` (`src/logging/quill_logger.cpp:33-35`). The IDs are the only
+  (`include/cpp-core/logging/cib_quill.hpp:125-135`); and the two IDs are looked up at run time
+  (`include/cpp-core/logging/cib_quill.hpp:163-164`) and attached to the message as a **tag**
+  (`include/cpp-core/logging/cib_quill.hpp:172-176`) - `cpp_core id=<n> mod=<n>` - which the
+  pattern prints as `[%(tags)]` (`src/logging/quill_logger.cpp:35-38`). The IDs are the only
   identification of the message that goes onto the queue.
 
 ## The method

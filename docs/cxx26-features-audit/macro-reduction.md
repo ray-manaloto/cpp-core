@@ -15,7 +15,7 @@ and template metaprogramming?
 cpp-core defines **no macros of its own** (verified: `#define` appears nowhere in `src/`,
 `include/`, `modules/`, `tests/`, `cmake/` or `CMakeLists.txt`). The entire macro surface of the
 project is **four invocations** of Intel's `CIB_*` macros, all in one file
-(`src/app.cpp:21,28,29,30`):
+(`src/app.cpp:23,30,31-32,33`):
 
 ```cpp
 CIB_LOG_MODULE("cpp_core");
@@ -121,7 +121,7 @@ static_assert(data::N == sizeof...(args),
               "specifiers and arguments.");
 ```
 
-(`stdx/ct_format.hpp:416-418`). In `src/app.cpp:27-28`, `answer` is `constexpr`, so it is folded
+(`stdx/ct_format.hpp:416-418`). In `src/app.cpp:29-30`, `answer` is `constexpr`, so it is folded
 into the string and the *type* of the message is what the catalog tooling sees.
 
 ### Step 4 - the call is an ordinary function template (`log/log.hpp:54-58`)
@@ -138,7 +138,7 @@ static auto log(TArgs &&...args) -> void {
 `Env` carries the level and the module name in its type; `get_config<Env, Ts...>()`
 (`log/log.hpp:44-52`) selects the implementation.
 
-### Step 5 - the project's implementation (`include/cpp-core/logging/cib_quill.hpp:127-163`)
+### Step 5 - the project's implementation (`include/cpp-core/logging/cib_quill.hpp:148-196`)
 
 ```cpp
 struct quill_config {
@@ -182,7 +182,7 @@ ends up in the payload.
 `CIB_LOG_MODULE("cpp_core")` declares a `cib_log_env_t` in the enclosing namespace that **shadows**
 the global alias `using cib_log_env_t = stdx::env<>;` (`log/env.hpp:6`). The module name
 `stdx::shrink<"cpp_core">()` becomes part of the environment type, and the catalog tooling reads
-it back out (`cib_quill.hpp:108-116`).
+it back out (`cib_quill.hpp:125-135`).
 
 ## 2. Which steps are impossible without a macro - and which are not
 
@@ -261,7 +261,7 @@ ever grows a second macro-free logging idiom, option (c) is the way to converge.
 `std::source_location::current()` used in a default argument returns the **call site's** location,
 which is exactly the trick the module path already uses with the defaulted
 `__builtin_FILE` / `__builtin_LINE` / `__builtin_FUNCTION` parameters
-(`modules/logging/logging.cppm:64-83, 101-105`).
+(`modules/logging/logging.cppm:71-92, 113-118`).
 
 The module path cannot use `std::source_location` because its interface must not name
 `<source_location>`. **The cib path has no such restriction** - `include/cpp-core/logging/cib_quill.hpp`
@@ -278,8 +278,8 @@ doing when the build lane reopens, and it is not worth a macro-reduction project
 path line by line. **The catalog path carries no function name at all.**
 `quill::Logger::log_statement_runtime_metadata` takes the function name as its **fourth**
 parameter (`quill/Logger.h:427-433`), and the module path passes the real one
-(`src/logging/quill_logger.cpp:117-118`: `file, function`). The catalog path passes an **empty
-string** (`include/cpp-core/logging/cib_quill.hpp:157-159`: `file, ""`).
+(`src/logging/quill_logger.cpp:125-127`: `file, function`). The catalog path passes an **empty
+string** (`include/cpp-core/logging/cib_quill.hpp:189-192`: `file, ""`).
 
 The cause is upstream: cib's `CIB_LOG` hands the customization point only the file and the line
 (`log/log.hpp:63-64`):
@@ -291,7 +291,7 @@ The cause is upstream: cib's `CIB_LOG` hands the customization point only the fi
 
 There is no function name in the interface, so there is none to pass. **No visible effect today** -
 the project's pattern prints `%(short_source_location)`, not `%(caller_function)`
-(`src/logging/quill_logger.cpp:33-35`) - but quill's `%(caller_function)` attribute would show the
+(`src/logging/quill_logger.cpp:35-38`) - but quill's `%(caller_function)` attribute would show the
 module path's function and nothing at all for the catalog path.
 
 `std::source_location::current()` carries the function name as well as the file and the line, so
@@ -346,7 +346,7 @@ headers. `stdx/ct_format.hpp` adds `<algorithm>`, fmt and Boost.MP11.
 
 The module interface's global module fragment is attached to the global module, and a standard
 header included there collides with the importing translation unit's own standard headers (the
-errors are quoted at `modules/logging/logging.cppm:9-19`: GCC's "redefinition of 'constexpr bool
+errors are quoted at `modules/logging/logging.cppm:9-22`: GCC's "redefinition of 'constexpr bool
 std::__is_constant_evaluated()'" and Clang's "type alias template redefinition with different
 types ('std::__promote_t')"). **So `stdx` cannot be used inside the module interface, and with it
 goes the idea of replacing the hand-rolled scanner with Intel's constexpr formatter.**
@@ -398,6 +398,6 @@ Three small, worthwhile things, in order:
    symbols if the calls are written macro-free? The mangling of the specializations is unaffected
    in theory, but this needs a measurement.
 3. Would `std::format_string<Args...>` accept the format strings the project uses today? The
-   module's scanner rejects named arguments and a bare `}` (`format.hpp:239-241, 270`), and
+   module's scanner rejects named arguments and a bare `}` (`format.hpp:294-296, 325`), and
    `std::format_string` rejects a few things the hand-rolled scanner accepts. The two dialects are
    not identical, and the difference has to be enumerated before any switch.

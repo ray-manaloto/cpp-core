@@ -49,8 +49,8 @@ Two more things fall out of the same source.
 **The size-first pattern.** Intel computes the output size at compile time
 (`constexpr auto sz = fmt::formatted_size(fmtstr, s);`, `ct_format.hpp:341`) and then formats into a
 buffer of exactly that size. The module does the opposite: it formats into a fixed 2,048-byte
-buffer (`format.hpp:154-206`) and **truncates silently** - `append` drops whatever does not fit
-(`format.hpp:154-168`). So the module can produce a log line that ends mid-word with no indication
+buffer (`format.hpp:207-260`) and **truncates silently** - `append` drops whatever does not fit
+(`format.hpp:207-221`). So the module can produce a log line that ends mid-word with no indication
 that it did.
 
 **What a hand-rolled scanner looks like when someone writes one on purpose.** `stdx`'s freestanding
@@ -87,9 +87,9 @@ difference.
 
 > | Project's `format_double` implementation | Only declaration seen in `internal.hpp`; definition in `quill_logger.cpp` (not read). |
 
-It is now read. The declaration is `include/cpp-core/logging/internal.hpp:52-53`; the definition is
-`src/logging/quill_logger.cpp:121-167`; it uses `std::snprintf` with `%f`, `%e`, `%E`, `%g` and `%G`;
-and it treats `'f'` and the default alike (`quill_logger.cpp:131-137`). Part 6's verdict - that no
+It is now read. The declaration is `include/cpp-core/logging/internal.hpp:57-58`; the definition is
+`src/logging/quill_logger.cpp:130-183`; it uses `std::snprintf` with `%f`, `%e`, `%E`, `%g` and `%G`;
+and it treats `'f'` and the default alike (`quill_logger.cpp:141-149`). Part 6's verdict - that no
 Intel facility replaces it - stands, and is now resting on the source rather than on the
 declaration.
 
@@ -102,10 +102,10 @@ installed quill 13.1.0 headers.
 
 | | Evidence |
 |---|---|
-| **The logger is created exactly once, thread-safely** | `quill_logger()` uses a function-local static with an initializer (`quill_logger.cpp:83-91`); the initialization is done once, and concurrent callers block until it is done ([stmt.dcl]) |
-| **The backend is started inside that initializer and stopped at exit** | `quill::Backend::start()` (`quill_logger.cpp:85`) registers `std::atexit([]() { Backend::stop(); })` (`quill/Backend.h:170-175`); quill's own comment is "always call stop on destruction to log everything" (`Backend.h:68-70`). So the project does not have to stop quill, and messages queued before `main` returns are not lost |
+| **The logger is created exactly once, thread-safely** | `quill_logger()` uses a function-local static with an initializer (`quill_logger.cpp:86-95`); the initialization is done once, and concurrent callers block until it is done ([stmt.dcl]) |
+| **The backend is started inside that initializer and stopped at exit** | `quill::Backend::start()` (`quill_logger.cpp:88`) registers `std::atexit([]() { Backend::stop(); })` (`quill/Backend.h:170-175`); quill's own comment is "always call stop on destruction to log everything" (`Backend.h:68-70`). So the project does not have to stop quill, and messages queued before `main` returns are not lost |
 | **The level threshold is atomic** | `_log_level` is `std::atomic<LogLevel>` (`quill/core/LoggerBase.h:224`), read and written with relaxed ordering (`LoggerBase.h:135`, `:149`). `set_level()` from any thread is race-free |
-| **The project's level round-trip is exact** | `trace → TraceL2 → trace`, `debug → Debug → debug`, `info → Info → info`, `warning → Warning → warning`, `error → Error → error`, `critical → Critical → critical` (`quill_logger.cpp:37-79`) |
+| **The project's level round-trip is exact** | `trace → TraceL2 → trace`, `debug → Debug → debug`, `info → Info → info`, `warning → Warning → warning`, `error → Error → error`, `critical → Critical → critical` (`quill_logger.cpp:40-82`) |
 | **`set_log_level` cannot be given `Backtrace`** | quill refuses it (`LoggerBase.h:144-147`), and the project never maps to it |
 
 ### The two hazards
@@ -119,14 +119,14 @@ installed quill 13.1.0 headers.
 
 `flush_log()` blocks the calling thread until the backend has processed the flush
 (`Logger.h:604`), and it is the project's **public API**: `com::rsm::logging::flush()`
-(`logging.cppm:89`) says nothing about the constraint. The project's own `main()` calls it from
+(`logging.cppm:98`) says nothing about the constraint. The project's own `main()` calls it from
 `main`, not from a destructor (`src/main.cpp:15`), so **there is no bug today** - the hazard is for a
 *consumer* of the library, who cannot see quill's warning. That is **QUIL-9**.
 
 **Hazard 2 - the two paths format in different places, and only one of them is documented as such.**
 Part 13's last section has the detail: the module path formats on the **calling** thread
-(`logging.cppm:110-112`) and then copies the message into a `std::string`
-(`quill_logger.cpp:118`), so each message costs one copy of its bytes on the calling thread - plus
+(`logging.cppm:124-127`) and then copies the message into a `std::string`
+(`quill_logger.cpp:126-127`), so each message costs one copy of its bytes on the calling thread - plus
 a heap allocation for any message longer than the small-string threshold, which is 22 characters on
 libc++ and 15 on libstdc++ (part 18, section 4); the
 catalog path queues the arguments and lets the backend format them. The root README's "What the two
@@ -135,7 +135,7 @@ paths share → Threading" says only the second.
 ### One thing that is a policy defect, not a race
 
 **DEF-1 is not a data race.** The threshold is atomic and correct; the module path simply never asks
-(`quill_logger.cpp:117-118` calls `log_statement_runtime_metadata` directly, where quill's own
+(`quill_logger.cpp:125-127` calls `log_statement_runtime_metadata` directly, where quill's own
 wrappers call `should_log_statement` first - `LogMacros.h:404`, `LogFunctions.h:75`). The backend
 then filters against each **sink**'s threshold, whose default is `TraceL3`
 (`quill/sinks/Sink.h:279`) - so everything is written. The fix is the three lines DEF-1 describes,
@@ -144,7 +144,7 @@ and it needs no synchronisation.
 ### A minor asymmetry
 
 `from_quill_level` maps quill's `Notice` to the project's `info`, and `TraceL3`/`TraceL1` to
-`trace` (`quill_logger.cpp:57-79`). So a level set through **quill's** API - not through
+`trace` (`quill_logger.cpp:60-82`). So a level set through **quill's** API - not through
 `set_level()` - comes back as the nearest project level. The project's own round-trip is exact, so
 this only matters if a consumer mixes the two APIs.
 
@@ -193,7 +193,7 @@ So a test translation unit would become:
 ```cpp
 import com.rsm.logging;
 import ut;          // which imports std
-#include <cstdio>   // tests/logging_test.cpp:13-15
+#include <cstdio>   // tests/logging_test.cpp:11-14
 #include <string>
 #include <unistd.h>
 ```
@@ -260,7 +260,7 @@ goes looking for a fmt-side fix that has been in place since 2023.
 | QUIL-9 (new) | - | the public `flush()` needs quill's static-destructor caveat, or a safe implementation |
 | DEF-1 | "a bug, three lines at each of two call sites" | confirmed, and confirmed to be a **policy** defect rather than a race: the threshold is atomic, and it is the *sink* threshold (default `TraceL3`) that ends up filtering |
 | the upstream watch | fmt#3403 listed | fmt#3403 **closed**; LWG4531 **WP**; the other three unchanged |
-| part 6's `format_double` row | "not read" | read: `src/logging/quill_logger.cpp:121-167`, `snprintf`-based, `'f'` and the default alike |
+| part 6's `format_double` row | "not read" | read: `src/logging/quill_logger.cpp:130-183`, `snprintf`-based, `'f'` and the default alike |
 | the fmt decision | fmt over `std::format`, on the evidence | **corroborated independently** by Intel's own `stdx`, which is built on `FMT_COMPILE` |
 
 ## The method

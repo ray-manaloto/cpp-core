@@ -843,7 +843,7 @@
       "section_title": "quill's runtime formatting (QUIL)",
       "settled_by": "a compile",
       "state": "open",
-      "title": "Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:67`)? If it will,..."
+      "title": "Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:75-76`)? If it will,..."
     },
     {
       "category": "run",
