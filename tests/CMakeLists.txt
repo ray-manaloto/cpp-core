@@ -38,6 +38,7 @@ if(TARGET cpp-core::exec)
         epoll_ctl
         inotify_add_watch
         poll
+        pthread_create
         read
         realpath
         __realpath_chk

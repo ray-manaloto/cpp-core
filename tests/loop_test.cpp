@@ -9,6 +9,7 @@ import com.rsm.exec;
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cpp-core/exec.hpp>
@@ -57,6 +58,8 @@ thread_local int poll_failure{};
 thread_local int folder_failure{};
 thread_local int change_after_read = -1;
 thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
+thread_local bool refuse_worker{};
+thread_local int fail_pair_number{};
 thread_local int realpath_failure{};
 thread_local bool realpath_long_name{};
 thread_local bool watch_signal_reset{}, saw_signal_reset{},
@@ -78,6 +81,9 @@ extern "C" {
 int __real_epoll_ctl(int, int, int, epoll_event*);
 int __real_inotify_add_watch(int, char const*, std::uint32_t);
 int __real_poll(pollfd*, nfds_t, int);
+using thread_entry = void* (*)(void* arg);
+int __real_pthread_create(pthread_t*, pthread_attr_t const*, thread_entry,
+                          void*);
 ssize_t __real_read(int, void*, std::size_t);
 char* __real_realpath(char const*, char*);
 char* __real___realpath_chk(char const*, char*, std::size_t);
@@ -163,8 +169,13 @@ int __wrap_sigaction(int signum, struct sigaction const* act,
   }
   return rc;
 }
+int __wrap_pthread_create(pthread_t* thread, pthread_attr_t const* attributes,
+                          thread_entry start, void* arg) {
+  return refuse_worker ? EAGAIN
+                       : __real_pthread_create(thread, attributes, start, arg);
+}
 int __wrap_socketpair(int domain, int type, int protocol, int* fds) {
-  if (refuse_socketpair) {
+  if (refuse_socketpair || (fail_pair_number && !--fail_pair_number)) {
     errno = EMFILE;
     return -1;
   }
@@ -1318,5 +1329,9 @@ suite loop_tests = [] {
 #endif
       };
 };
+
 }  // namespace
+
+#include "exec/notifications.hpp"
+
 int main() {}

@@ -349,6 +349,7 @@ if(_component STREQUAL "exec")
       "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt"
       "${CMAKE_CURRENT_LIST_DIR}/../exec_test.cpp"
       "${CMAKE_CURRENT_LIST_DIR}/../loop_test.cpp"
+      "${CMAKE_CURRENT_LIST_DIR}/../exec"
     DESTINATION "${_consumer_src}/suite"
   )
   file(
