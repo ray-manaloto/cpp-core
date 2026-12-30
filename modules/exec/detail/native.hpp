@@ -1,5 +1,27 @@
 #pragma once
 
+#ifdef __linux__
+// The owner unblocks its signal. Forward it to a private nonblocking
+// counter, keeping both the handler and a forked child off the loop state.
+struct signal_target {
+  pid_t process{};
+  int fd{-1};
+};
+static_assert(std::atomic<signal_target>::is_always_lock_free);
+constinit std::atomic<signal_target> signal_targets[NSIG]{};
+
+void notify_signal(int number) noexcept {
+  auto saved = errno;
+  auto target = signal_targets[number].load();
+  if (target.process == ::getpid()) {
+    eventfd_t one = 1;
+    while (::write(target.fd, &one, sizeof(one)) < 0 && errno == EINTR) {
+    }
+  }
+  errno = saved;
+}
+#endif
+
 // Dispatch one kernel event at a time. User code can detach a handle, close
 // it, and immediately register another one while its callback is running.
 struct kernel {
@@ -10,12 +32,7 @@ struct kernel {
   };
   owned_fd fd;
   owned_fd signal_source;
-  int number{};
-#if defined(__linux__)
-  bool restore{};
-#elif defined(__APPLE__)
-  struct sigaction previous{};
-#endif
+  dedicated_signal owned_signal;
 
   auto init() noexcept -> bool {
 #ifdef __linux__
@@ -82,25 +99,23 @@ struct kernel {
 
   auto listen_signal(int value, unsigned index) noexcept -> error {
     if (!value) return error::none;
-    if (value == SIGKILL || value == SIGSTOP) return error::bad_handle;
+    if (auto e = owned_signal.acquire(value); e != error::none) {
+      return e;
+    }
+    struct sigaction action{};
+    sigemptyset(&action.sa_mask);
 #ifdef __linux__
-    // Keep the process action untouched. The helper inherits this thread's
-    // mask. Other threads must also block a process-directed signal.
-    sigset_t mask{}, old{};
-    sigemptyset(&mask);
-    if (sigaddset(&mask, value) || ::pthread_sigmask(SIG_BLOCK, &mask, &old))
-      return error::bad_handle;
-    restore = !sigismember(&old, value);
-    number = value;
-    signal_source.fd = ::signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+    signal_source.fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (signal_source.fd < 0 || !set(signal_source.fd, index, 0, read))
       return io_error();
+    signal_targets[value].store({::getpid(), signal_source.fd});
+    action.sa_handler = notify_signal;
+    action.sa_flags = SA_RESTART;
 #elif defined(__APPLE__)
-    struct sigaction action{};
     action.sa_handler = SIG_IGN;
-    sigemptyset(&action.sa_mask);
-    if (::sigaction(value, &action, &previous)) return error::bad_handle;
-    number = value;
+#endif
+    if (::sigaction(value, &action, nullptr)) return error::bad_handle;
+#ifdef __APPLE__
     struct kevent change{};
     EV_SET(&change, value, EVFILT_SIGNAL, EV_ADD | EV_CLEAR, 0, 0,
            reinterpret_cast<void*>(static_cast<uintptr_t>(index)));
@@ -110,37 +125,23 @@ struct kernel {
   }
   auto read_signal() noexcept -> bool {
 #ifdef __linux__
-    signalfd_siginfo info{};
+    eventfd_t count{};
     ssize_t n;
     do {
-      n = ::read(signal_source.fd, &info, sizeof(info));
+      n = ::read(signal_source.fd, &count, sizeof(count));
     } while (n < 0 && errno == EINTR);
-    return n == sizeof(info);
+    return n == sizeof(count);
 #else
     return true;
 #endif
   }
   ~kernel() { release_signal(); }
   void release_signal() noexcept {
-    if (!number) return;
+    owned_signal.release([&] {
 #ifdef __linux__
-    if (restore) {
-      while (signal_source.fd >= 0 && read_signal()) {
-      }
-      sigset_t mask{};
-      sigemptyset(&mask);
-      sigaddset(&mask, number);
-      ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr);
-    }
-#elif defined(__APPLE__)
-    sigset_t mask{}, old{};
-    sigemptyset(&mask);
-    sigaddset(&mask, number);
-    const bool blocked = ::pthread_sigmask(SIG_BLOCK, &mask, &old) == 0;
-    ::sigaction(number, &previous, nullptr);
-    if (blocked) ::pthread_sigmask(SIG_SETMASK, &old, nullptr);
+      signal_targets[owned_signal.number].store({});
 #endif
-    number = 0;
+    });
   }
 };
 

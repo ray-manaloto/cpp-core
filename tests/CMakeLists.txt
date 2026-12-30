@@ -31,9 +31,9 @@ if(TARGET cpp-core::exec)
         posix_memalign
         epoll_ctl
         inotify_add_watch
+        open
         poll
         pthread_create
-        pthread_sigmask
         read
         realpath
         send

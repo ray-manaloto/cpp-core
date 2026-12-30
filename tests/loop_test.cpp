@@ -2,6 +2,7 @@ import com.rsm.exec;
 
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -14,6 +15,7 @@ import com.rsm.exec;
 #include <climits>
 #include <cpp-core/exec.hpp>
 #include <csignal>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -25,7 +27,6 @@ import com.rsm.exec;
 #ifdef __APPLE__
 #include <sys/event.h>
 #elif defined(__linux__)
-#include <pthread.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #endif
@@ -52,9 +53,15 @@ namespace {
 thread_local int refuse_descriptor = -1;
 thread_local int refusal = EBADF;
 thread_local int refuse_watch{};
+thread_local int watch_error = ENOSPC;
+thread_local char const* replace_after_watch{};
 thread_local bool overflow{};
 thread_local com::rsm::exec::execution::inplace_stop_source* stop_after_read{};
+thread_local unsigned fail_reserve{};
+thread_local int reserve_error{};
 thread_local int poll_failure{};
+thread_local com::rsm::exec::loop::source const* replenish{};
+thread_local unsigned refills{};
 thread_local int folder_failure{};
 thread_local int change_after_read = -1;
 thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
@@ -62,17 +69,9 @@ thread_local bool refuse_worker{};
 thread_local int fail_pair_number{};
 thread_local int realpath_failure{};
 thread_local bool realpath_long_name{};
-thread_local bool watch_signal_reset{}, saw_signal_reset{}, changed_action{},
+thread_local bool watch_signal_reset{}, saw_signal_reset{},
     signal_blocked_during_reset{}, raise_during_reset{};
-void observe_signal_restore() {
-  sigset_t current{};
-  saw_signal_reset = true;
-  signal_blocked_during_reset =
-      ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 &&
-      sigismember(&current, SIGUSR1) == 1;
-  if (signal_blocked_during_reset && raise_during_reset)
-    ::pthread_kill(::pthread_self(), SIGUSR1);
-}
+thread_local void (*previous_action)(int) = nullptr;
 char* fake_realpath(char* resolved) {
   if (realpath_failure != 0) {
     errno = realpath_failure;
@@ -89,11 +88,11 @@ char* fake_realpath(char* resolved) {
 extern "C" {
 int __real_epoll_ctl(int, int, int, epoll_event*);
 int __real_inotify_add_watch(int, char const*, std::uint32_t);
+int __real_open(char const*, int, ...);
 int __real_poll(pollfd*, nfds_t, int);
 using thread_entry = void* (*)(void* arg);
 int __real_pthread_create(pthread_t*, pthread_attr_t const*, thread_entry,
                           void*);
-int __real_pthread_sigmask(int, sigset_t const*, sigset_t*);
 ssize_t __real_read(int, void*, std::size_t);
 char* __real_realpath(char const*, char*);
 char* __real___realpath_chk(char const*, char*, std::size_t);
@@ -110,10 +109,30 @@ int __wrap_epoll_ctl(int queue, int op, int fd, epoll_event* event) {
 }
 int __wrap_inotify_add_watch(int fd, char const* path, std::uint32_t mask) {
   if (refuse_watch > 0 && --refuse_watch == 0) {
-    errno = ENOSPC;
+    errno = watch_error;
     return -1;
   }
-  return __real_inotify_add_watch(fd, path, mask);
+  auto const wd = __real_inotify_add_watch(fd, path, mask);
+  if (wd >= 0 && replace_after_watch) {
+    if (::rename(replace_after_watch, path)) std::abort();
+    replace_after_watch = nullptr;
+  }
+  return wd;
+}
+int __wrap_open(char const* path, int flags, ...) {
+  if (fail_reserve && flags == (O_RDONLY | O_CLOEXEC) &&
+      std::strcmp(path, "/dev/null") == 0 && !--fail_reserve) {
+    errno = reserve_error;
+    return -1;
+  }
+  if ((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE) {
+    va_list args;
+    va_start(args, flags);
+    auto const mode = va_arg(args, mode_t);
+    va_end(args);
+    return __real_open(path, flags, mode);
+  }
+  return __real_open(path, flags);
 }
 int __wrap_poll(pollfd* fds, nfds_t count, int timeout) {
   if (poll_failure && count == 1 && timeout == 0) {
@@ -134,6 +153,13 @@ ssize_t __wrap_read(int fd, void* data, std::size_t size) {
     (void)__real_read(fd, data, size);
   }
   auto const got = __real_read(fd, data, size);
+  // Keep another wake queued after each read. Bound the producer so a
+  // regression fails the assertion instead of hanging the test process.
+  if (replenish && got == 1 && *static_cast<char*>(data) == 'w' &&
+      refills < 64) {
+    ++refills;
+    replenish->wake();
+  }
   if (got > 0 && size == 4096 && overflow) {
     overflow = false;
     inotify_event event{};
@@ -159,6 +185,11 @@ char* __wrap_realpath(char const* path, char* resolved) {
   return __real_realpath(path, resolved);
 }
 char* __wrap___realpath_chk(char const* path, char* resolved, std::size_t len) {
+  if (resolved && realpath_long_name && len < 5 + NAME_MAX + 2) {
+    realpath_long_name = false;
+    errno = ERANGE;
+    return nullptr;
+  }
   if (resolved && (realpath_failure != 0 || realpath_long_name))
     return fake_realpath(resolved);
   return __real___realpath_chk(path, resolved, len);
@@ -166,19 +197,21 @@ char* __wrap___realpath_chk(char const* path, char* resolved, std::size_t len) {
 int __wrap_sigaction(int signum, struct sigaction const* act,
                      struct sigaction* oldact) {
   int const rc = __real_sigaction(signum, act, oldact);
-  if (rc == 0 && watch_signal_reset && signum == SIGUSR1 && act) {
-    changed_action = true;
-    if (act->sa_handler == SIG_DFL) observe_signal_restore();
+  // Asio resets to default before restoring the previous handler.
+  // The native loop restores it directly. Probe the first transition.
+  if (rc == 0 && watch_signal_reset && !saw_signal_reset && signum == SIGUSR1 &&
+      act &&
+      (act->sa_handler == SIG_DFL || act->sa_handler == previous_action)) {
+    sigset_t current{};
+    bool const blocked =
+        ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 &&
+        sigismember(&current, SIGUSR1) == 1;
+    saw_signal_reset = true;
+    signal_blocked_during_reset = blocked;
+    if (blocked && raise_during_reset)
+      ::pthread_kill(::pthread_self(), SIGUSR1);
   }
   return rc;
-}
-int __wrap_pthread_sigmask(int how, sigset_t const* set, sigset_t* old) {
-  // A signalfd leaves the action untouched. Inject at the last blocked
-  // instant on this path too, just before the owner restores its mask.
-  if (watch_signal_reset && !changed_action && how == SIG_UNBLOCK && set &&
-      sigismember(set, SIGUSR1) == 1)
-    observe_signal_restore();
-  return __real_pthread_sigmask(how, set, old);
 }
 int __wrap_pthread_create(pthread_t* thread, pthread_attr_t const* attributes,
                           thread_entry start, void* arg) {
@@ -343,8 +376,9 @@ suite loop_tests = [] {
     pending unavailable(failed.after(0));
     expect(unavailable.ended(error::no_room));
     failed.signal().wake();
-    loop invalid({.signal = -1});
-    expect(invalid.status() == error::bad_handle);
+    loop invalid({.signal = -1}), oversized({.signal = INT_MAX});
+    expect(invalid.status() == error::bad_handle &&
+           oversized.status() == error::bad_handle);
   };
 
   "a missing source or a handle from a different loop is an error"_test = [] {
@@ -447,6 +481,44 @@ suite loop_tests = [] {
         expect(::sigaction(SIGUSR1, nullptr, &after) == 0 &&
                before.sa_handler == after.sa_handler);
       };
+
+  "a dedicated signal has one loop owner until close"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGUSR1) ||
+        sigaddset(&mask, SIGUSR2) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop first({.signal = SIGUSR1});
+    if (first.status() != error::none) std::abort();
+    error duplicate{}, independent{};
+    std::thread([&] {
+      loop conflict({.signal = SIGUSR1}), other({.signal = SIGUSR2});
+      duplicate = conflict.status();
+      independent = other.status();
+    }).join();
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+    expect(duplicate == error::already_waiting && independent == error::none);
+    pending wait(first.signal());
+    expect(::raise(SIGUSR1) == 0 && first.poll() == error::none &&
+           wait.ended());
+    // Dequeue the signal before closing. The first loop stays alive and
+    // keeps the process-wide signal pipe open during the handoff.
+    expect(::raise(SIGUSR1) == 0 && first.poll() == error::none);
+    pending queued(first.signal());
+    first.close();
+    expect(queued.ended(error::cancelled));
+    if (::pthread_sigmask(SIG_BLOCK, &mask, nullptr)) std::abort();
+    loop next({.signal = SIGUSR1});
+    first.close();
+    loop conflict({.signal = SIGUSR1});
+    expect(next.status() == error::none &&
+           conflict.status() == error::already_waiting);
+    pending later(next.signal());
+    expect(next.poll() == error::none && !later.out.calls);
+    next.close();
+    expect(later.ended(error::cancelled));
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+  };
 
   "a signal queued before cancellation reaches the next wait once"_test = [] {
     loop reactor({.signal = SIGUSR1});
@@ -603,7 +675,93 @@ suite loop_tests = [] {
       };
 
 #ifdef CPP_CORE_WRAP_CALLS
-  "losing even one folder notification invalidates the watch"_test = [] {
+  "a directory replaced while pinned loses its watch"_test = [] {
+    for (bool discard : {false, true}) {
+      char path[] = "/tmp/exec-pinned-XXXXXX";
+      char incoming[] = "/tmp/exec-incoming-XXXXXX";
+      if (!::mkdtemp(path) || !::mkdtemp(incoming)) std::abort();
+      int held = ::open(path, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+      if (held < 0) std::abort();
+      loop reactor({});
+      auto folder = reactor.folder(path);
+      pending first(reactor.read(folder.key));
+      overflow = discard;
+      if (::rename(incoming, path)) std::abort();
+      expect(reactor.poll() == error::none && !overflow);
+      overflow = false;
+      expect(first.ended(error::bad_handle));
+      pending again(reactor.read(folder.key));
+      expect(again.ended(error::bad_handle));
+      reactor.close();
+      ::close(held);
+      ::rmdir(path);
+    }
+  };
+
+  "registration rejects a replacement before the parent watch"_test = [] {
+    char path[] = "/tmp/exec-register-XXXXXX";
+    char incoming[] = "/tmp/exec-before-parent-XXXXXX";
+    if (!::mkdtemp(path) || !::mkdtemp(incoming)) std::abort();
+    loop reactor({});
+    replace_after_watch = incoming;
+    auto const changed = reactor.folder(path);
+    expect(!replace_after_watch && changed.result == error::bad_handle);
+    replace_after_watch = nullptr;
+    expect(reactor.folder(path).result == error::none);
+    reactor.close();
+    ::rmdir(path);
+  };
+
+  "an unreadable parent has a distinct error and frees the slot"_test = [] {
+    loop reactor({});
+    watch_error = EACCES;
+    refuse_watch = 2;
+    auto const denied = reactor.folder(".");
+    watch_error = ENOSPC;
+    expect(!refuse_watch && denied.result == error::permission_denied);
+    expect(reactor.folder(".").result == error::none);
+  };
+
+  "sibling overflow requests a rescan and keeps the watch"_test = [] {
+    char parent[] = "/tmp/exec-rescan-XXXXXX";
+    if (!::mkdtemp(parent)) std::abort();
+    int dir = ::open(parent, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    if (dir < 0 || ::mkdirat(dir, "watched", 0700) ||
+        ::mkdirat(dir, "other", 0700))
+      std::abort();
+    char path[PATH_MAX];
+    std::snprintf(path, sizeof(path), "%s/watched", parent);
+    loop reactor({});
+    auto folder = reactor.folder(path);
+    pending first(reactor.read(folder.key));
+    overflow = true;
+    if (::unlinkat(dir, "other", AT_REMOVEDIR)) std::abort();
+    heap_requests = 0;
+    count_allocations = true;
+    auto const status = reactor.poll();
+    count_allocations = false;
+    expect(status == error::none && !overflow && !heap_requests &&
+           first.ended());
+    overflow = false;
+    pending next(reactor.read(folder.key));
+    expect(!next.out.calls);
+    expect(::mkdirat(dir, "watched/entry", 0700) == 0 &&
+           reactor.poll() == error::none && next.ended());
+    reactor.close();
+    ::unlinkat(dir, "watched/entry", AT_REMOVEDIR);
+    ::unlinkat(dir, "watched", AT_REMOVEDIR);
+    ::close(dir);
+    ::rmdir(parent);
+  };
+
+  "the fortified realpath substitute respects its output size"_test = [] {
+    char output[PATH_MAX]{};
+    realpath_long_name = true;
+    auto* result = __wrap___realpath_chk(".", output, 5 + NAME_MAX + 1);
+    expect(!result && !output[0] && errno == ERANGE);
+  };
+
+  "queue overflow cannot hide a lost directory"_test = [] {
     char path[] = "/tmp/exec-overflow-XXXXXX";
     if (!::mkdtemp(path)) std::abort();
     loop reactor({});
@@ -798,6 +956,26 @@ suite loop_tests = [] {
     expect(refused && good.result == error::none);
     expect(!heap_requests) << heap_requests;
     expect(reactor.remove(good.key) == error::none);
+  };
+
+  "a wake hint returns alone and repeated wakes yield to ready I/O"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    auto const source = reactor.read(reactor.add(p.fd[0]).key);
+    pending wait(source), guard(reactor.safety_after(5000));
+    refills = 0;
+    replenish = &source;
+    source.wake();
+    auto const status = reactor.run_one();
+    auto const first = refills;
+    bool const alone = !wait.out.calls && !guard.out.calls;
+    p.send();
+    auto const polled = reactor.poll();
+    replenish = nullptr;
+    expect(status == error::none && alone);
+    expect(first > 0 && first < 64) << first;
+    expect(polled == error::none && wait.ended() && !guard.out.calls);
+    reactor.close();
   };
 
   "the wake socket can run out of descriptors after preflight"_test = [] {
@@ -1009,25 +1187,46 @@ suite loop_tests = [] {
     }
   };
 
+#ifdef CPP_CORE_WRAP_CALLS
+  "descriptor preflight distinguishes access errors from exhaustion"_test = [] {
+    pair p;
+    int const before = ::dup(p.fd[0]);
+    if (before < 0) std::abort();
+    ::close(before);
+    for (int reason : {ENOENT, EACCES, EMFILE, ENFILE, ENOMEM}) {
+      reserve_error = reason;
+      fail_reserve = 4;
+      loop refused({});
+      auto const expected = reason == EACCES || reason == ENOENT
+                                ? error::bad_handle
+                                : error::no_room;
+      expect(!fail_reserve && refused.status() == expected) << reason;
+      fail_reserve = 0;
+      int const next = ::dup(p.fd[0]);
+      expect(next == before);
+      ::close(next);
+    }
+  };
+#endif
+
   "the ninth available descriptor is sufficient for initialization"_test = [] {
     auto child = spawn();
     if (!child) {
       rlimit limit{};
       if (::getrlimit(RLIMIT_NOFILE, &limit)) _exit(2);
-      if (limit.rlim_cur > 64) limit.rlim_cur = 64;
-      if (::setrlimit(RLIMIT_NOFILE, &limit)) _exit(3);
-      int spare[64];
-      unsigned n = 0;
-      while (n < 64) {
-        int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-        if (fd < 0) break;
-        spare[n++] = fd;
+      // open returns the lowest free descriptor. The ninth one sets the
+      // boundary even when the harness passed many descriptors or left gaps.
+      std::array<int, 9> spare{};
+      for (auto& fd : spare) {
+        fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (fd < 0) _exit(4);
       }
-      if (n < 9) _exit(4);
-      for (unsigned i = 0; i < 8; ++i) ::close(spare[--n]);
+      limit.rlim_cur = static_cast<rlim_t>(spare.back()) + 1;
+      if (::setrlimit(RLIMIT_NOFILE, &limit)) _exit(3);
+      for (unsigned i = 1; i < spare.size(); ++i) ::close(spare[i]);
       loop insufficient({});
       if (insufficient.status() != error::no_room) _exit(5);
-      ::close(spare[--n]);
+      ::close(spare.front());
       loop enough({.handles = 2, .timers = 2, .signal = SIGUSR1});
       if (enough.status() != error::none) _exit(6);
       enough.close();
@@ -1311,13 +1510,13 @@ suite loop_tests = [] {
           expect(sigemptyset(&custom.sa_mask) == 0);
           custom.sa_flags = SA_RESTART;
           if (::sigaction(SIGUSR1, &custom, nullptr) != 0) std::abort();
+          custom_hits = 0;
 #ifdef CPP_CORE_WRAP_CALLS
+          previous_action = custom.sa_handler;
           watch_signal_reset = true;
           saw_signal_reset = false;
-          changed_action = false;
           signal_blocked_during_reset = false;
           raise_during_reset = (mode == 0);
-          custom_hits = 0;
 #endif
           if (mode == 0) {
             loop reactor({.signal = SIGUSR1});
@@ -1326,11 +1525,19 @@ suite loop_tests = [] {
           } else if (mode == 1) {
             loop failed({.signal = SIGUSR1, .bytes = {1, 256, 256, 256, 256}});
             expect(failed.status() == error::place_too_small);
+          } else if (mode == 3) {
+            loop reactor({.signal = SIGUSR1});
+            pending wait(reactor.signal());
+            expect(::raise(SIGUSR1) == 0);
+            reactor.close();
+            expect(wait.ended(error::cancelled) && custom_hits == 0);
           }
 #ifdef CPP_CORE_WRAP_CALLS
-          if (mode == 2) {
-            refuse_socketpair = true;
+          if (mode == 2 || mode == 4) {
+            refuse_socketpair = mode == 2;
+            refuse_worker = mode == 4;
             loop failed({.signal = SIGUSR1});
+            refuse_worker = false;
             refuse_socketpair = false;
             expect(failed.status() == error::no_room);
           }
@@ -1345,11 +1552,19 @@ suite loop_tests = [] {
           expect(::sigaction(SIGUSR1, nullptr, &now) == 0 &&
                  now.sa_handler == custom.sa_handler &&
                  (now.sa_flags & SA_RESTART));
+          loop retry({.signal = SIGUSR1});
+          pending later(retry.signal());
+          expect(retry.status() == error::none && retry.poll() == error::none &&
+                 !later.out.calls);
+          retry.close();
+          expect(later.ended(error::cancelled));
         };
         check_case(0);
         check_case(1);
+        check_case(3);
 #ifdef CPP_CORE_WRAP_CALLS
         check_case(2);
+        check_case(4);
 #endif
       };
 
