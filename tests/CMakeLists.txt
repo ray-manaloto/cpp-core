@@ -1,6 +1,50 @@
 # The tests. They use ut (https://github.com/stephenberry/ut), the same way glaze does.
 find_package(ut CONFIG REQUIRED)
 
+if(TARGET cpp-core::exec)
+  add_executable(cpp-core-exec-tests exec_test.cpp)
+  target_link_libraries(cpp-core-exec-tests PRIVATE cpp-core::exec ut::ut)
+  add_test(NAME cpp-core-exec-tests COMMAND cpp-core-exec-tests)
+  add_executable(cpp-core-loop-tests loop_test.cpp)
+  target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(CPP_CORE_SANITIZER STREQUAL "tsan" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+      # The static TSan runtime defines the same new/delete symbols as the allocation monitor.
+      target_link_options(cpp-core-loop-tests PRIVATE -shared-libsan -frtlib-add-rpath)
+    endif()
+
+    target_compile_definitions(cpp-core-loop-tests PRIVATE CPP_CORE_WRAP_CALLS=1)
+    foreach(
+      _fn
+      IN
+      ITEMS
+        malloc
+        calloc
+        realloc
+        aligned_alloc
+        posix_memalign
+        epoll_ctl
+        inotify_add_watch
+        poll
+        read
+        realpath
+        __realpath_chk
+        sigaction
+        socketpair
+        write
+    )
+      target_link_options(cpp-core-loop-tests PRIVATE "LINKER:--wrap=${_fn}")
+    endforeach()
+  endif()
+
+  add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
+  set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
+endif()
+
+if(NOT TARGET cpp-core-logging)
+  return()
+endif()
+
 # The test code is an object library, so that the string catalog tooling can scan it for the
 # messages that need a catalog ID (see cmake/catalog.cmake).
 add_library(cpp-core-test-code OBJECT logging_test.cpp)

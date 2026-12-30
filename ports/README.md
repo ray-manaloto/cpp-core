@@ -6,3 +6,26 @@ always wins over a vcpkg port of the same name, so never shadow a vcpkg port by
 accident: a shadowed library stops following the baseline pinned in `vcpkg.json`.
 
 The directory is referenced by `vcpkg-configuration.json` (`overlay-ports`).
+
+## Boost.Asio
+
+The `boost-asio` overlay tracks the [registry recipe at the project baseline](https://github.com/microsoft/vcpkg/tree/245d37306671ea67d8f313081a81aae8079f8916/ports/boost-asio).
+It preserves the existing feature switches and applies two runtime fixes.
+
+Boost.Asio 1.92.0 takes a descriptor slot before `epoll_ctl`. If registration
+fails, the descriptor never becomes open, so closing it cannot return that slot.
+`return-epoll-slot.patch` returns it on the error path and preserves the original error code.
+The special handling of files that report `EPERM` stays intact.
+
+After a fork, the inherited signal handler can write to the parent's notification
+pipe before the child calls exec. `signal-pipe-owner.patch` records the process
+that opened the pipe. Only that process can send a notification through the handler.
+Opening a replacement pipe also updates the owner.
+
+The engine uses a private Asio version namespace. This keeps the linker from
+selecting an unpatched inline definition from an application's own Asio headers.
+
+When updating the baseline, try the registry port first. Remove each patch once
+[the loop suite](../tests/loop_test.cpp) passes its regression without it on both
+compilers. Check that repeated registration failures leave room for a valid socket
+without allocating and that a child's signal cannot satisfy the parent's wait.

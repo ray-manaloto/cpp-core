@@ -6,7 +6,7 @@ description = "Run every check that does not need a compiler"
 run = "python3 scripts/verify_audit.py"
 
 [audit_index]
-alias = "audit:index"
+alias = ["audit:index", "index"]
 description = "Regenerate the audit's item registry from the Markdown"
 sources = ["scripts/audit_index.py", "docs/cxx26-features-audit/open-items.md"]
 outputs = ["docs/cxx26-features-audit/audit-index.json"]
@@ -34,7 +34,7 @@ run = "python3 scripts/verify_upstream.py"
 
 [audit_test]
 alias = "audit:test"
-description = "Break a detached scratch worktree 16 ways and check that the verifier catches each mutation"
+description = "Break a detached scratch worktree 18 ways and check that the verifier catches each mutation"
 run = "python3 scripts/test_verify_audit.py"
 
 [audit_metrics]
@@ -58,12 +58,13 @@ run = "python3 scripts/check_overlay_drift.py --network"
 
 [audit_package]
 alias = "audit:package"
-description = "Install cpp-core::logging for a built preset and verify an isolated outside consumer"
-usage = 'arg "<preset>" help="Built preset to verify (gcc16-debug, gcc16-release, p2996-debug, p2996-release)"'
+description = "Verify an isolated outside consumer of a separate or combined installation"
+usage = 'arg "<preset>" help="Built logging debug or release preset, or exec or mixed debug preset"'
 run = 'cmake -DCPP_CORE_PRESET="${usage_preset}" -P tests/consumer/check.cmake'
 
 # Run the audit checks in order. Only the detached scratch worktree is mutated.
 [audit_checks]
+alias = "checks"
 description = "Run all audit verification checks sequentially"
 run = """
 mise run verify
@@ -84,18 +85,3 @@ mise run checks
 [audit_python]
 description = "Check Python AST and debug statements"
 run = "hk check --step python-check-ast --all && hk check --step python-debug-statements --all"
-
-[index]
-description = "Regenerate the audit's item registry from the Markdown"
-sources = ["scripts/audit_index.py", "docs/cxx26-features-audit/open-items.md"]
-outputs = ["docs/cxx26-features-audit/audit-index.json"]
-run = "python3 scripts/audit_index.py --write"
-
-[checks]
-description = "Run all audit verification checks sequentially"
-run = """
-mise run verify
-mise run audit_test
-mise run audit_metrics
-mise run audit_acceptance
-"""
