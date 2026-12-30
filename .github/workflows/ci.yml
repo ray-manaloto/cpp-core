@@ -18,7 +18,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Keep a late rerun from displacing newer checks.
+  group: >-
+    ci-${{ github.run_attempt != '1' && format('retry-{0}', github.run_id) ||
+      github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

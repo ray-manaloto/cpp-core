@@ -20,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
@@ -333,8 +334,13 @@ def _clean_git_env() -> dict[str, str]:
 
 
 def _run_git(
-    repo_root: Path, *args: str, env: dict[str, str], check: bool = True
-) -> subprocess.CompletedProcess[str]:
+    repo_root: Path,
+    *args: str,
+    env: dict[str, str],
+    check: bool = True,
+    stdin: bytes | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run Git and keep its output in bytes, because a path can hold any byte but NUL."""
     with subprocess.Popen(
         ["git", "--literal-pathspecs", "-c", "core.hooksPath=/dev/null", *args],
         cwd=repo_root,
@@ -342,13 +348,12 @@ def _run_git(
         # A terminal Ctrl-C reaches the suite, which defers it during add/remove.
         # Let Git finish its own registration changes before handling that signal.
         start_new_session=True,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
     ) as process:
         try:
-            stdout, stderr = process.communicate(timeout=GIT_TIMEOUT)
+            stdout, stderr = process.communicate(stdin, timeout=GIT_TIMEOUT)
         except BaseException:
             # A checkout filter can outlive Git and continue writing into scratch.
             stop_group(process)
@@ -357,15 +362,28 @@ def _run_git(
         process.args, process.returncode, stdout, stderr
     )
     if check:
-        result.check_returncode()
+        try:
+            result.check_returncode()
+        except subprocess.CalledProcessError as error:
+            error.add_note(_message(stderr))
+            raise
     return result
+
+
+def _message(stderr: bytes) -> str:
+    return stderr.decode(errors="backslashreplace").strip()
+
+
+def _paths(output: bytes) -> list[str]:
+    """Split Git's NUL-separated paths. Python turns each one back into the same bytes."""
+    return [os.fsdecode(path) for path in output.split(b"\0") if path]
 
 
 def _git_worktree_paths(repo_root: Path, env: dict[str, str]) -> set[str]:
     result = _run_git(repo_root, "worktree", "list", "--porcelain", "-z", env=env)
     return {
         field.removeprefix("worktree ")
-        for field in result.stdout.split("\0")
+        for field in _paths(result.stdout)
         if field.startswith("worktree ")
     }
 
@@ -422,45 +440,34 @@ def _remove_entry(path: Path, *, dest_root: Path) -> None:
 
 def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
     """Mirror uncommitted edits from source into dest without writing anything in source."""
-    # Mirror staged additions/deletions into dest's index so `git ls-files` matches source.
+    # Copy the staged entries themselves: the working copy can differ or be gone. Both
+    # checkouts share one object database, so the scratch index can name the same blobs.
     cached = _run_git(
         source,
         "diff",
         "--cached",
-        "--name-status",
+        "--raw",
+        "--no-abbrev",
         "--no-renames",
         "-z",
         "HEAD",
         env=env,
     )
-    tokens = cached.stdout.split("\0")
-    index = 0
-    while index + 1 < len(tokens):
-        status = tokens[index]
-        rel = tokens[index + 1]
-        index += 2
-        if not status or not rel:
-            continue
-        src = source / rel
-        dst = dest / rel
-        if status.startswith("D"):
-            _run_git(
-                dest, "rm", "-f", "--quiet", "--ignore-unmatch", "--", rel, env=env
-            )
-        elif (
-            status.startswith("A")
-            and (src.is_symlink() or src.exists())
-            and _copy_entry(src, dst, source_root=source, dest_root=dest)
-        ):
-            _run_git(dest, "add", "-f", "--", rel, env=env)
+    fields = cached.stdout.split(b"\0")
+    entries = b""
+    for header, path in zip(fields[::2], fields[1::2], strict=False):
+        # A deleted or unmerged path has mode 0 here, which removes its entry.
+        _, mode, _, blob, _ = header.split(b" ")
+        entries += b"%s %s\t%s\0" % (mode, blob, path)
+    entries += _run_git(source, "ls-files", "--unmerged", "-z", env=env).stdout
+    if entries:
+        _run_git(dest, "update-index", "-z", "--index-info", env=env, stdin=entries)
 
     # Mirror all working-tree differences from HEAD (staged or unstaged).
     diff = _run_git(
         source, "diff", "--name-only", "--no-renames", "-z", "HEAD", env=env
     )
-    for rel in diff.stdout.split("\0"):
-        if not rel:
-            continue
+    for rel in _paths(diff.stdout):
         src = source / rel
         dst = dest / rel
         if src.is_symlink() or src.exists():
@@ -470,31 +477,39 @@ def sync_working_tree(source: Path, dest: Path, env: dict[str, str]) -> None:
 
     # Mirror intent-to-add (`git add -N`) entries that `git diff --cached` omits so
     # `git ls-files` in dest matches source.
-    source_tracked = {
-        rel
-        for rel in _run_git(source, "ls-files", "-z", env=env).stdout.split("\0")
-        if rel
-    }
-    dest_tracked = {
-        rel
-        for rel in _run_git(dest, "ls-files", "-z", env=env).stdout.split("\0")
-        if rel
-    }
+    source_tracked = set(_paths(_run_git(source, "ls-files", "-z", env=env).stdout))
+    dest_tracked = set(_paths(_run_git(dest, "ls-files", "-z", env=env).stdout))
     for rel in sorted(source_tracked - dest_tracked):
         src = source / rel
         dst = dest / rel
-        if (src.is_symlink() or src.exists()) and _copy_entry(
-            src, dst, source_root=source, dest_root=dest
+        add = ("add", "-N", "-f", "--", rel)
+        # For Git, a file behind a symlinked directory is not the entry's file.
+        behind_link = any(
+            (source / parent).is_symlink() for parent in Path(rel).parents[:-1]
+        )
+        if (
+            not behind_link
+            and (src.is_symlink() or src.exists())
+            and _copy_entry(src, dst, source_root=source, dest_root=dest)
         ):
-            _run_git(dest, "add", "-N", "-f", "--", rel, env=env)
+            _run_git(dest, *add, env=env)
+            continue
+        # `git add -N` needs a file. When it is gone, its parent can be a file or symlink
+        # by now, so give Git the name in an empty directory instead of in dest.
+        with tempfile.TemporaryDirectory(prefix="cpp-core-audit-add-") as empty:
+            stand_in = Path(empty) / rel
+            stand_in.parent.mkdir(parents=True, exist_ok=True)
+            stand_in.touch()
+            where = (f"--git-dir={dest / '.git'}", f"--work-tree={empty}")
+            _run_git(Path(empty), *where, *add, env=env)
 
     # Mirror untracked non-ignored files (the privacy scan inspects these too). Skip `.audit`
     # (which may be a symlink to a shared directory) and any unreadable or vanishing file.
     untracked = _run_git(
         source, "ls-files", "-z", "--others", "--exclude-standard", env=env
     )
-    for rel in untracked.stdout.split("\0"):
-        if not rel or rel == ".audit" or rel.startswith(".audit/"):
+    for rel in _paths(untracked.stdout):
+        if rel == ".audit" or rel.startswith(".audit/"):
             continue
         src = source / rel
         if src.is_symlink() or src.exists():
@@ -528,20 +543,32 @@ def _remove_scratch_worktree(
 ) -> None:
     # Git can remove a missing, locked registration with two --force flags.
     # Only address our exact path, never prune or edit shared Git metadata.
-    if worktree is not None:
-        args = ("worktree", "remove", "--force", "--force", str(worktree))
+    args = ("worktree", "remove", "--force", "--force", str(worktree))
+    problem = ""
+    for _ in range(2):
+        if worktree is not None:
+            try:
+                problem = _message(
+                    _run_git(repo_root, *args, env=env, check=False).stderr
+                )
+            except subprocess.TimeoutExpired:
+                # As for a nonzero exit, remove files and recheck the registration below.
+                problem = f"git worktree remove timed out after {GIT_TIMEOUT} s"
+                print(f"  note  {problem}, checking cleanup", file=sys.stderr)
+        if tmp_dir is not None and tmp_dir.exists():
+            shutil.rmtree(tmp_dir)
+        if worktree is None:
+            return
         try:
-            _run_git(repo_root, *args, env=env, check=False)
-        except subprocess.TimeoutExpired:
-            # As for a nonzero exit, remove files and recheck the registration below.
-            print(
-                "  note  git worktree remove timed out, checking cleanup",
-                file=sys.stderr,
-            )
-    if tmp_dir is not None and tmp_dir.exists():
-        shutil.rmtree(tmp_dir)
-    if worktree is not None and str(worktree) in _git_worktree_paths(repo_root, env):
-        _run_git(repo_root, *args, env=env)
+            if str(worktree) not in _git_worktree_paths(repo_root, env):
+                return
+            state = "is still registered"
+        except subprocess.SubprocessError:
+            state = "may still be registered"
+    raise RuntimeError(
+        f"the scratch worktree {worktree} {state} ({problem}). Remove it with:\n"
+        + shlex.join(("git", "-C", str(repo_root), *args))
+    )
 
 
 @contextmanager
@@ -572,7 +599,7 @@ def scratch_worktree(repo_root: Path = REPO_ROOT) -> Generator[Path]:
                     raise Interrupted(f"interrupted by signal {deferred.pop()}")
                 if result.returncode != 0:
                     raise RuntimeError(
-                        f"git worktree add failed ({result.returncode}): {result.stderr.strip()}"
+                        f"git worktree add failed ({result.returncode}): {_message(result.stderr)}"
                     )
                 sync_working_tree(repo_root, worktree, env)
                 yield worktree
@@ -648,6 +675,199 @@ def run_verifier(root: Path) -> tuple[int, str]:
         output = (stdout + stderr).decode("utf-8", errors="replace")
         return 1, f"the verifier did not finish within {VERIFIER_TIMEOUT}s\n{output}"
     return result.returncode, result.stdout + result.stderr
+
+
+def _disposable_repo(root: Path) -> tuple[Path, dict[str, str]]:
+    """Create an empty repository under `root` that no user or system Git config reaches."""
+    repo = root / "repo"
+    repo.mkdir()
+    env = _clean_git_env()
+    for cfg_var in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+        env.pop(cfg_var, None)
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_SYSTEM"] = os.devnull
+    env["LC_ALL"] = "C"  # One check reads Git's message.
+    _run_git(repo, "init", env=env)
+    _run_git(repo, "config", "user.name", "Test User", env=env)
+    _run_git(repo, "config", "user.email", "test@example.com", env=env)
+    return repo, env
+
+
+def _files(root: Path) -> dict[bytes, bytes]:
+    """Every file below `root` by its name in bytes, without Git's own files."""
+    top = os.fsencode(root)
+    return {
+        os.path.relpath(path, top): Path(os.fsdecode(path)).read_bytes()
+        for directory, _, names in os.walk(top)
+        for path in (os.path.join(directory, name) for name in names)
+        if os.path.relpath(path, top).split(os.sep.encode())[0] != b".git"
+    }
+
+
+def check_scratch_matches_source() -> list[str]:
+    """The scratch checkout has the caller's index and files, whatever their names are."""
+    problems: list[str] = []
+    names = [b"plain.txt", b"cr\r\nlf.txt", b"byte-\xff.txt"]
+    with tempfile.TemporaryDirectory(prefix="cpp-core-names-") as tmp:
+        repo, env = _disposable_repo(Path(tmp).resolve())
+
+        def git(root: Path, *args: str | bytes) -> bytes:
+            return subprocess.run(
+                ["git", *args], cwd=root, env=env, check=True, capture_output=True
+            ).stdout
+
+        def write(prefix: bytes, name: bytes, content: str) -> bytes:
+            path = repo / os.fsdecode(prefix + name)
+            path.write_text(content, encoding="utf-8")
+            return prefix + name
+
+        try:
+            write(b"probe-", names[-1], "")
+        except OSError as exc:
+            if sys.platform != "darwin":
+                raise
+            print(f"  note  this file system refuses the byte 0xff in a name: {exc}")
+            names.pop()
+        for name in names:
+            write(b"edited-", name, "old\n")
+            write(b"deleted-", name, "old\n")
+            write(b"unstaged-", name, "old\n")
+            write(b"untracked-by-index-", name, "old\n")
+            write(b"conflict-", name, "old\n")
+            write(b"parent-", name, "old\n")
+            (repo / os.fsdecode(b"link-" + name)).symlink_to("real")
+        (repo / "real").mkdir()
+        write(b"real/", b"child", "behind the links\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "--no-gpg-sign", "-m", "init")
+        for change, branch in (("theirs\n", ("-b", "theirs")), ("ours\n", ("-",))):
+            git(repo, "checkout", "-q", *branch)
+            for name in names:
+                write(b"conflict-", name, change)
+            git(repo, "commit", "--no-gpg-sign", "-a", "-m", "change")
+        _run_git(repo, "merge", "theirs", env=env, check=False)
+        if b"UU conflict-" not in git(repo, "status", "-z"):
+            problems.append("the fixture has no merge conflict")
+        for name in names:
+            write(b"edited-", name, "edited\n")
+            git(repo, "rm", "-q", "--", b"deleted-" + name)
+            (repo / os.fsdecode(b"unstaged-" + name)).unlink()
+            git(repo, "rm", "-q", "--cached", "--", b"untracked-by-index-" + name)
+            write(b"untracked-", name, "untracked\n")
+            # The index and the working copy differ, or the working copy is gone.
+            git(repo, "add", "--", write(b"staged-", name, "staged\n"))
+            write(b"staged-", name, "then edited\n")
+            for option, prefix in (("-f", b"staged-gone-"), ("-N", b"intent-gone-")):
+                git(repo, "add", option, "--", write(prefix, name, "gone\n"))
+                (repo / os.fsdecode(prefix + name)).unlink()
+            # The entry's directory is a file or a symlink again.
+            for prefix in (b"parent-", b"link-"):
+                parent = repo / os.fsdecode(prefix + name)
+                git(repo, "rm", "-q", "--", parent.name)
+                parent.mkdir()
+                (parent / "child").touch()
+                git(repo, "add", "-N", "--", f"{parent.name}/child")
+                shutil.rmtree(parent)
+            write(b"parent-", name, "a file again\n")
+            parent.symlink_to("real")
+        listings = (("ls-files", "-z", "--stage"), ("status", "-z", "--no-renames"))
+        before = [git(repo, *args) for args in listings], _files(repo)
+        try:
+            # The caller's Git config must not reach the scratch checkout either.
+            with (
+                patch.dict(os.environ, env, clear=True),
+                scratch_worktree(repo) as scratch,
+            ):
+                for args, wanted in zip(listings, before[0], strict=True):
+                    found = git(scratch, *args)
+                    if found != wanted:
+                        differ = set(found.split(b"\0")) ^ set(wanted.split(b"\0"))
+                        problems.append(
+                            f"scratch differs in git {args[0]}: {sorted(differ)}"
+                        )
+                found_files = _files(scratch)
+                if found_files != before[1]:
+                    differ = set(found_files.items()) ^ set(before[1].items())
+                    problems.append(f"scratch differs in its files: {sorted(differ)}")
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            problems.append(f"scratch_worktree() failed on these names: {exc!r}")
+        if ([git(repo, *args) for args in listings], _files(repo)) != before:
+            problems.append("scratch_worktree() changed the source")
+
+        # Git's own message has to survive a failure, also with such a name in it.
+        missing = os.fsdecode(b"missing-" + names[-1])
+        try:
+            _run_git(repo, "add", "--", missing, env=env)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            if "did not match any files" not in "".join(getattr(exc, "__notes__", ())):
+                problems.append(f"a failed git command hides its message: {exc!r}")
+    return problems
+
+
+def check_repeated_cleanup_timeouts() -> list[str]:
+    """Two removals that time out leave one registration, and the error says how to remove it."""
+    problems: list[str] = []
+    # The space checks that the printed command is quoted.
+    with tempfile.TemporaryDirectory(prefix="cpp-core cleanup-") as tmp:
+        tmp_root = Path(tmp).resolve()
+        repo, env = _disposable_repo(tmp_root)
+        _run_git(repo, "commit", "--allow-empty", "--no-gpg-sign", "-m", "x", env=env)
+        for name in ("unrelated", "unrelated-missing"):
+            path = str(tmp_root / name)
+            _run_git(repo, "worktree", "add", "--detach", path, "HEAD", env=env)
+        shutil.rmtree(tmp_root / "unrelated-missing")
+        unrelated = _git_worktree_paths(repo, env)
+        real_git = _run_git
+
+        for stalled in ("remove", "list"):
+            scratch_dir = tmp_root / f"scratch-{stalled}"
+            scratch = scratch_dir / "wt"
+            # Git keeps the lock of an add that was killed.
+            real_git(
+                repo, "worktree", "add", "--lock", "--detach", str(scratch), env=env
+            )
+            calls: list[tuple[str, ...]] = []
+
+            def stall(
+                repo_root: Path,
+                *args: str,
+                calls: list[tuple[str, ...]] = calls,
+                stalled: str = stalled,
+                **kwargs: Any,
+            ) -> Any:
+                calls.append(args)
+                if args[1] in ("remove", stalled):
+                    raise subprocess.TimeoutExpired(args, GIT_TIMEOUT)
+                return real_git(repo_root, *args, **kwargs)
+
+            message = ""
+            with (
+                redirect_stderr(io.StringIO()),
+                patch.object(sys.modules[__name__], "_run_git", side_effect=stall),
+            ):
+                try:
+                    _remove_scratch_worktree(repo, scratch, scratch_dir, env)
+                except (RuntimeError, subprocess.SubprocessError) as exc:
+                    message = str(exc)
+            if [args[1] for args in calls].count("remove") != 2:
+                problems.append(f"expected two removals, got {calls}")
+            if any(args[:2] == ("worktree", "prune") for args in calls):
+                problems.append("cleanup pruned every missing worktree")
+            if scratch_dir.exists():
+                problems.append("cleanup left the scratch directory")
+            if _git_worktree_paths(repo, env) != unrelated | {str(scratch)}:
+                problems.append("a failed cleanup changed an unrelated registration")
+            command = message.rpartition("\n")[2].strip()
+            if str(scratch) not in message or not command.startswith("git -C "):
+                problems.append(f"no path and command after two timeouts: {message!r}")
+                real_git(repo, "worktree", "remove", "-f", "-f", str(scratch), env=env)
+                continue
+            subprocess.run(
+                shlex.split(command), cwd=tmp_root, env=env, check=True, timeout=60
+            )
+            if _git_worktree_paths(repo, env) != unrelated:
+                problems.append("the printed command did not remove exactly that path")
+    return problems
 
 
 def check_measure_invariants() -> list[str]:
@@ -798,16 +1018,7 @@ def check_measure_invariants() -> list[str]:
 
     with tempfile.TemporaryDirectory(prefix="cpp-core-wt-check-") as tmp:
         tmp_root = Path(tmp).resolve()
-        source_repo = tmp_root / "repo"
-        source_repo.mkdir()
-        env = _clean_git_env()
-        for cfg_var in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
-            env.pop(cfg_var, None)
-        env["GIT_CONFIG_GLOBAL"] = os.devnull
-        env["GIT_CONFIG_SYSTEM"] = os.devnull
-        _run_git(source_repo, "init", env=env)
-        _run_git(source_repo, "config", "user.name", "Test User", env=env)
-        _run_git(source_repo, "config", "user.email", "test@example.com", env=env)
+        source_repo, env = _disposable_repo(tmp_root)
         (source_repo / ".gitignore").write_text(
             "ignored.tmp\n.audit/\nbuild/*\n!build/unignored.txt\n", encoding="utf-8"
         )
@@ -893,7 +1104,7 @@ def check_measure_invariants() -> list[str]:
                     problems.append(
                         "scratch_worktree() missed new path after partial rename"
                     )
-                ls_files = _run_git(scratch, "ls-files", env=env).stdout.splitlines()
+                ls_files = _paths(_run_git(scratch, "ls-files", "-z", env=env).stdout)
                 if "ignored.tmp" not in ls_files:
                     problems.append(
                         "scratch_worktree() did not mirror force-added ignored file"
@@ -986,7 +1197,7 @@ def check_measure_invariants() -> list[str]:
 
         def _stall_first_remove(
             repo: Path, *args: str, **kwargs: Any
-        ) -> subprocess.CompletedProcess[str]:
+        ) -> subprocess.CompletedProcess[bytes]:
             nonlocal timed_out
             if args[:2] == ("worktree", "remove") and not timed_out:
                 timed_out = True
@@ -1110,7 +1321,11 @@ def main() -> int:
     interrupted: Interrupted | None = None
 
     try:
-        invariant_problems = check_measure_invariants()
+        invariant_problems = [
+            *check_measure_invariants(),
+            *check_scratch_matches_source(),
+            *check_repeated_cleanup_timeouts(),
+        ]
         if invariant_problems:
             for problem in invariant_problems:
                 print(f"  FAIL  measure invariants: {problem}")
