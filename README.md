@@ -166,7 +166,7 @@ The owner still finishes the cancelled wait, then the receiver can reuse its pla
 
 #### Waiting on the operating system
 
-The private implementation uses Boost.Asio. Installed consumers link the archive
+The default implementation uses Boost.Asio. Installed consumers link the archive
 and use stdexec through the sender adapter. See [the installed example](tests/consumer/installed_exec.cpp)
 for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal waits.
 Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
@@ -177,6 +177,16 @@ capacity so a receiver that keeps rearming can yield to the caller.
 Only the owning thread drives, closes or destroys the loop. A stop
 from another thread wakes the owner, which delivers the cancellation. `close()` drains
 pending waits before returning.
+
+For a comparison, build a second copy with `CPP_CORE_EXEC_NATIVE=ON`. It uses
+`epoll` on Linux or `kqueue` on macOS with the same public module and tests.
+Keep the build directories separate so the default remains available.
+
+```sh
+cmake --preset gcc16-exec-debug -B out/native -DCPP_CORE_EXEC_NATIVE=ON
+cmake --build out/native --parallel 4
+ctest --test-dir out/native --no-tests=error --output-on-failure
+```
 
 - `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
   One read and one write can wait together. A cancelled operation retains its place
@@ -192,10 +202,13 @@ pending waits before returning.
   `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
   for `signal()`. Zero disables signal waits. If cancellation wins after the loop
   dequeues a signal or directory change, the next wait receives that notification.
+  The native Linux loop uses `signalfd`. It blocks the signal on the owner and
+  helper threads. Block a process-directed signal on every other thread as well
+  so it reaches the loop. Closing restores the owner's original mask for that signal.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
-  inherited loop. Its inherited handler ignores the dedicated signal until exec.
-  To change that behavior, block the signal around the fork and restore the
-  desired disposition in the child before unblocking it.
+  inherited loop. The child inherits the signal mask and disposition. To change
+  that behavior, block the signal around the fork and restore the desired
+  disposition in the child before unblocking it.
 - Construction checks for nine free descriptors and runs the five wait types once.
   Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
   returns `place_too_small` and `short_place()` identifies the wait type.

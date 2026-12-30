@@ -33,6 +33,7 @@ if(TARGET cpp-core::exec)
         inotify_add_watch
         poll
         pthread_create
+        pthread_sigmask
         read
         realpath
         send

@@ -62,8 +62,17 @@ thread_local bool refuse_worker{};
 thread_local int fail_pair_number{};
 thread_local int realpath_failure{};
 thread_local bool realpath_long_name{};
-thread_local bool watch_signal_reset{}, saw_signal_reset{},
+thread_local bool watch_signal_reset{}, saw_signal_reset{}, changed_action{},
     signal_blocked_during_reset{}, raise_during_reset{};
+void observe_signal_restore() {
+  sigset_t current{};
+  saw_signal_reset = true;
+  signal_blocked_during_reset =
+      ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 &&
+      sigismember(&current, SIGUSR1) == 1;
+  if (signal_blocked_during_reset && raise_during_reset)
+    ::pthread_kill(::pthread_self(), SIGUSR1);
+}
 char* fake_realpath(char* resolved) {
   if (realpath_failure != 0) {
     errno = realpath_failure;
@@ -84,6 +93,7 @@ int __real_poll(pollfd*, nfds_t, int);
 using thread_entry = void* (*)(void* arg);
 int __real_pthread_create(pthread_t*, pthread_attr_t const*, thread_entry,
                           void*);
+int __real_pthread_sigmask(int, sigset_t const*, sigset_t*);
 ssize_t __real_read(int, void*, std::size_t);
 char* __real_realpath(char const*, char*);
 char* __real___realpath_chk(char const*, char*, std::size_t);
@@ -156,18 +166,19 @@ char* __wrap___realpath_chk(char const* path, char* resolved, std::size_t len) {
 int __wrap_sigaction(int signum, struct sigaction const* act,
                      struct sigaction* oldact) {
   int const rc = __real_sigaction(signum, act, oldact);
-  if (rc == 0 && watch_signal_reset && signum == SIGUSR1 && act &&
-      act->sa_handler == SIG_DFL) {
-    sigset_t current{};
-    bool const blocked =
-        ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 &&
-        sigismember(&current, SIGUSR1) == 1;
-    saw_signal_reset = true;
-    signal_blocked_during_reset = blocked;
-    if (blocked && raise_during_reset)
-      ::pthread_kill(::pthread_self(), SIGUSR1);
+  if (rc == 0 && watch_signal_reset && signum == SIGUSR1 && act) {
+    changed_action = true;
+    if (act->sa_handler == SIG_DFL) observe_signal_restore();
   }
   return rc;
+}
+int __wrap_pthread_sigmask(int how, sigset_t const* set, sigset_t* old) {
+  // A signalfd leaves the action untouched. Inject at the last blocked
+  // instant on this path too, just before the owner restores its mask.
+  if (watch_signal_reset && !changed_action && how == SIG_UNBLOCK && set &&
+      sigismember(set, SIGUSR1) == 1)
+    observe_signal_restore();
+  return __real_pthread_sigmask(how, set, old);
 }
 int __wrap_pthread_create(pthread_t* thread, pthread_attr_t const* attributes,
                           thread_entry start, void* arg) {
@@ -492,18 +503,17 @@ suite loop_tests = [] {
                WEXITSTATUS(status) == 7);
       };
 
+  struct repeat : io::completion {
+    loop::source source;
+    unsigned calls{};
+    static void again(io::completion* op, error result) noexcept {
+      auto& self = *static_cast<repeat*>(op);
+      // Stop an unbounded implementation without hanging the suite.
+      if (result == error::none && ++self.calls < 64) self.source.start(self);
+    }
+  };
   "poll yields even when the receiver continuously rearms a ready wait"_test =
       [] {
-        struct repeat : io::completion {
-          loop::source source;
-          unsigned calls{};
-          static void again(io::completion* op, error result) noexcept {
-            auto& self = *static_cast<repeat*>(op);
-            // Stop the old, unbounded implementation without hanging the suite.
-            if (result == error::none && ++self.calls < 64)
-              self.source.start(self);
-          }
-        };
         loop reactor({.timers = 1});
         repeat timer{
             {repeat::again, [](io::completion*) noexcept { return false; }},
@@ -513,6 +523,24 @@ suite loop_tests = [] {
                timer.calls < 64);
         auto before = timer.calls;
         expect(reactor.poll() == error::none && timer.calls > before);
+        reactor.close();
+      };
+
+  "a rearmed timer yields to the safety deadline and kernel readiness"_test =
+      [] {
+        pair p;
+        loop reactor({.handles = 1, .timers = 1});
+        auto h = reactor.add(p.fd[0]);
+        pending data(reactor.read(h.key));
+        repeat timer{
+            {repeat::again, [](io::completion*) noexcept { return false; }},
+            reactor.after(0)};
+        timer.source.start(timer);
+        pending safety(reactor.safety_after(0));
+        p.send();
+        for (int i = 0; i < 8 && (!data.out.calls || !safety.out.calls); ++i)
+          expect(reactor.run_one() == error::none);
+        expect(data.ended() && safety.ended());
         reactor.close();
       };
 
@@ -1265,6 +1293,7 @@ suite loop_tests = [] {
 #ifdef CPP_CORE_WRAP_CALLS
           watch_signal_reset = true;
           saw_signal_reset = false;
+          changed_action = false;
           signal_blocked_during_reset = false;
           raise_during_reset = (mode == 0);
           custom_hits = 0;
