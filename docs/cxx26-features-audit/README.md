@@ -81,8 +81,8 @@ Read from the installed quill 13.1.0 headers:
   (`quill/core/LoggerBase.h:178, 188`), and quill's own wrappers call it - the macro wrapper at
   `LogMacros.h:404`, the function wrapper at `LogFunctions.h:75`;
 - **cpp-core's `emit()` calls `log_statement_runtime_metadata` directly, with no check**
-  (`src/logging/quill_logger.cpp:117`), and so does the cib path
-  (`include/cpp-core/logging/cib_quill.hpp:157`);
+  (`src/logging/quill_logger.cpp:125`), and so does the cib path
+  (`include/cpp-core/logging/cib_quill.hpp:189`);
 - the backend filters against each **sink**'s threshold, not the logger's
   (`quill/backend/BackendWorker.h:1500`), and the sink's default is `TraceL3` - everything passes
   (`quill/sinks/Sink.h:279`).
@@ -106,7 +106,7 @@ The other seven, in the order they were found:
 | **DEF-5** | the module never validates the format specification against the argument's type, so `info("{:s}", 42)` compiles and is silently ignored | a format string that `std::format` and fmt reject is accepted here | 13 |
 | **DEF-6** | **the catalog IDs are renumbered on every regeneration** - the ID is the message's rank in text order, and the build does not use the tool's `STABLE_JSON` mechanism, so adding a message renumbers the ones after it | the XML is MIPI Sys-T deployment collateral, and the IDs are its wire identifiers | 15 |
 | **DEF-7** | **the catalog path's level mapping is inverted at both ends** - cib's most severe level (`MAX`) maps to quill's least severe (`TraceL3`), and cib's least severe (`TRACE`) maps to quill's second-least severe | with a sink at `Error`, a `MAX` message is dropped and a `FATAL` message is kept - the exact opposite of the intent. Latent: the project never logs at `MAX` | 20 |
-| **DEF-8** | **the formatter's section header names the wrong function** - `format.hpp:474` says "The formatter of a whole message" and heads `parse_spec`; `format_message` is 59 lines further down | a comment defect: the code is right and the comment is wrong. Nothing depends on it, and nothing breaks | 20 |
+| **DEF-8** | **the formatter's section header names the wrong function** - `format.hpp:541` says "The formatter of a whole message" and heads `parse_spec`; `format_message` is 59 lines further down | a comment defect: the code is right and the comment is wrong. Nothing depends on it, and nothing breaks | 20 |
 
 ## The verdict in one paragraph
 
@@ -164,7 +164,7 @@ therefore:
   plain `char const*` (`quill/Logger.h:426-431`) - and quill has **no compile-time format-string
   check to lose** (it never uses fmt's compile-time checker), so cpp-core's own `consteval` check
   is strictly stronger and survives either way. The type-erasure boundary is already half built in
-  `format.hpp:538-541`; the missing piece is a custom `quill::Codec` that pushes *N* arguments
+  `format.hpp:610-613`; the missing piece is a custom `quill::Codec` that pushes *N* arguments
   from one pack element, which the sources say works and which is the one thing that needs a
   compile to confirm. Part 8.
 
@@ -172,26 +172,26 @@ therefore:
 
 | # | Hand-rolled thing | Where | Replace with | Verdict | Why |
 |---|---|---|---|---|---|
-| 1 | `is_same`, `remove_cvref_t`, `remove_extent_t`, `is_array`, `is_integral`, `is_floating_point`, `is_signed_v`, `type_identity_t` | `format.hpp:20-105` | `std::remove_cvref_t`, `std::remove_extent_t`, `std::is_array_v`, `std::is_integral_v`, `std::is_floating_point_v`, `std::is_signed_v`, `std::type_identity_t` | **keep the hand-rolled ones unless the module may use the standard library** | they are plain language rules, not reflection's job; the only blocker is the standard-library-free rule, not reflection |
-| 2 | `convertible_to` concept | `format.hpp:108-109` | `std::convertible_to` | same as #1 | same |
-| 3 | `forward` | `format.hpp:125-132` | `std::forward` | same as #1 | same |
-| 4 | `message_buffer` (2048-byte stack buffer) | `format.hpp:154-206` | `std::inplace_vector<char, 2048>` | **defer** | `std::inplace_vector` is C++26 but exists in **libstdc++ only**; libc++ 21 has no `<inplace_vector>` **at all**, not merely a missing macro. Two compilers must keep working. Part 11 confirms it |
-| 5 | `scan_format` + `format_matches` (the consteval format-string scanner) | `format.hpp:213-294` | `stdx::ct_format` / `stdx::ct_string` (Intel), or `std::format_string<Args...>` | **keep the hand-rolled scanner** | Intel's `stdx` is ruled out: `stdx/ct_string.hpp:8-14` includes seven standard headers and `stdx/ct_format.hpp` adds `<algorithm>`, fmt and Boost.MP11 - none of which may enter the module interface (part 6). And Intel's own compile-time formatter **is** fmt's (`STDX_FMT_COMPILE` is `FMT_COMPILE`, `stdx/detail/fmt.hpp:14`), so there is no second implementation to borrow (part 14). `std::format_string<Args...>` would work, but only if the module may reach the standard library, and it is not `constexpr`-usable at runtime yet in either implementation (see the `std::format` row below) |
-| 6 | `format_integer` | `format.hpp:329-421` | `std::to_chars` | **replace if the module may use the standard library** | the hand-rolled version is 94 lines of base/sign/prefix/zero-padding logic |
-| 7 | `format_value` (the per-type dispatch) | `format.hpp:423-464` | `std::formatter<T>` / `fmt::formatter<T>` | **replace if the module may use the standard library** | the hand-rolled version is a closed set of `if constexpr` branches; the standard has an extensible `formatter` specialisation point |
-| 8 | `parse_spec` (the runtime format-spec parser) | `format.hpp:477-515` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | 39 lines re-implementing `[[fill]align][sign][#][0][width][.prec][type]` |
-| 9 | `format_message` (the field loop) | `format.hpp:532-601` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | this is the engine the whole file exists for |
-| 10 | `format_double` (`snprintf` with `%g`) | `quill_logger.cpp:121-167` | `fmt::format_to_n` | **replace - and fix a divergence** | this translation unit already uses the standard library, so fmt is available here. The hand-rolled version treats `'f'` and the default type alike, so an explicit `{:f}` gives `3.5` where fmt (like `std::format`) gives `3.500000` |
-| 11 | `to_quill_level` / `from_quill_level` | `quill_logger.cpp:37-79` and `cib_quill.hpp:63-88` | a single shared mapping | **shrink** | the two mappings are written twice, in two files, in two different type systems (an `int` and cib's `::logging::level`). They cannot be merged as they stand |
-| 12 | `decay_enum_value` | `cib_quill.hpp:53-61` | `std::to_underlying` (C++23) | **replace** | `std::to_underlying` is in libstdc++ and libc++ alike; this header is not standard-library-free |
-| 13 | the cib tag string built with `std::string` concatenation | `cib_quill.hpp:142-148` | `fmt::format` | **replace** | this header is not standard-library-free, and it is a plain format call. fmt is currently only a **transitive** dependency here - quill 13.1.0 *bundles* its own copy under `quill/bundled/fmt` in the namespace `fmtquill`, and the standalone fmt 12.2.1 in the include tree comes in through `intel-cpp-std-extensions`. Using it directly means declaring `"fmt"` in `vcpkg.json` first - which is step 2 of the plan |
+| 1 | `is_same`, `remove_cvref_t`, `remove_extent_t`, `is_array`, `is_integral`, `is_floating_point`, `is_signed_v`, `type_identity_t` | `format.hpp:23-152` | `std::remove_cvref_t`, `std::remove_extent_t`, `std::is_array_v`, `std::is_integral_v`, `std::is_floating_point_v`, `std::is_signed_v`, `std::type_identity_t` | **keep the hand-rolled ones unless the module may use the standard library** | they are plain language rules, not reflection's job; the only blocker is the standard-library-free rule, not reflection |
+| 2 | `convertible_to` concept | `format.hpp:155-157` | `std::convertible_to` | same as #1 | same |
+| 3 | `forward` | `format.hpp:175-184` | `std::forward` | same as #1 | same |
+| 4 | `message_buffer` (2048-byte stack buffer) | `format.hpp:207-260` | `std::inplace_vector<char, 2048>` | **defer** | `std::inplace_vector` is C++26 but exists in **libstdc++ only**; libc++ 21 has no `<inplace_vector>` **at all**, not merely a missing macro. Two compilers must keep working. Part 11 confirms it |
+| 5 | `scan_format` + `format_matches` (the consteval format-string scanner) | `format.hpp:267-350` | `stdx::ct_format` / `stdx::ct_string` (Intel), or `std::format_string<Args...>` | **keep the hand-rolled scanner** | Intel's `stdx` is ruled out: `stdx/ct_string.hpp:8-14` includes seven standard headers and `stdx/ct_format.hpp` adds `<algorithm>`, fmt and Boost.MP11 - none of which may enter the module interface (part 6). And Intel's own compile-time formatter **is** fmt's (`STDX_FMT_COMPILE` is `FMT_COMPILE`, `stdx/detail/fmt.hpp:14`), so there is no second implementation to borrow (part 14). `std::format_string<Args...>` would work, but only if the module may reach the standard library, and it is not `constexpr`-usable at runtime yet in either implementation (see the `std::format` row below) |
+| 6 | `format_integer` | `format.hpp:387-480` | `std::to_chars` | **replace if the module may use the standard library** | the hand-rolled version is 94 lines of base/sign/prefix/zero-padding logic |
+| 7 | `format_value` (the per-type dispatch) | `format.hpp:482-530` | `std::formatter<T>` / `fmt::formatter<T>` | **replace if the module may use the standard library** | the hand-rolled version is a closed set of `if constexpr` branches; the standard has an extensible `formatter` specialisation point |
+| 8 | `parse_spec` (the runtime format-spec parser) | `format.hpp:544-584` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | 39 lines re-implementing `[[fill]align][sign][#][0][width][.prec][type]` |
+| 9 | `format_message` (the field loop) | `format.hpp:603-673` | `std::format_to` / `fmt::format_to` | **replace if the module may use the standard library** | this is the engine the whole file exists for |
+| 10 | `format_double` (`snprintf` with `%g`) | `quill_logger.cpp:130-183` | `fmt::format_to_n` | **replace - and fix a divergence** | this translation unit already uses the standard library, so fmt is available here. The hand-rolled version treats `'f'` and the default type alike, so an explicit `{:f}` gives `3.5` where fmt (like `std::format`) gives `3.500000` |
+| 11 | `to_quill_level` / `from_quill_level` | `quill_logger.cpp:40-82` and `cib_quill.hpp:75-102` | a single shared mapping | **shrink** | the two mappings are written twice, in two files, in two different type systems (an `int` and cib's `::logging::level`). They cannot be merged as they stand |
+| 12 | `decay_enum_value` | `cib_quill.hpp:63-73` | `std::to_underlying` (C++23) | **replace** | `std::to_underlying` is in libstdc++ and libc++ alike; this header is not standard-library-free |
+| 13 | the cib tag string built with `std::string` concatenation | `cib_quill.hpp:166-176` | `fmt::format` | **replace** | this header is not standard-library-free, and it is a plain format call. fmt is currently only a **transitive** dependency here - quill 13.1.0 *bundles* its own copy under `quill/bundled/fmt` in the namespace `fmtquill`, and the standalone fmt 12.2.1 in the include tree comes in through `intel-cpp-std-extensions`. Using it directly means declaring `"fmt"` in `vcpkg.json` first - which is step 2 of the plan |
 | 14 | `stdx::ct_conversions::type_as_string` / `enum_as_string` | used by nothing today | static reflection, or `stdx::ct_conversions` | **keep `stdx`** | Intel's version is `constexpr` and already a dependency; reflection cannot do it yet (no constexpr allocation) |
-| 15 | the `CIB_LOG_MODULE` / `CIB_INFO` / `CIB_WARN` / `CIB_ERROR` macros | `src/app.cpp:21-30` | - | **keep** | part 6: the mechanism underneath is already macro-free (`logging::log<Env>` is a function template, `stdx::ct_format<Fmt>` is a variable template) and every macro has a macro-free equivalent, but each one costs verbosity at the call site and buys nothing. The project uses four macro invocations, all in one file |
-| 16 | the `__builtin_FILE` / `__builtin_LINE` / `__builtin_FUNCTION` default arguments | `logging.cppm:67-69`, `:101-103` | `std::source_location::current()` | **keep in the module; use it in the cib path** | `std::source_location::current()` as a default argument is the same idiom, canonicalised. The module may not name `<source_location>`, but the **cib path may** - it already includes `<string>`, `<string_view>` and `<type_traits>`. Part 6, option (e) |
+| 15 | the `CIB_LOG_MODULE` / `CIB_INFO` / `CIB_WARN` / `CIB_ERROR` macros | `src/app.cpp:23-33` | - | **keep** | part 6: the mechanism underneath is already macro-free (`logging::log<Env>` is a function template, `stdx::ct_format<Fmt>` is a variable template) and every macro has a macro-free equivalent, but each one costs verbosity at the call site and buys nothing. The project uses four macro invocations, all in one file |
+| 16 | the `__builtin_FILE` / `__builtin_LINE` / `__builtin_FUNCTION` default arguments | `logging.cppm:75-78`, `:113-116` | `std::source_location::current()` | **keep in the module; use it in the cib path** | `std::source_location::current()` as a default argument is the same idiom, canonicalised. The module may not name `<source_location>`, but the **cib path may** - it already includes `<string>`, `<string_view>` and `<type_traits>`. Part 6, option (e) |
 | 17 | the source-location capture itself | `logging.cppm` | - | **already macro-free** | a default argument is evaluated at the call site; this is the standard trick and needs no macro |
-| 18 | the whole standard-library-free module rule | `logging.cppm:9-19` | `import std;` | **the one real decision** | part 4: works on clang-p2996 with an empty global module fragment; on GCC 16 every importing translation unit would have to stop including standard headers. Note that the standard *permits* the mixing ([std.modules]/4-5 makes it an implementation obligation), so the GCC failures are deficiencies, not ill-formed programs. **Corrected by part 18, section 6: the GCC blocker is unverified in the project's configuration** - the project compiles with `-fmodules-ts` and the audit's matrix was measured with `-fmodules`, and the project's own GCC 16 build does the shape the matrix says fails (`MOD-11`) |
-| 19 | the `format_string` class's compile-time check | `logging.cppm:64-83` | `std::format_string<Args...>` | **replace if #18 is adopted - and only together with #7-#9** | `std::format_string` is constexpr-constructible, so the compile-time check survives even though `std::format` itself is not `constexpr` **in either implementation on this machine**. **But it validates against the standard's grammar, so the module's renderer has to come from the same library** - otherwise the module accepts `{:>06}` (right-align in the standard, zero-pad in the module) and the check certifies a specification it does not implement. Part 18, section 6 |
-| 20 | `std::meta::nonstatic_data_members_of` | `src/reflection_demo.cpp:23-24` | - | **keep** | it is already the C++26 facility, used for what it is for |
+| 18 | the whole standard-library-free module rule | `logging.cppm:9-22` | `import std;` | **the one real decision** | part 4: works on clang-p2996 with an empty global module fragment; on GCC 16 every importing translation unit would have to stop including standard headers. Note that the standard *permits* the mixing ([std.modules]/4-5 makes it an implementation obligation), so the GCC failures are deficiencies, not ill-formed programs. **Corrected by part 18, section 6: the GCC blocker is unverified in the project's configuration** - the project compiles with `-fmodules-ts` and the audit's matrix was measured with `-fmodules`, and the project's own GCC 16 build does the shape the matrix says fails (`MOD-11`) |
+| 19 | the `format_string` class's compile-time check | `logging.cppm:71-92` | `std::format_string<Args...>` | **replace if #18 is adopted - and only together with #7-#9** | `std::format_string` is constexpr-constructible, so the compile-time check survives even though `std::format` itself is not `constexpr` **in either implementation on this machine**. **But it validates against the standard's grammar, so the module's renderer has to come from the same library** - otherwise the module accepts `{:>06}` (right-align in the standard, zero-pad in the module) and the check certifies a specification it does not implement. Part 18, section 6 |
+| 20 | `std::meta::nonstatic_data_members_of` | `src/reflection_demo.cpp:25-28` | - | **keep** | it is already the C++26 facility, used for what it is for |
 
 ### The formatting library: fmt, and where it can and cannot go
 
@@ -219,7 +219,7 @@ module keeps its hand-rolled formatter, and the payoff of fmt is:
 and has no `QUILL_USE_EXTERNAL_FMT` option; the standalone fmt **12.2.1** is in the namespace
 `fmt`. The project rule is that **custom formatters are written for `fmt` only** - the cib path
 formats primitives and decays its one project type to its underlying integer
-(`decay_enum_value`, `cib_quill.hpp:55-61`), so it does not need them.
+(`decay_enum_value`, `cib_quill.hpp:66-73`), so it does not need them.
 
 ## What the standard library gives today, on both compilers
 
@@ -326,7 +326,7 @@ still `202110L`) and llvm#171292 is still open. The underlying reason is that `s
 constexpr in either library yet either.
 
 **2. "A module's global module fragment is copied into every translation unit that imports it."**
-This is the wording in `modules/logging/logging.cppm:9-19` and in this audit's first draft. It
+This is the wording in `modules/logging/logging.cppm:9-22` and in this audit's first draft. It
 describes the *observed failure mode* accurately, but it is **not what the standard says**. The
 draft says the global module fragment "can be used to provide declarations that are attached to
 the global module and usable within the module unit" ([module.global.frag]/1), and it makes the
@@ -389,8 +389,8 @@ own comment (lines 8-10), and it is true of the *structure* and misleading about
 *specification*. The module implements the brace structure faithfully - the escapes, the automatic
 and manual indexing, the rule that they may not be mixed, the alignment defaults, the centring -
 but it implements the format specification loosely and **never validates it**: `scan_format` only
-finds the specification's end (`format.hpp:244-250`), and `parse_spec` takes any trailing character
-as the type (`format.hpp:512-514`). So `info("{:s}", 42)` compiles, and prints "42".
+finds the specification's end (`format.hpp:299-305`), and `parse_spec` takes any trailing character
+as the type (`format.hpp:581-583`). So `info("{:s}", 42)` compiles, and prints "42".
 
 Part 13 lists the fifteen differences from the C++26 grammar, and the one that is not a formatting
 difference at all is **D1**: the standard says a format string whose specification does not fit the
@@ -404,8 +404,8 @@ share" section lists *call site fidelity*, *levels*, *modules*, *threading* and 
 > formatted on the calling thread.
 
 That is true of the **catalog path** and false of the **module path**. The module path formats the
-message on the **calling** thread (`logging.cppm:110-112` builds it in a stack buffer) and then
-copies it into a `std::string` (`quill_logger.cpp:118`), so **each module-path message costs one
+message on the **calling** thread (`logging.cppm:124-127` builds it in a stack buffer) and then
+copies it into a `std::string` (`quill_logger.cpp:126-127`), so **each module-path message costs one
 copy of its bytes on the calling thread, plus a heap allocation for any message longer than the
 small-string threshold** - 22 characters on libc++ 21, 15 on libstdc++ 16 (part 18, section 4).
 The catalog path queues the *arguments* and lets the

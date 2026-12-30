@@ -1,7 +1,8 @@
 // cpp-core: standalone consumer test for the installed com.rsm.logging module.
 //
-// Imports only the public module interface, exercises setup, level get/set, formatted logging,
-// and flush, and verifies the formatted text written to stdout without binding to a timestamp.
+// Imports only the public module interface, exercises setup, level get/set,
+// formatted logging, and flush, and verifies the formatted text written to
+// stdout without binding to a timestamp.
 
 import com.rsm.logging;
 
@@ -13,22 +14,25 @@ import com.rsm.logging;
 namespace {
 
 class stdout_capture {
-public:
-  stdout_capture() : _file(std::tmpfile()), _saved_stdout(::dup(::fileno(stdout))) {
+ public:
+  stdout_capture()
+      : _file(std::tmpfile()), _saved_stdout(::dup(::fileno(stdout))) {
     if (_file != nullptr && _saved_stdout != -1) {
       std::fflush(stdout);
       ::dup2(::fileno(_file), ::fileno(stdout));
     }
   }
 
-  stdout_capture(stdout_capture const &) = delete;
-  stdout_capture(stdout_capture &&) = delete;
-  auto operator=(stdout_capture const &) -> stdout_capture & = delete;
-  auto operator=(stdout_capture &&) -> stdout_capture & = delete;
+  stdout_capture(stdout_capture const&) = delete;
+  stdout_capture(stdout_capture&&) = delete;
+  auto operator=(stdout_capture const&) -> stdout_capture& = delete;
+  auto operator=(stdout_capture&&) -> stdout_capture& = delete;
 
   ~stdout_capture() { restore(); }
 
-  [[nodiscard]] auto ok() const -> bool { return _file != nullptr && _saved_stdout != -1; }
+  [[nodiscard]] auto ok() const -> bool {
+    return _file != nullptr && _saved_stdout != -1;
+  }
 
   [[nodiscard]] auto contents() -> std::string {
     if (_file == nullptr) {
@@ -54,12 +58,12 @@ public:
     }
   }
 
-private:
-  std::FILE *_file;
+ private:
+  std::FILE* _file;
   int _saved_stdout;
 };
 
-} // namespace
+}  // namespace
 
 int main() {
   com::rsm::logging::setup();
@@ -89,7 +93,8 @@ int main() {
   }
 
   if (output.find("installed consumer check: answer=42") == std::string::npos) {
-    std::fprintf(stderr, "consumer: missing expected log output: %s\n", output.c_str());
+    std::fprintf(stderr, "consumer: missing expected log output: %s\n",
+                 output.c_str());
     return 4;
   }
 

@@ -34,8 +34,8 @@ The chain, read from the installed quill 13.1.0 headers:
 | `set_level()` writes | `quill/core/LoggerBase.h:142-150` | the threshold into the **logger**'s `_log_level` |
 | the only reader | `quill/core/LoggerBase.h:178, 188` | `should_log_statement` |
 | quill's own wrappers call it | `LogMacros.h:404`, `LogFunctions.h:75` | so quill's own paths filter correctly |
-| **cpp-core's `emit()` does not** | `src/logging/quill_logger.cpp:117` | calls `log_statement_runtime_metadata` directly |
-| **the cib path does not** | `include/cpp-core/logging/cib_quill.hpp:157` | same |
+| **cpp-core's `emit()` does not** | `src/logging/quill_logger.cpp:125` | calls `log_statement_runtime_metadata` directly |
+| **the cib path does not** | `include/cpp-core/logging/cib_quill.hpp:189` | same |
 | the backend filters against | `quill/backend/BackendWorker.h:1500` | each **sink**'s threshold, whose default is `TraceL3` (`quill/sinks/Sink.h:279`) |
 
 **The fix:** three lines at each of the two call sites, copying `quill::detail::log`
@@ -46,7 +46,7 @@ it, and it would fail today. It belongs with the coverage work.
 
 ### DEF-2 - the `{:f}` divergence
 
-`format_double` (`src/logging/quill_logger.cpp:121-167`) treats the `'f'` type and the default type
+`format_double` (`src/logging/quill_logger.cpp:130-183`) treats the `'f'` type and the default type
 alike and uses `%g`. So `{:f}` renders `3.5`, where `std::format` (and fmt) render `3.500000`.
 
 **The fix:** use fmt in `format_double` (step 5 of the plan) - its default floating-point
@@ -55,7 +55,7 @@ presentation is the shortest round-trip, and `'f'` gives six digits after the po
 
 ### DEF-3 - the repository's comment overstates the standard
 
-`modules/logging/logging.cppm:9-19` and `include/cpp-core/logging/internal.hpp:4-8` both say that "a
+`modules/logging/logging.cppm:9-22` and `include/cpp-core/logging/internal.hpp:4-10` both say that "a
 module's global module fragment is copied into every importing translation unit". That describes the
 observed GCC and Clang failure accurately, but it is **not what the standard says**:
 
@@ -119,14 +119,14 @@ compares them. Part 13's D-table is the checklist.
 ### DEF-5 - the module never validates the format specification
 
 **A format specification that `std::format` and fmt reject at compile time is accepted here, and
-silently ignored at run time.** `scan_format` (`format.hpp:220-281`) scans the specification only to
-find its end (`format.hpp:244-250`), and `parse_spec` (`format.hpp:478-515`) takes *any* trailing
-character as the type character (`format.hpp:512-514`). So `info("{:s}", 42)` compiles, prints "42",
+silently ignored at run time.** `scan_format` (`format.hpp:274-336`) scans the specification only to
+find its end (`format.hpp:299-305`), and `parse_spec` (`format.hpp:545-584`) takes *any* trailing
+character as the type character (`format.hpp:581-583`). So `info("{:s}", 42)` compiles, prints "42",
 and tells the reader nothing.
 
-**The fix:** the check would have to move from `format_matches<arg_count>` (`format.hpp:284-294`),
+**The fix:** the check would have to move from `format_matches<arg_count>` (`format.hpp:339-350`),
 which knows only the *number* of arguments, into `format_string`'s constructor
-(`logging.cppm:66-76`), which knows their *types*. That is a real piece of work - the scanner would
+(`logging.cppm:74-85`), which knows their *types*. That is a real piece of work - the scanner would
 have to become a parser that is told the argument's type - and it is **FMT-14**'s option (b).
 
 **The test it needs:** the negative compile-time cases - `{:s}` on an `int`, `{:d}` on a `double`,
@@ -169,7 +169,7 @@ messages keep their IDs.
 is mapped onto quill's second-least severe one.** This is new in part 20, and it is found by
 reading the mapping against the two scales it claims to relate.
 
-The mapping is at `include/cpp-core/logging/cib_quill.hpp:68-88`. The two scales run in opposite
+The mapping is at `include/cpp-core/logging/cib_quill.hpp:81-102`. The two scales run in opposite
 directions:
 
 | | The scale | Where |
@@ -188,7 +188,7 @@ directions:
 | `USER2` | `TraceL1` | - |
 | `TRACE` | `TraceL2` | second least severe |
 
-The comment above the mapping (`cib_quill.hpp:63-67`) says the mapping "preserves the relative
+The comment above the mapping (`cib_quill.hpp:75-80`) says the mapping "preserves the relative
 order", and prints the two scales side by side as `TrL3 Crit Error Warn Info Debug TrL1 TrL2` -
 which treats `TrL3` as quill's most severe level. Quill says the opposite: "TraceL3 is the most
 detailed trace level", and `Critical` is the top of the scale (`quill/core/LogLevel.h:26-44`).
@@ -200,7 +200,7 @@ the intent. The two ends of the scale are swapped.
 
 **Reachability.** `CIB_LOG_WITH_LEVEL(logging::level::MAX, ...)` reaches it
 (`log/log.hpp:66-69`). The project never logs at `MAX` - the three catalog calls in
-`src/app.cpp:27-30` are `CIB_INFO`, `CIB_WARN` and `CIB_ERROR` - so **nothing misbehaves today**.
+`src/app.cpp:29-33` are `CIB_INFO`, `CIB_WARN` and `CIB_ERROR` - so **nothing misbehaves today**.
 It is a latent defect.
 
 **Why it is not a one-line fix.** quill has exactly one level more severe than `Error`
@@ -215,10 +215,10 @@ decision about the coverage denominator.
 
 ### DEF-8 - the formatter's section header names the wrong function
 
-**`format.hpp:474` heads the wrong section.** The comment says "The formatter of a whole message",
+**`format.hpp:541` heads the wrong section.** The comment says "The formatter of a whole message",
 but what follows is `parse_spec` - the function that parses one field's specification
-(`format.hpp:478-515`). The function the header names, `format_message`, is 59 lines further down
-(`format.hpp:533`).
+(`format.hpp:545-584`). The function the header names, `format_message`, is 59 lines further down
+(`format.hpp:604-605`).
 
 This is new in part 20, and it is the smallest thing the reading found. Like `DEF-3`, it is a
 comment defect: the code is right and the comment is wrong. Unlike `DEF-3`, nothing depends on it -
@@ -262,11 +262,11 @@ From [quill-runtime-formatting.md](quill-runtime-formatting.md).
 | # | Question | Settled by |
 |---|---|---|
 | QUIL-1 | Does a `Codec` that pushes three arguments from one pack element satisfy a `"{} {} {}"` statement? **This is the load-bearing unknown for the whole formatter rewrite** | one scratch translation unit |
-| QUIL-2 | Which types can be pushed into `DynamicFormatArgStore` without a formatter - `bool`, `char`, the signed and unsigned 8/16/32/64-bit integers, `float`, `double`, `long double`, `void const *`, `string_view`? And does a scoped `enum` push as its underlying integer, or does it need a formatter? (The cib path already has `decay_enum_value` at `cib_quill.hpp:55-61` for this reason) | a compile |
+| QUIL-2 | Which types can be pushed into `DynamicFormatArgStore` without a formatter - `bool`, `char`, the signed and unsigned 8/16/32/64-bit integers, `float`, `double`, `long double`, `void const *`, `string_view`? And does a scoped `enum` push as its underlying integer, or does it need a formatter? (The cib path already has `decay_enum_value` at `cib_quill.hpp:66-73` for this reason) | a compile |
 | QUIL-3 | Exactly which default-specification outputs change between the module's `snprintf("%g")` and fmt's shortest round-trip? | a run - **overlaps FMT-6** |
-| QUIL-4 | Does fmt render the whole specification cross-product identically to the module's `parse_spec` - in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:478-515`)? | a compile and a differential test |
+| QUIL-4 | Does fmt render the whole specification cross-product identically to the module's `parse_spec` - in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:545-584`)? | a compile and a differential test |
 | QUIL-5 | Can the module's `format_string` hold a compile-time-rewritten template - a struct with a `char[N]` member and no standard-library types - so that the pre-formatted fields become `{}` and the pass-through fields keep their specification? This is what the `self_formatting` path needs | a compile |
-| QUIL-6 | Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:67`)? If it will, option (b) introduces an out-of-bounds read in quill's `safe_strnlen` that is impossible today, and the consteval check would have to require `text[N-1] == '\0'` | a compile |
+| QUIL-6 | Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:75-76`)? If it will, option (b) introduces an out-of-bounds read in quill's `safe_strnlen` that is impossible today, and the consteval check would have to require `text[N-1] == '\0'` | a compile |
 | QUIL-7 | Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently truncated today? | a run |
 
 ## 4. The tooling (TOOL)
@@ -329,7 +329,7 @@ From [reflection.md](reflection.md) section 8.
 | REFL-1 | Do clang-p2996's 1-argument `members_of` form and GCC's 2-argument form compile the **same** source, or is the incompatibility only in the standard-library wrapper? | a compile |
 | REFL-2 | Are `std::meta::access::unprivileged()` (P1306R5) and `std::meta::access_context::unchecked()` (P2996R13, what the project uses) the same API under different names, or distinct? | a compile |
 | REFL-3 | Does `std::meta::exception` throwing work reliably inside `consteval` reflection calls in both compilers, for diagnostics like cpp-core's "format string does not match"? | a compile |
-| REFL-4 | When libstdc++ and libc++ implement P3391R2, does `std::format_string<Args...>` accept every format string the project's own scanner accepts? The two dialects are not identical - the hand-rolled scanner rejects named arguments and a bare `}` (`format.hpp:239-241, 270`), and `std::format_string` rejects a few things the scanner allows | a compile, once the libraries implement it |
+| REFL-4 | When libstdc++ and libc++ implement P3391R2, does `std::format_string<Args...>` accept every format string the project's own scanner accepts? The two dialects are not identical - the hand-rolled scanner rejects named arguments and a bare `}` (`format.hpp:294-296, 325`), and `std::format_string` rejects a few things the scanner allows | a compile, once the libraries implement it |
 
 **Already known, and the reason reflection changes nothing today:** GCC throws
 `std::meta::exception` ("reflection with has_identifier false") for
@@ -352,16 +352,16 @@ Not questions - work items. The gate is not 100% today, and these are what close
 
 | # | What is not reached | Where |
 |---|---|---|
-| COV-1 | `trace`, `debug` and `critical` - none of the three is called by any test | `logging.cppm:85-151` |
-| COV-2 | The level-filtering branches, and the assertion that a message below the threshold is suppressed - **this is DEF-1's test** | `quill_logger.cpp:105-119` |
+| COV-1 | `trace`, `debug` and `critical` - none of the three is called by any test | `logging.cppm:94-174` |
+| COV-2 | The level-filtering branches, and the assertion that a message below the threshold is suppressed - **this is DEF-1's test** | `quill_logger.cpp:113-128` |
 | COV-3 | Almost every format specification: alignment and fill, sign, `#`, zero padding, precision, `x`/`X`/`o`/`b`, uppercase digits, `^` centring | `format.hpp` |
-| COV-4 | The 2,048-byte buffer truncation | `format.hpp:154-206` |
-| COV-5 | The `self_formatting` path - no `self_formatting` type exists in the codebase today | `format.hpp:424-464` |
-| COV-6 | The `is_array` and `string_like` branches | `format.hpp:70-72` |
+| COV-4 | The 2,048-byte buffer truncation | `format.hpp:207-260` |
+| COV-5 | The `self_formatting` path - no `self_formatting` type exists in the codebase today | `format.hpp:484-530` |
+| COV-6 | The `is_array` and `string_like` branches | `format.hpp:90-95` |
 | COV-7 | The cib/catalog path - `demo::run()` in `src/app.cpp` is never called by any test; the catalog IDs are produced but never executed | `src/app.cpp`, `cib_quill.hpp` |
 | COV-8 | The internals of `quill_logger.cpp`: logger-creation races, the `current_level` getter's edge cases | `quill_logger.cpp` |
 | COV-9 | `src/reflection_demo.cpp` is compiled, but its runtime line only runs if reflection works at runtime (it does) - and nothing calls it in the tests | `src/reflection_demo.cpp` |
-| COV-10 | `log_raw`'s length path is only partially exercised | `logging.cppm:101-105` |
+| COV-10 | `log_raw`'s length path is only partially exercised | `logging.cppm:113-118` |
 
 **The `constexpr` change removes half of this from the runtime-coverage problem.** With
 `format.hpp` `constexpr`, every formatting rule becomes a `static_assert` that the compiler checks,
@@ -428,13 +428,13 @@ These were asked, answered and are recorded so nobody re-derives them.
 | Is the logger's lifetime sound? | **Yes**, with one hazard in the public API: the backend is stopped at exit through quill's own `atexit` handler, the level threshold is atomic, and the project's level round-trip is exact. The hazard is `flush()`, which quill says must not be called from a static object's destructor (`quill/Logger.h:613`) and which the project's public API does not mention - **QUIL-9** | part 14 |
 | Is DEF-1 a data race? | **No** - the threshold is atomic (`quill/core/LoggerBase.h:224`) and correct; the module path simply never asks. The *sink* threshold (default `TraceL3`) is what filters, so everything is written. It is a policy defect, not a race | part 14 |
 | Is fmt's constexpr support still pending? | **No** - fmt#3403 was **closed as completed** on 2023-06-17, and the installed 12.2.1 has it. The remaining blocker is the standard libraries' (llvm#171292, still open; and LWG4531, which settled the macro values at Brno in June 2026) | part 14 |
-| Where does the module path format its message? | **On the calling thread**, and then it is copied into a `std::string` - so each module-path message costs one copy of its bytes on the calling thread, plus a heap allocation for any message longer than the small-string threshold (`logging.cppm:110-112`, `quill_logger.cpp:118`; the thresholds are in part 18, section 4). The catalog path queues the arguments and formats on the backend thread. The root README's "What the two paths share → Threading" said only the second | part 13; part 14; part 18 |
+| Where does the module path format its message? | **On the calling thread**, and then it is copied into a `std::string` - so each module-path message costs one copy of its bytes on the calling thread, plus a heap allocation for any message longer than the small-string threshold (`logging.cppm:124-127`, `quill_logger.cpp:126-127`; the thresholds are in part 18, section 4). The catalog path queues the arguments and formats on the backend thread. The root README's "What the two paths share → Threading" said only the second | part 13; part 14; part 18 |
 | Are the catalog IDs stable across compilers? | **Yes - and structurally, not by luck.** The ID is a function of the **message text** (the rank among the messages, in text order), and the text is carried in the message's *type* (`sc::string<char...>`), which both compilers spell the same way. All nine catalogs on disk - two compilers, four configurations, two build times - are byte-identical. The *link* is the backstop: a message that the tool dropped or misread leaves an undefined `catalog<...>` symbol | part 15 |
 | Are the catalog IDs stable across *releases*? | **No** - and that is **DEF-6**. The ID is the rank in text order, so adding a message that sorts first renumbers every later one, and the build does not use the tool's `STABLE_JSON` mechanism that would prevent it. The XML is MIPI Sys-T deployment collateral, and the IDs are its wire identifiers | part 15 |
 | Does the upstream vcpkg `quill` port have an opt-in feature for an external fmt? | **No.** At the pinned baseline the upstream `quill` port has **no `features` key at all** and depends only on `vcpkg-cmake` and `vcpkg-cmake-config`; its portfile passes no fmt option. quill 13.1.0's own CMakeLists has no fmt switch either - none of its 26 `option()` calls mentions fmt - and it installs `include/quill/bundled/fmt/*` unconditionally, exposing it as the `fmtquill` interface target. So **the two copies of fmt are structural**, and there is no such feature to opt into | part 18, section 2 |
 | Do the five overlay ports shadow builtin vcpkg ports? | **No.** The baseline's tree was enumerated in full (17,869 paths, not truncated): none of `ut`, `intel-cib`, `intel-cpp-std-extensions`, `intel-baremetal-concurrency` or `intel-baremetal-senders-and-receivers` appears in `ports/` or in `versions/`. The nearest names the registry ships are `utf8-range`/`utf8h`/`utf8proc` and `intel-ipsec`/`intel-mkl`/`intelrdfpmathlib`. So all five **track upstream rather than the pinned baseline** - the opposite of the shadowing failure `ports/README.md` warns about | part 18, section 2 |
 | Does the module path flush on every message? | **No, and it never did.** `<true>` means *"honour the per-logger immediate-flush threshold"* (`quill/Logger.h:945-952`), and the check returns immediately when the threshold is 0 (`Logger.h:995-999`). The threshold **is** 0 - it defaults to 0 (`quill/core/LoggerBase.h:221`) and the project never calls `set_immediate_flush()`. Quill's own default is the same value (`QUILL_ENABLE_IMMEDIATE_FLUSH 1`, `quill/LogMacros.h:131`), so the module path already matches quill's macro-free default. **QUIL-8** | part 18, section 4 |
-| Does each module-path message cost one heap allocation? | **Only for messages longer than the small-string threshold** - 22 characters on libc++ 21 (`string:834`, `:896`), 15 on libstdc++ 16 (`bits/basic_string.h:217`). `emit()` constructs `std::string{message, length}` (`quill_logger.cpp:118`), so a shorter message never touches the heap. The bytes are still copied twice - into the small-string buffer, then into the queue. The root README's claim is therefore wrong for short messages | part 18, section 4 |
+| Does each module-path message cost one heap allocation? | **Only for messages longer than the small-string threshold** - 22 characters on libc++ 21 (`string:834`, `:896`), 15 on libstdc++ 16 (`bits/basic_string.h:217`). `emit()` constructs `std::string{message, length}` (`quill_logger.cpp:126-127`), so a shorter message never touches the heap. The bytes are still copied twice - into the small-string buffer, then into the queue. The root README's claim is therefore wrong for short messages | part 18, section 4 |
 | Is MemorySanitizer available on this toolchain? | **No - two independent blockers.** GCC 16 does not implement MSan at all (there is no `memory` in its `-fsanitize=` list), and clang's MSan "is supported on the following OS: Linux NetBSD FreeBSD" - macOS is not among them. The installed libc++ 21 snapshot has no MSan support either: no `__msan` directory in the include tree and not one "MemorySanitizer" mention anywhere in it. So the preset table is complete as it stands, and the missing sanitizer is missing for a structural reason | part 18, section 7.2 |
 | Can another project consume cpp-core's module? | **Not today, and the mechanics are now known.** There is no `install()` call and no export set, so no `find_package(cpp-core)` and no `import com.rsm.logging;` from outside. It is **doable**: `install(TARGETS cpp-core-logging EXPORT ... FILE_SET CXX_MODULES ...)` plus `install(EXPORT ... CXX_MODULES_DIRECTORY ...)` (CMake 3.28) - CMake's own words: "without this information, none of the C++ modules which are part of the targets in the export set will support being imported in consuming targets". Three project-specific obstacles: `format.hpp` is a `PRIVATE` source but a **public build-time dependency** of the installed module, `internal.hpp` is in the global module fragment and is not in a file set, and the export publishes quill's and cib's whole closure. **BUILD-2** is still the owner's decision | part 18, section 7.1 |
 | Is the test framework's supply-chain posture sound? | **Yes, and it should stay as it is.** `ut` is MIT, **419 lines** in one header, two contributors, and pinned by an **immutable released tag** - the overlay's `REF dc65567b...` is upstream's `v1.2.1` tag exactly - with a SHA512 on the download and an installed tree that is **byte-identical** to upstream at that SHA (`ut.hpp` sha256 `a13d2278...`). Two things to know: there is **no `ut` port in the vcpkg registry** (at the baseline or on `master`), so the baseline gives it no protection and a bump is a manual act on the portfile; and the bus factor is one (106 of 123 commits). The portfile's `HEAD_REF main` is the loose end - bump only to a **tag**, and change the `REF` and the `SHA512` **together** | part 18, section 7.3 |

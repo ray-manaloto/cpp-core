@@ -286,7 +286,7 @@ nothing about it, and a consumer cannot see quill's warning.
 
 **Your answer: document in both — module header + README.**
 
-**What this means.** Two-line caveat on `com::rsm::logging::flush()` in `logging.cppm:89` and in
+**What this means.** Two-line caveat on `com::rsm::logging::flush()` in `logging.cppm:98` and in
 the module's public header comment. Quill's warning: "Do not call from destructor of a static
 object — may crash if ThreadContext destroyed first." No bug today (main() calls from main), but
 consumer must know. Safe implementation would change sync→async contract — bigger than hazard
