@@ -29,3 +29,20 @@ When updating the baseline, try the registry port first. Remove each patch once
 [the loop suite](../tests/loop_test.cpp) passes its regression without it on both
 compilers. Check that repeated registration failures leave room for a valid socket
 without allocating and that a child's signal cannot satisfy the parent's wait.
+
+## stdexec
+
+The [registry recipe](https://github.com/microsoft/vcpkg/tree/245d37306671ea67d8f313081a81aae8079f8916/ports/stdexec)
+pins a snapshot that crashes GCC 16.2 on macOS when modules are enabled.
+This overlay keeps the recipe's Asio, Taskflow and TBB patches and pins
+[stdexec from 26 November](https://github.com/NVIDIA/stdexec/commit/f362c38950fda877b0221a05bd7df1a8636a52e8).
+It includes [the fix for forward declarations of inline variables](https://github.com/NVIDIA/stdexec/pull/2473).
+
+The new sender implementation pulls in four more headers. The private loop
+uses Asio's standard assertions and exceptions to avoid four optional Boost
+headers. The installed target exports neither Asio setting.
+
+When mise updates `builtin-baseline`, check the registry's stdexec revision.
+The overlay still takes priority. Once the baseline includes the fix, remove
+`ports/stdexec` and run the exec and mixed presets and their installed consumers
+on both compilers. Both GCC presets must pass on macOS.

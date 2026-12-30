@@ -4,9 +4,12 @@ find_package(boost_asio CONFIG REQUIRED)
 add_library(cpp-core-exec STATIC)
 target_sources(cpp-core-exec PRIVATE loop.cpp bell.cpp)
 # Isolate the patched reactor from a consumer's own inline definitions.
+# Use standard assertions and exceptions in this translation unit to keep
+# Asio's optional Boost headers out of the exec dependency budget.
 set_source_files_properties(
   loop.cpp
-  PROPERTIES COMPILE_DEFINITIONS BOOST_ASIO_VERSION_NAMESPACE=cpp_core_exec_v1
+  PROPERTIES
+    COMPILE_DEFINITIONS "BOOST_ASIO_VERSION_NAMESPACE=cpp_core_exec_v1;BOOST_ASIO_STANDALONE"
 )
 add_library(cpp-core::exec ALIAS cpp-core-exec)
 set_target_properties(cpp-core-exec PROPERTIES EXPORT_NAME exec)
