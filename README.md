@@ -165,8 +165,9 @@ native error. `error::restore_failed` means rollback itself failed.
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
-`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
-`p2996-mixed-debug` workflows build all three. Run `mise run audit:package gcc16-mixed-debug` or
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-address-debug` and
+`p2996-address-debug` workflows build it with `CPP_CORE_EXEC_ADDRESS_WAIT=ON`. The `gcc16-mixed-debug` and
+`p2996-mixed-debug` workflows build all three components. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
 component in its own build directory. Each compiler checks the separate header ceilings
@@ -188,7 +189,7 @@ The owner still finishes the cancelled wait, then the receiver can reuse its pla
 
 #### Waiting on the operating system
 
-The private implementation uses Boost.Asio. Installed consumers link the archive
+The default implementation uses Boost.Asio. Installed consumers link the archive
 and use stdexec through the sender adapter. See [the installed example](tests/consumer/installed_exec.cpp)
 for a timer and [the loop tests](tests/loop_test.cpp) for descriptor and signal waits.
 Wrap a wait such as `loop.read(key)` in `com::rsm::exec::sender` and connect and start it.
@@ -200,26 +201,66 @@ Only the owning thread drives, closes or destroys the loop. A stop
 from another thread wakes the owner, which delivers the cancellation. `close()` drains
 pending waits before returning.
 
+For a comparison, build a second copy with `CPP_CORE_EXEC_NATIVE=ON`. It uses
+`epoll` on Linux or `kqueue` on macOS with the same public module and tests.
+The signal handler wakes the loop for both process- and thread-directed
+signals. It writes to a private nonblocking `eventfd` on Linux and a
+nonblocking socket pair on macOS. Keep the build directories separate
+so the default remains available.
+
+```sh
+cmake --preset gcc16-exec-debug -B out/native -DCPP_CORE_EXEC_NATIVE=ON
+cmake --build out/native --parallel 4
+ctest --test-dir out/native --no-tests=error --output-on-failure
+```
+
 - `add(fd)` borrows an open descriptor. Keep it open until `remove(key)` returns.
   One read and one write can wait together. A cancelled operation retains its place
   until delivery. A pending socket error counts as readiness. The caller can still
   read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
+  On Linux, callers using `unsigned long long` may need to change the declaration
+  and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
+- On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
+  for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
+  despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
+  across duplicates. The loop sets this flag on its own pair.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
-  is reaped. Losing the directory or overflowing its event queue reports `bad_handle`.
-  Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
+  is reaped. Losing the directory reports `bad_handle`. Remove the watch, register
+  it again and rescan. A kernel watch limit reports `no_room`.
+  On Linux, the parent watch detects replacement even while a descriptor keeps
+  the old directory open. If the parent denies read access, registration returns
+  `permission_denied`. If the queue overflows, the loop checks both watches.
+  A successful read then calls for a rescan. If identity cannot be confirmed,
+  the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
-  `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
-  for `signal()`. Zero disables signal waits. If cancellation wins after the loop
-  dequeues a signal or directory change, the next wait receives that notification.
+  `poll()` after advancing it. If cancellation wins after the loop dequeues a
+  signal or directory change, the next wait receives that notification.
+- Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
+  disables signal waits. A second loop requesting the same signal reports
+  `already_waiting`. Keep each dedicated signal blocked on sibling threads
+  through `close()`. Block these signals before starting threads or constructing
+  loops so their helpers inherit the mask. Then unblock each signal only on
+  its owner thread. If the owner starts another thread or loop, block the
+  signal again during creation.
+  Closing cancels the wait and restores the previous signal action. The loop
+  discards notifications it has already dequeued without raising the signal
+  again. Asio's process-wide pipe stores only signal numbers. If that pipe
+  stays open, a later owner can receive an unread signal even after `close()`
+  returns. Treat the signal as a hint and check the underlying state.
+  A signal still pending in the operating system follows the disposition in
+  effect when it is unblocked.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
   inherited loop. Its inherited handler ignores the dedicated signal until exec.
   To change that behavior, block the signal around the fork and restore the
   desired disposition in the child before unblocking it.
 - Construction checks for nine free descriptors and runs the five wait types once.
-  Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
+  Resource exhaustion returns `no_room`. If the loop cannot open `/dev/null`
+  for another reason, construction reports `bad_handle`.
+  If a per-wait byte limit is too small, `status()`
   returns `place_too_small` and `short_place()` identifies the wait type.
 
 ### Logging

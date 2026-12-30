@@ -13,9 +13,19 @@
       "cacheVariables": { "CPP_CORE_COMPONENTS": "exec" }
     },
     {
+      "name": "gcc16-address-debug",
+      "inherits": "gcc16-exec-debug",
+      "cacheVariables": { "CPP_CORE_EXEC_ADDRESS_WAIT": "ON" }
+    },
+    {
       "name": "p2996-exec-debug",
       "inherits": "p2996-debug",
       "cacheVariables": { "CPP_CORE_COMPONENTS": "exec" }
+    },
+    {
+      "name": "p2996-address-debug",
+      "inherits": "p2996-exec-debug",
+      "cacheVariables": { "CPP_CORE_EXEC_ADDRESS_WAIT": "ON" }
     },
     {
       "name": "gcc16-mixed-debug",
@@ -30,7 +40,9 @@
   ],
   "buildPresets": [
     { "name": "gcc16-exec-debug", "configurePreset": "gcc16-exec-debug" },
+    { "name": "gcc16-address-debug", "configurePreset": "gcc16-address-debug" },
     { "name": "p2996-exec-debug", "configurePreset": "p2996-exec-debug" },
+    { "name": "p2996-address-debug", "configurePreset": "p2996-address-debug" },
     { "name": "gcc16-mixed-debug", "configurePreset": "gcc16-mixed-debug" },
     { "name": "p2996-mixed-debug", "configurePreset": "p2996-mixed-debug" }
   ],
@@ -41,9 +53,19 @@
       "configurePreset": "gcc16-exec-debug"
     },
     {
+      "name": "gcc16-address-debug",
+      "inherits": "gcc16-debug",
+      "configurePreset": "gcc16-address-debug"
+    },
+    {
       "name": "p2996-exec-debug",
       "inherits": "p2996-debug",
       "configurePreset": "p2996-exec-debug"
+    },
+    {
+      "name": "p2996-address-debug",
+      "inherits": "p2996-debug",
+      "configurePreset": "p2996-address-debug"
     },
     {
       "name": "gcc16-mixed-debug",
@@ -66,11 +88,27 @@
       ]
     },
     {
+      "name": "gcc16-address-debug",
+      "steps": [
+        { "type": "configure", "name": "gcc16-address-debug" },
+        { "type": "build", "name": "gcc16-address-debug" },
+        { "type": "test", "name": "gcc16-address-debug" }
+      ]
+    },
+    {
       "name": "p2996-exec-debug",
       "steps": [
         { "type": "configure", "name": "p2996-exec-debug" },
         { "type": "build", "name": "p2996-exec-debug" },
         { "type": "test", "name": "p2996-exec-debug" }
+      ]
+    },
+    {
+      "name": "p2996-address-debug",
+      "steps": [
+        { "type": "configure", "name": "p2996-address-debug" },
+        { "type": "build", "name": "p2996-address-debug" },
+        { "type": "test", "name": "p2996-address-debug" }
       ]
     },
     {

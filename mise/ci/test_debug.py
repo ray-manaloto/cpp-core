@@ -153,6 +153,58 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             debug.check_tests([], [])
 
+    def test_named_case_must_run_once_and_pass(self):
+        def line(passed, failed):
+            return f"tests: {passed + failed} ({passed} passed, {failed} failed, 0 compile-time)\n"
+
+        def check(*results):
+            runs = [subprocess.CompletedProcess([], code, out) for code, out in results]
+            with patch.object(debug.subprocess, "run", side_effect=runs) as run:
+                debug.check_named(Path("loop"), ("one", "two"), {"UT_RUN": "other"})
+            return [call.kwargs["env"]["UT_RUN"] for call in run.call_args_list]
+
+        good = (0, line(1, 0))
+        self.assertEqual(check(good, good), ["one", "two"])
+        for bad in ((0, line(0, 0)), (0, line(2, 0)), (0, ""), (1, line(0, 1))):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "'two' must run once"),
+            ):
+                check(good, bad)
+
+    def test_address_preset_needs_the_option_and_drops_an_inherited_filter(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            toolchain = root / "scripts/buildsystems/vcpkg.cmake"
+            toolchain.parent.mkdir(parents=True)
+            toolchain.touch()
+            compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
+            for preset, option in (
+                ("gcc16-address-debug", "ON"),
+                ("gcc16-exec-debug", None),
+            ):
+                with (
+                    self.subTest(preset=preset),
+                    patch.object(debug, "ROOT", root),
+                    patch.object(debug, "installed", return_value=root),
+                    patch.object(debug, "gcc", return_value=compiler),
+                    patch.object(debug, "executable", side_effect=Path),
+                    patch.dict(debug.os.environ, {"UT_RUN": "no such test"}),
+                    patch.object(debug, "workflow") as workflow,
+                    patch.object(debug, "check_cache") as cache,
+                    patch.object(debug, "check_named") as named,
+                    patch.object(debug, "project_sources", side_effect=KeyError),
+                    self.assertRaises(KeyError),
+                ):
+                    debug.os.environ.pop("VCPKG_ROOT", None)
+                    debug.run_preset(preset)
+                _, build, env = workflow.call_args.args
+                self.assertEqual(build, root / "build" / preset)
+                self.assertNotIn("UT_RUN", env)
+                expected = cache.call_args.args[1]
+                self.assertEqual(expected.get("CPP_CORE_EXEC_ADDRESS_WAIT"), option)
+                self.assertEqual(named.called, option == "ON")
+
     def test_wrong_pin_is_rejected_before_running_either_driver(self):
         row = '[{"requested_version":"21.1","version":"21.10","active":true,"installed":true}]'
         with (

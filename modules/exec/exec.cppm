@@ -1,6 +1,11 @@
 // Only the owner thread mutates a wait slot or invokes its receiver.
 export module com.rsm.exec;
 
+// Match std::uint64_t on each target without a standard header here.
+namespace com::rsm::exec::detail {
+using flag_word = __UINT64_TYPE__;
+}
+
 export namespace com::rsm::exec {
 
 enum class error {
@@ -13,7 +18,8 @@ enum class error {
   wrong_thread,
   no_room,
   bad_handle,
-  place_too_small
+  place_too_small,
+  permission_denied
 };
 
 // A reactor retains this reference, never the receiver or its captures.
@@ -137,8 +143,9 @@ struct capacity {
   unsigned handles{};
   unsigned followers{};
   unsigned timers{};
-  int signal{};  // Zero disables signal waits. Otherwise dedicate this signal
-                 // to the loop.
+  // Zero disables signal waits. Another owner of the same dedicated signal
+  // yields already_waiting. Keep it blocked on sibling threads until close.
+  int signal{};
   long long (*clock_ms)() noexcept {};  // Monotonic milliseconds, sampled on
                                         // the owner.
   // Per-operation byte limits in wait_kind order, checked during construction.
@@ -186,6 +193,8 @@ class loop {
   // Use read() for process exit and directory changes. The loop owns these
   // watches. The caller still collects a child and inspects the directory.
   [[nodiscard]] auto process(int child) noexcept -> registration;
+  // On Linux the parent watch also needs read permission. If denied,
+  // registration returns permission_denied without retaining a watch.
   [[nodiscard]] auto folder(char const* path) noexcept -> registration;
   [[nodiscard]] auto remove(handle key) noexcept -> error;
 
@@ -208,6 +217,7 @@ class loop {
 
   // poll() never waits. run_one() may return on a wake hint, including a stop.
   // close() cancels pending operations and delivers their completions.
+  // Close drops dequeued signals. Unread hints can reach a later owner.
   [[nodiscard]] auto poll() noexcept -> error;
   [[nodiscard]] auto run_one() noexcept -> error;
   void close() noexcept;
@@ -235,7 +245,7 @@ class loop {
   // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
   // 40-bit wait number in each stamp. The owner checks for changes after
   // publishing the stamp. A ring is a hint to check again.
-  [[nodiscard]] auto follow(void* page, unsigned long long& flag) noexcept
+  [[nodiscard]] auto follow(void* page, detail::flag_word& flag) noexcept
       -> subscription;
   [[nodiscard]] auto wait(follower key, unsigned long long stamp,
                           check changed) noexcept -> bell_source {
@@ -273,4 +283,79 @@ class loop {
   auto ready() const noexcept -> error;
 };
 
+namespace bell {
+
+enum class delivery { sent, full, failed };
+
+// The caller owns a connected local stream writer and keeps its flags stable
+// through each call. On macOS a writer without O_NONBLOCK returns failed.
+// A full socket already holds a wake. Only interruptions are retried.
+[[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
+
+struct target {
+  detail::flag_word* flag{};
+  unsigned life{};  // The high 24 bits of the flag, shifted down.
+  int writer{-1};
+};
+using lookup = target (*)(void* list, unsigned index) noexcept;
+
+// Call after publishing, and again after receiving new descriptors.
+// Read the fixed-capacity list only in lookup, after the publication fence.
+// Return {} for an unused place. Keep each pair alive through the call.
+// Advance the caller's confirmed counter only on success. On failure,
+// arrange another wake for all readers through the fallback path.
+[[nodiscard]] auto notify_all(void* list, unsigned capacity, lookup read,
+                              unsigned retries = 3) noexcept -> bool;
+
+enum class observation { quiet, late, pending, lost };
+
+// One instance per observed source and lifetime. Call heard() on a wake.
+// At each safety deadline supply the previous read, latest published
+// number and highest confirmed number. Process new data even when late.
+class safety_check {
+ public:
+  void heard() noexcept { pending_ = false; }
+  [[nodiscard]] auto look(unsigned long long previous,
+                          unsigned long long newest,
+                          unsigned long long confirmed) noexcept
+      -> observation {
+    if (pending_) {
+      pending_ = false;
+      return observation::lost;
+    }
+    if (newest <= previous) return observation::quiet;
+    if (confirmed < newest) return observation::late;
+    pending_ = true;
+    return observation::pending;
+  }
+
+ private:
+  bool pending_{};
+};
+
+}  // namespace bell
+
+namespace address {
+
+enum class wait_result { ready, timed_out, busy, failed, unavailable };
+enum class wake_result { sent, idle, failed, unavailable };
+
+// Optional blocking wait for one reader of a queue. Give each direction
+// its own zero-initialized, four-byte shared word, separate from its lifetime.
+// Keep the mapping live through every call. Only the waiter resets the word.
+[[nodiscard]] auto available() noexcept -> bool;
+
+// After a first unsuccessful check, arm the word and check again. Supply
+// a positive relative timeout. Recheck the queue on ready (including
+// interruptions and transient macOS page faults) or timeout. Limit retries by
+// an overall deadline and stop if access is lost. Back off on failure,
+// including macOS kernel allocation failure. Do not block the loop owner.
+[[nodiscard]] auto wait(unsigned& word, void* context, loop::check changed,
+                        long long timeout_ns) noexcept -> wait_result;
+
+// Call after publishing. An idle return includes a reader that has not
+// parked yet. Retry a failed wake or arrange independent recovery.
+[[nodiscard]] auto wake(unsigned& word) noexcept -> wake_result;
+
+}  // namespace address
 }  // namespace com::rsm::exec
