@@ -93,6 +93,20 @@
       "inherits": ["cc-p2996", "cc-release", "cc-base"]
     },
     {
+      "name": "p2996-profile",
+      "displayName": "clang-p2996 with LLVM XRay",
+      "inherits": "p2996-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CPP_CORE_XRAY": true
+      }
+    },
+    {
       "name": "p2996-asan",
       "displayName": "clang-p2996 asan",
       "inherits": ["cc-p2996", "cc-asan", "cc-base"]
@@ -131,6 +145,10 @@
     {
       "name": "p2996-release",
       "configurePreset": "p2996-release"
+    },
+    {
+      "name": "p2996-profile",
+      "configurePreset": "p2996-profile"
     },
     {
       "name": "p2996-asan",
@@ -199,6 +217,16 @@
     {
       "name": "p2996-release",
       "configurePreset": "p2996-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "p2996-profile",
+      "configurePreset": "p2996-profile",
       "output": {
         "outputOnFailure": true
       },
@@ -329,6 +357,23 @@
         {
           "type": "test",
           "name": "p2996-release"
+        }
+      ]
+    },
+    {
+      "name": "p2996-profile",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "p2996-profile"
+        },
+        {
+          "type": "build",
+          "name": "p2996-profile"
+        },
+        {
+          "type": "test",
+          "name": "p2996-profile"
         }
       ]
     },
