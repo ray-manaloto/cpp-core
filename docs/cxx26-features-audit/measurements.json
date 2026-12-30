@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 4982,
-    "library_lines_cited_whole_file": 1548,
-    "library_lines_seen": 4982,
-    "library_source_lines": 4982,
+    "library_lines_cited_specifically": 4994,
+    "library_lines_cited_whole_file": 1549,
+    "library_lines_seen": 4994,
+    "library_source_lines": 4994,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -87,7 +87,7 @@
       },
       "cmake/presets/cpp-core.json": {
         "cited_lines": 1,
-        "source_lines": 400,
+        "source_lines": 514,
         "whole_file_cited": true
       },
       "cmake/project-is-top-level.cmake": {
@@ -102,7 +102,7 @@
       },
       "cmake/variables.cmake": {
         "cited_lines": 2,
-        "source_lines": 34,
+        "source_lines": 63,
         "whole_file_cited": true
       },
       "include/cpp-core/logging/cib_quill.hpp": {
@@ -141,8 +141,8 @@
         "whole_file_cited": false
       },
       "modules/exec/loop.cpp": {
-        "cited_lines": 926,
-        "source_lines": 926,
+        "cited_lines": 937,
+        "source_lines": 937,
         "whole_file_cited": false
       },
       "modules/logging/CMakeLists.txt": {
@@ -151,8 +151,8 @@
         "whole_file_cited": true
       },
       "modules/logging/format.hpp": {
-        "cited_lines": 602,
-        "source_lines": 602,
+        "cited_lines": 603,
+        "source_lines": 603,
         "whole_file_cited": true
       },
       "modules/logging/logging.cppm": {
@@ -469,8 +469,8 @@
   },
   "library": {
     "all_test_lines": 2100,
-    "all_test_to_production_ratio": 0.994,
-    "code_lines": 4113,
+    "all_test_to_production_ratio": 0.989,
+    "code_lines": 4124,
     "consumer_test_files": 2,
     "consumer_test_lines": 99,
     "consumer_test_per_file": {
@@ -478,9 +478,9 @@
       "tests/consumer/installed_logging.cpp": 75
     },
     "files": 18,
-    "hand_rolled_formatter_lines": 492,
+    "hand_rolled_formatter_lines": 493,
     "hand_rolled_formatter_share": 0.12,
-    "hand_rolled_formatter_share_of_production": 0.233,
+    "hand_rolled_formatter_share_of_production": 0.232,
     "module_interface_lines": 66,
     "per_file": {
       "include/cpp-core/logging/cib_quill.hpp": 97,
@@ -489,8 +489,8 @@
       "modules/exec/detail/notifications.hpp": 158,
       "modules/exec/exec.cppm": 203,
       "modules/exec/include/cpp-core/exec.hpp": 57,
-      "modules/exec/loop.cpp": 847,
-      "modules/logging/format.hpp": 492,
+      "modules/exec/loop.cpp": 857,
+      "modules/logging/format.hpp": 493,
       "modules/logging/logging.cppm": 66,
       "src/app.cpp": 12,
       "src/logging/quill_logger.cpp": 133,
@@ -502,10 +502,10 @@
       "tests/loop_test.cpp": 1235,
       "tests/realtime.cpp": 26
     },
-    "production_code_lines": 2112,
+    "production_code_lines": 2123,
     "test_files": 5,
     "test_lines": 2001,
-    "test_to_library_ratio": 0.487
+    "test_to_library_ratio": 0.485
   },
   "macros": {
     "cib_call_site_list": [

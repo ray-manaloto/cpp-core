@@ -56,7 +56,7 @@ to quill does not weaken it.
 **3. The type erasure is already half done - and it is not the blocker.**
 
 The module already erases the argument types across the boundary, as two parallel tables of
-function pointers and addresses (`format.hpp:537-540`):
+function pointers and addresses (`format.hpp:538-541`):
 
 ```cpp
 using formatter_fn = unsigned long (*)(void const *, field_spec &, char *, unsigned long) noexcept;
@@ -170,7 +170,7 @@ module path's function and nothing at all for the catalog path. Part 6's option 
   self-contained, standard-library-free unit; the 2048-byte truncation contract is explicit.
 - **Con:** `format.hpp` is compiled into every importing translation unit
   (`format.hpp:4-6`); `emit()` heap-allocates a `std::string` per call for every message over 22
-  bytes (`quill_logger.cpp:118`) and burns about 3 KiB of stack (`format.hpp:204`, `format.hpp:580`);
+  bytes (`quill_logger.cpp:118`) and burns about 3 KiB of stack (`format.hpp:204`, `format.hpp:581`);
   the truncation is **silent**; the cib path and the module path are two formatting engines for one
   library.
 - **Work:** none.
