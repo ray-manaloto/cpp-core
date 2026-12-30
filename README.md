@@ -197,7 +197,9 @@ pending waits before returning.
   To change that behavior, block the signal around the fork and restore the
   desired disposition in the child before unblocking it.
 - Construction checks for nine free descriptors and runs the five wait types once.
-  Insufficient room returns `no_room`. If a per-wait byte limit is too small, `status()`
+  Resource exhaustion returns `no_room`. If the loop cannot open `/dev/null`
+  for another reason, construction reports `bad_handle`.
+  If a per-wait byte limit is too small, `status()`
   returns `place_too_small` and `short_place()` identifies the wait type.
 
 ### Logging
