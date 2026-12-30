@@ -2,6 +2,7 @@ import com.rsm.exec;
 
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -24,7 +25,6 @@ import com.rsm.exec;
 #ifdef __APPLE__
 #include <sys/event.h>
 #elif defined(__linux__)
-#include <pthread.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #endif
@@ -321,8 +321,9 @@ suite loop_tests = [] {
     pending unavailable(failed.after(0));
     expect(unavailable.ended(error::no_room));
     failed.signal().wake();
-    loop invalid({.signal = -1});
-    expect(invalid.status() == error::bad_handle);
+    loop invalid({.signal = -1}), oversized({.signal = INT_MAX});
+    expect(invalid.status() == error::bad_handle &&
+           oversized.status() == error::bad_handle);
   };
 
   "a missing source or a handle from a different loop is an error"_test = [] {
@@ -425,6 +426,32 @@ suite loop_tests = [] {
         expect(::sigaction(SIGUSR1, nullptr, &after) == 0 &&
                before.sa_handler == after.sa_handler);
       };
+
+  "a dedicated signal has one loop owner until close"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGUSR1) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop first({.signal = SIGUSR1});
+    if (first.status() != error::none) std::abort();
+    error duplicate{}, independent{};
+    std::thread([&] {
+      loop conflict({.signal = SIGUSR1}), other({.signal = SIGUSR2});
+      duplicate = conflict.status();
+      independent = other.status();
+    }).join();
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+    expect(duplicate == error::already_waiting && independent == error::none);
+    pending wait(first.signal());
+    expect(::raise(SIGUSR1) == 0 && first.poll() == error::none &&
+           wait.ended());
+    first.close();
+    loop next({.signal = SIGUSR1});
+    first.close();
+    loop conflict({.signal = SIGUSR1});
+    expect(next.status() == error::none &&
+           conflict.status() == error::already_waiting);
+  };
 
   "a signal queued before cancellation reaches the next wait once"_test = [] {
     loop reactor({.signal = SIGUSR1});
@@ -1251,12 +1278,12 @@ suite loop_tests = [] {
           expect(sigemptyset(&custom.sa_mask) == 0);
           custom.sa_flags = SA_RESTART;
           if (::sigaction(SIGUSR1, &custom, nullptr) != 0) std::abort();
+          custom_hits = 0;
 #ifdef CPP_CORE_WRAP_CALLS
           watch_signal_reset = true;
           saw_signal_reset = false;
           signal_blocked_during_reset = false;
           raise_during_reset = (mode == 0);
-          custom_hits = 0;
 #endif
           if (mode == 0) {
             loop reactor({.signal = SIGUSR1});
@@ -1265,6 +1292,12 @@ suite loop_tests = [] {
           } else if (mode == 1) {
             loop failed({.signal = SIGUSR1, .bytes = {1, 256, 256, 256, 256}});
             expect(failed.status() == error::place_too_small);
+          } else if (mode == 3) {
+            loop reactor({.signal = SIGUSR1});
+            pending wait(reactor.signal());
+            expect(::raise(SIGUSR1) == 0);
+            reactor.close();
+            expect(wait.ended(error::cancelled) && custom_hits == 0);
           }
 #ifdef CPP_CORE_WRAP_CALLS
           if (mode == 2) {
@@ -1284,9 +1317,16 @@ suite loop_tests = [] {
           expect(::sigaction(SIGUSR1, nullptr, &now) == 0 &&
                  now.sa_handler == custom.sa_handler &&
                  (now.sa_flags & SA_RESTART));
+          loop retry({.signal = SIGUSR1});
+          pending later(retry.signal());
+          expect(retry.status() == error::none && retry.poll() == error::none &&
+                 !later.out.calls);
+          retry.close();
+          expect(later.ended(error::cancelled));
         };
         check_case(0);
         check_case(1);
+        check_case(3);
 #ifdef CPP_CORE_WRAP_CALLS
         check_case(2);
 #endif

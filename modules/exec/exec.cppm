@@ -137,8 +137,9 @@ struct capacity {
   unsigned handles{};
   unsigned followers{};
   unsigned timers{};
-  int signal{};  // Zero disables signal waits. Otherwise dedicate this signal
-                 // to the loop.
+  // Zero disables signal waits. Another owner of the same dedicated signal
+  // yields already_waiting. Keep it blocked on sibling threads until close.
+  int signal{};
   long long (*clock_ms)() noexcept {};  // Monotonic milliseconds, sampled on
                                         // the owner.
   // Per-operation byte limits in wait_kind order, checked during construction.
@@ -208,6 +209,7 @@ class loop {
 
   // poll() never waits. run_one() may return on a wake hint, including a stop.
   // close() cancels pending operations and delivers their completions.
+  // Undelivered signal notifications are discarded without re-raising.
   [[nodiscard]] auto poll() noexcept -> error;
   [[nodiscard]] auto run_one() noexcept -> error;
   void close() noexcept;

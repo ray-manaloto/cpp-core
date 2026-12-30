@@ -189,9 +189,17 @@ pending waits before returning.
   Remove the watch, register it again and rescan. A kernel watch limit reports `no_room`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
-  `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
-  for `signal()`. Zero disables signal waits. If cancellation wins after the loop
-  dequeues a signal or directory change, the next wait receives that notification.
+  `poll()` after advancing it. If cancellation wins after the loop dequeues a
+  signal or directory change, the next wait receives that notification.
+- Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
+  disables signal waits. A second loop requesting the same signal reports
+  `already_waiting`. Before registration, block the signal on every sibling
+  thread and keep it blocked there through `close()`. To establish the mask
+  by inheritance, block it before starting threads and unblock it only on the
+  owner. Closing cancels the wait, discards undelivered loop notifications
+  without raising the signal again, and restores the previous signal action.
+  A signal still pending in the operating system follows the restored action
+  when unblocked.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
   inherited loop. Its inherited handler ignores the dedicated signal until exec.
   To change that behavior, block the signal around the fork and restore the
