@@ -108,6 +108,11 @@ for the corresponding debug build. Both workflows collect a local Google Trace
 with command durations and process metrics. Clang also emits detailed time traces.
 Use the workflow command so CMake indexes the steps together.
 
+These two build presets set `SCCACHE_RECACHE=1`. A cache hit can restore an
+object without running the compiler or writing Clang's time trace. With this
+setting, sccache recompiles the files Ninja schedules and refreshes their cache
+entries. An unchanged build still skips compilation.
+
 This query lists the ten longest GCC compile steps with duration in milliseconds,
 source and peak resident memory in KiB when available. CMake can record separate
 dependency scans and compilations for one source. Check the event's command before

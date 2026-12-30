@@ -162,7 +162,10 @@
     },
     {
       "name": "gcc16-metrics",
-      "configurePreset": "gcc16-metrics"
+      "configurePreset": "gcc16-metrics",
+      "environment": {
+        "SCCACHE_RECACHE": "1"
+      }
     },
     {
       "name": "gcc16-release",
@@ -178,7 +181,10 @@
     },
     {
       "name": "p2996-metrics",
-      "configurePreset": "p2996-metrics"
+      "configurePreset": "p2996-metrics",
+      "environment": {
+        "SCCACHE_RECACHE": "1"
+      }
     },
     {
       "name": "p2996-release",
