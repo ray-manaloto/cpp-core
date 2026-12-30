@@ -108,9 +108,9 @@ def self_test() -> None:
     ):
         raise SystemExit(f"self-test: the checks missed a known-broken lock: {found}")
     for script in (
-        "sleep 60 & exit 0",
-        "trap '' TERM; sleep 60 & exit 0",
-        "sleep 60 & sleep 60",
+        "sleep 60 & echo; exit 0",
+        "trap '' TERM; sleep 60 & echo; exit 0",
+        "sleep 60 & echo; sleep 60",
     ):
         check_stop_group(script)
 
@@ -131,6 +131,7 @@ def check_stop_group(script: str) -> None:
         ["sh", "-c", script], stdout=subprocess.PIPE, start_new_session=True
     ) as process:
         assert process.stdout is not None
+        process.stdout.read(1)  # The child has started.
         if script.endswith("exit 0"):
             # The case that matters: the leader has ended, its child has not.
             os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
