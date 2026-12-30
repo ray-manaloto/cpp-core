@@ -56,13 +56,19 @@ struct owned_fd {
   ~owned_fd() { reset(); }
 };
 
-bool space() noexcept {
+auto descriptor_error(int reason) noexcept -> error {
+  return reason == EMFILE || reason == ENFILE || reason == ENOMEM
+             ? error::no_room
+             : error::bad_handle;
+}
+
+auto space() noexcept -> error {
   owned_fd reserve[9];
   for (auto& item : reserve) {
     item.fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-    if (item.fd < 0) return false;
+    if (item.fd < 0) return descriptor_error(errno);
   }
-  return true;
+  return error::none;
 }
 
 int probe(int fd, bool writing = false) noexcept {
@@ -83,16 +89,36 @@ constexpr unsigned folder_loss = NOTE_RENAME | NOTE_DELETE | NOTE_REVOKE;
 
 struct folder_watch {
 #ifdef __linux__
+  static constexpr auto changes = IN_ONLYDIR | IN_CREATE | IN_DELETE |
+                                  IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF |
+                                  IN_DELETE_SELF;
+  static constexpr auto removal = IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO;
+
   int watch{-1};
   int parent{-1};
-  std::size_t name_len{};
-  char name[NAME_MAX + 1]{};
+  char path[PATH_MAX]{};
+  std::size_t name_offset{};
+
+  int watch_parent(int fd) noexcept {
+    auto& slash = path[name_offset - 1];
+    slash = '\0';
+    int const wd = ::inotify_add_watch(fd, name_offset == 1 ? "/" : path,
+                                       IN_ONLYDIR | removal);
+    slash = '/';
+    return wd;
+  }
+
+  // On this inotify instance the same inode returns its existing watch
+  // descriptor. Never follow a symlink substituted for the resolved entry.
+  bool same_directory(int fd) const noexcept {
+    return ::inotify_add_watch(fd, path, changes | IN_DONT_FOLLOW) == watch;
+  }
 #endif
 };
 
 // Like probe(), return a negative value on failure, zero for a stale hint
 // and a positive value for a change. Only the owner reads this descriptor.
-int folder_event(int fd, folder_watch const& watch) noexcept {
+int folder_event(int fd, folder_watch& watch) noexcept {
 #ifdef __linux__
   // Drain at least the queued batch, including any trailing watch loss.
   // A continuous stream of new events must not monopolize the owner.
@@ -109,22 +135,28 @@ int folder_event(int fd, folder_watch const& watch) noexcept {
     for (long pos = 0; pos + long(sizeof(inotify_event)) <= got;) {
       inotify_event event{};
       std::memcpy(&event, events + pos, sizeof(event));
-      // An overflow may have discarded the only watch-loss notification.
-      if ((event.mask & IN_Q_OVERFLOW) ||
-          (event.wd == watch.watch &&
-           (event.mask &
-            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))))
-        return -1;
-      if (event.wd == watch.watch) {
+      if (event.mask & IN_Q_OVERFLOW) {
+        // A sibling burst can fill the queue. Ask for a rescan only if
+        // neither watch was lost, then keep checking the rest of the batch.
+        if ((watch.parent >= 0 && watch.watch_parent(fd) != watch.parent) ||
+            !watch.same_directory(fd))
+          return -1;
+        result = 1;
+      } else if (event.wd == watch.watch) {
+        if (event.mask &
+            (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED | IN_UNMOUNT))
+          return -1;
         result = 1;
       } else if (event.wd == watch.parent &&
-                 (event.mask & (IN_DELETE | IN_MOVED_FROM)) && event.len > 0) {
+                 (event.mask & folder_watch::removal) && event.len > 0) {
         auto const* entry = events + pos + sizeof(event);
         auto const avail =
             static_cast<std::size_t>(got - pos - long(sizeof(event)));
         auto const bound = event.len < avail ? std::size_t(event.len) : avail;
-        if (::strnlen(entry, bound) == watch.name_len &&
-            std::memcmp(entry, watch.name, watch.name_len) == 0)
+        auto const* name = watch.path + watch.name_offset;
+        auto const len = std::strlen(name);
+        if (::strnlen(entry, bound) == len &&
+            std::memcmp(entry, name, len) == 0)
           return -1;
       }
       pos += static_cast<long>(sizeof(event) + event.len);
@@ -189,10 +221,7 @@ struct reserved {
 };
 
 auto io_error(int reason = errno) noexcept -> error {
-  return reason == EMFILE || reason == ENFILE || reason == ENOMEM ||
-                 reason == ENOSPC
-             ? error::no_room
-             : error::bad_handle;
+  return reason == ENOSPC ? error::no_room : descriptor_error(reason);
 }
 
 auto make_pair(owned_fd& input, owned_fd& output) noexcept -> error {
@@ -293,7 +322,7 @@ struct loop::impl {
   bool listening{}, replaced{};
   folder_watch folder_watch_{};
   struct sigaction saved_signal_{};
-  bool restore_signal_{};
+  std::atomic_flag* signal_claim_{};
   bool active{}, closing{};
   unsigned long long callbacks{};
 
@@ -302,19 +331,18 @@ struct loop::impl {
   void release_signal() noexcept {
     code ec;
     signals.cancel(ec);
+    if (!signal_claim_) return;
+    // Asio briefly reinstates SIG_DFL on its last registration. Sibling
+    // threads keep this dedicated signal blocked throughout ownership.
     sigset_t mask{}, prior{};
-    bool blocked{};
-    if (restore_signal_) {
-      blocked = sigemptyset(&mask) == 0 &&
-                sigaddset(&mask, limits.signal) == 0 &&
-                ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
-    }
+    bool const blocked = sigemptyset(&mask) == 0 &&
+                         sigaddset(&mask, limits.signal) == 0 &&
+                         ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
     signals.clear(ec);
-    if (restore_signal_) {
-      restore_signal_ = false;
-      ::sigaction(limits.signal, &saved_signal_, nullptr);
-      if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
-    }
+    ::sigaction(limits.signal, &saved_signal_, nullptr);
+    if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
+    signal_claim_->clear();
+    signal_claim_ = nullptr;
   }
 
   ~impl() {
@@ -420,11 +448,18 @@ struct loop::impl {
     signal.init(limits, wait_kind::signal);
     helper.init(limits, wait_kind::helper);
     if (limits.signal) {
-      struct sigaction prior{};
-      bool const had = ::sigaction(limits.signal, nullptr, &prior) == 0;
+      // Signal dispositions are process-wide. Claim before reading the
+      // previous action so another loop cannot save our Asio handler.
+      static std::atomic_flag claimed[NSIG]{};
+      if (limits.signal < 0 || limits.signal >= NSIG) return error::bad_handle;
+      auto& claim = claimed[limits.signal];
+      if (claim.test_and_set()) return error::already_waiting;
+      if (::sigaction(limits.signal, nullptr, &saved_signal_) != 0) {
+        claim.clear();
+        return error::bad_handle;
+      }
+      signal_claim_ = &claim;  // Release on any later startup failure.
       signals.add(limits.signal);
-      saved_signal_ = prior;
-      restore_signal_ = had;
     }
     owned_fd input;
     if (auto e = make_pair(input, output); e != error::none) {
@@ -677,8 +712,10 @@ struct loop::impl {
 
 loop::loop(capacity limits) noexcept {
   if (limits.handles > INT_MAX - 8 || limits.timers > INT_MAX - 1 ||
-      limits.followers > INT_MAX || !space())
+      limits.followers > INT_MAX)
     return;
+  status_ = space();
+  if (status_ != error::none) return;
   try {
     auto next = std::make_unique<impl>(*this, limits);
     status_ = next->init();
@@ -723,8 +760,8 @@ auto loop::run_one() noexcept -> error {
   }
   auto const before = state_->callbacks;
   state_->sweep();
-  // The engine counts reading its signal pipe as a handler. Keep going
-  // until it dispatches a callback belonging to this loop.
+  // Ignore the engine's internal signal-pipe reads. Our wake callback
+  // counts even when no receiver ran, so the caller can recheck its state.
   while (before == state_->callbacks && state_->io.run_one()) {
   }
   return before != state_->callbacks ? error::none : error::closed;
@@ -871,45 +908,25 @@ auto loop::folder(char const* path) noexcept -> registration {
   if (!state_->channels[index].free()) return {error::no_room};
   owned_fd directory;
 #ifdef __linux__
-  int fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  owned_fd events;
+  events.fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  int const fd = events.fd;
   if (fd < 0) return {io_error()};
   folder_watch watch{};
-  watch.watch =
-      ::inotify_add_watch(fd, path,
-                          IN_ONLYDIR | IN_CREATE | IN_DELETE | IN_MOVED_FROM |
-                              IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF);
-  if (watch.watch < 0) {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
+  watch.watch = ::inotify_add_watch(fd, path, folder_watch::changes);
+  if (watch.watch < 0 || !::realpath(path, watch.path)) return {io_error()};
+  auto const* slash = std::strrchr(watch.path, '/');
+  if (!slash) return {error::bad_handle};
+  if (slash[1] != '\0') {
+    if (std::strlen(slash + 1) > NAME_MAX) return {error::bad_handle};
+    watch.name_offset = static_cast<std::size_t>(slash + 1 - watch.path);
+    watch.parent = watch.watch_parent(fd);
+    if (watch.parent < 0)
+      return {errno == EACCES ? error::permission_denied : io_error()};
   }
-  char resolved[PATH_MAX];
-  if (::realpath(path, resolved)) {
-    if (auto* slash = std::strrchr(resolved, '/'); slash && slash[1] != '\0') {
-      auto const* base = slash + 1;
-      auto const len = std::strlen(base);
-      if (len < sizeof(watch.name)) {
-        std::memcpy(watch.name, base, len + 1);
-        watch.name_len = len;
-        *slash = '\0';
-        watch.parent =
-            ::inotify_add_watch(fd, slash == resolved ? "/" : resolved,
-                                IN_ONLYDIR | IN_DELETE | IN_MOVED_FROM);
-        if (watch.parent < 0) {
-          auto e = io_error();
-          ::close(fd);
-          return {e};
-        }
-      } else {
-        ::close(fd);
-        return {error::bad_handle};
-      }
-    }
-  } else {
-    auto e = io_error();
-    ::close(fd);
-    return {e};
-  }
+  // A replacement before parent registration need not have queued an event.
+  if (!watch.same_directory(fd)) return {error::bad_handle};
+  events.fd = -1;  // adopt takes ownership even on failure.
 #elif defined(__APPLE__)
   directory.fd = ::open(path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
   if (directory.fd < 0) return {io_error()};

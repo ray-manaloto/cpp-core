@@ -13,7 +13,8 @@ enum class error {
   wrong_thread,
   no_room,
   bad_handle,
-  place_too_small
+  place_too_small,
+  permission_denied
 };
 
 // A reactor retains this reference, never the receiver or its captures.
@@ -137,8 +138,9 @@ struct capacity {
   unsigned handles{};
   unsigned followers{};
   unsigned timers{};
-  int signal{};  // Zero disables signal waits. Otherwise dedicate this signal
-                 // to the loop.
+  // Zero disables signal waits. Another owner of the same dedicated signal
+  // yields already_waiting. Keep it blocked on sibling threads until close.
+  int signal{};
   long long (*clock_ms)() noexcept {};  // Monotonic milliseconds, sampled on
                                         // the owner.
   // Per-operation byte limits in wait_kind order, checked during construction.
@@ -186,6 +188,8 @@ class loop {
   // Use read() for process exit and directory changes. The loop owns these
   // watches. The caller still collects a child and inspects the directory.
   [[nodiscard]] auto process(int child) noexcept -> registration;
+  // On Linux the parent watch also needs read permission. If denied,
+  // registration returns permission_denied without retaining a watch.
   [[nodiscard]] auto folder(char const* path) noexcept -> registration;
   [[nodiscard]] auto remove(handle key) noexcept -> error;
 
@@ -208,6 +212,7 @@ class loop {
 
   // poll() never waits. run_one() may return on a wake hint, including a stop.
   // close() cancels pending operations and delivers their completions.
+  // Close drops dequeued signals. Unread hints can reach a later owner.
   [[nodiscard]] auto poll() noexcept -> error;
   [[nodiscard]] auto run_one() noexcept -> error;
   void close() noexcept;

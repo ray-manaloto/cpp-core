@@ -54,7 +54,7 @@
       "metric": "exec_dependencies.reached_headers",
       "kind": "ceiling",
       "threshold": 352,
-      "why": "Exec uses stdexec for senders and ut for tests. The private loop uses Boost.Asio for readiness, reserved handlers, timers and signals, Boost.System for errors and Boost.Config, Boost.Assert and Boost.ThrowException for portability, assertions and exceptions. GCC reached 347 headers and clang-p2996 reached 352. Review increases against the libraries and features that require them.",
+      "why": "Exec uses stdexec for senders and ut for tests. The private loop uses Boost.Asio for readiness, reserved handlers, timers and signals, Boost.System for errors and Boost.Config, Boost.Assert and Boost.ThrowException for portability, assertions and exceptions. For PR #78 the lead relayed D479 approval to use the larger of the measured exec counts. GCC 16 reached 347 headers and clang-p2996 reached 352. Review increases against the libraries and features that require them.",
       "measurable_now": true
     },
     {
