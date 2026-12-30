@@ -11,9 +11,9 @@ cpp-core has two logging paths that format differently:
   printf-style formatter inside its module interface (`modules/logging/format.hpp`, 602 lines),
   formats the message itself into a fixed 2048-byte buffer, and hands quill an
   **already-formatted** message with the format string `"{}"`
-  (`src/logging/quill_logger.cpp:117-118`);
+  (`src/logging/quill_logger.cpp:125-127`);
 - the **cib path** (`include/cpp-core/logging/cib_quill.hpp`) hands quill the format string **and**
-  the runtime arguments, and quill formats on its backend thread (`cib_quill.hpp:157-159`).
+  the runtime arguments, and quill formats on its backend thread (`cib_quill.hpp:189-192`).
 
 If quill could format from a runtime format string and runtime arguments, the hand-rolled
 formatter could shrink dramatically - provided the arguments can cross the module's
@@ -49,14 +49,14 @@ types* (a missing `Codec` - `core/Codec.h:199, 276, 317, 352`). A malformed form
 only on the backend, as a `[Could not format log statement...]` line
 (`BackendWorker.h:2432-2452`) - it is never thrown to the caller.
 
-**This matters:** cpp-core's own `consteval` check (`logging.cppm:66-76`) is *strictly stronger*
+**This matters:** cpp-core's own `consteval` check (`logging.cppm:74-85`) is *strictly stronger*
 than anything quill does, and it is independent of who does the formatting. Moving the rendering
 to quill does not weaken it.
 
 **3. The type erasure is already half done - and it is not the blocker.**
 
 The module already erases the argument types across the boundary, as two parallel tables of
-function pointers and addresses (`format.hpp:538-541`):
+function pointers and addresses (`format.hpp:610-613`):
 
 ```cpp
 using formatter_fn = unsigned long (*)(void const *, field_spec &, char *, unsigned long) noexcept;
@@ -119,12 +119,12 @@ The chain, read from the installed quill 13.1.0 headers:
 
 | Step | Where | What it does |
 |---|---|---|
-| `set_log_level(int)` | `src/logging/quill_logger.cpp:101` | calls `quill_logger()->set_log_level(...)` |
+| `set_log_level(int)` | `src/logging/quill_logger.cpp:105-107` | calls `quill_logger()->set_log_level(...)` |
 | `Logger::set_log_level` | `quill/core/LoggerBase.h:142-150` | stores the threshold in the **logger's** `_log_level` |
 | `should_log_statement` | `quill/core/LoggerBase.h:178, 188` | the only reader of that threshold: `log_statement_level >= get_log_level()` |
 | quill's macro wrapper | `quill/LogMacros.h:404` | calls it before logging |
 | quill's function wrapper | `quill/LogFunctions.h:75` | calls it before logging |
-| **cpp-core's `emit()`** | **`src/logging/quill_logger.cpp:117`** | **calls `log_statement_runtime_metadata` directly, with no check** |
+| **cpp-core's `emit()`** | **`src/logging/quill_logger.cpp:125`** | **calls `log_statement_runtime_metadata` directly, with no check** |
 | the backend | `quill/backend/BackendWorker.h:1500` | filters against each **sink's** threshold, not the logger's |
 | the sink's default | `quill/sinks/Sink.h:279` | `std::atomic<LogLevel> _log_level{LogLevel::TraceL3}` - everything passes |
 
@@ -140,13 +140,13 @@ This is a live defect, not a trade-off, and it is worth fixing whatever else hap
 - the **module path** needs the check in `emit()` - `if (logger->should_log_statement(level))` before
   `log_statement_runtime_metadata`, which is exactly what quill's own function wrapper does at
   `LogFunctions.h:75`; or the sink's filter needs to be set instead of the logger's;
-- the **cib path** (`cib_quill.hpp:157-159`) has the same shape - it calls
+- the **cib path** (`cib_quill.hpp:189-192`) has the same shape - it calls
   `log_statement_runtime_metadata` directly, with no check - so the same fix applies there;
 - `quill::detail::log` (`LogFunctions.h:63-83`) is the reference implementation, and it is a
   drop-in for both call sites.
 
 The existing test suite cannot catch this: the tests set the level and read it back
-(`logging_test.cpp:74-81`), but they never assert that a message *below* the threshold is
+(`logging_test.cpp:80-89`), but they never assert that a message *below* the threshold is
 suppressed. That assertion belongs in the coverage work (see
 [coverage-gaps.md](coverage-gaps.md), section 1) - "level filtering" is on the uncovered list
 precisely because it does not work.
@@ -154,12 +154,12 @@ precisely because it does not work.
 **A second thing the same call site gets wrong** - found by part 20, which read the file line by
 line. `quill::Logger::log_statement_runtime_metadata` takes the function name as its **fourth**
 parameter (`quill/Logger.h:427-433`). The module path passes the real one
-(`src/logging/quill_logger.cpp:117-118`: `file, function`); the catalog path passes an **empty
-string** (`include/cpp-core/logging/cib_quill.hpp:157-159`: `file, ""`). The cause is upstream -
+(`src/logging/quill_logger.cpp:125-127`: `file, function`); the catalog path passes an **empty
+string** (`include/cpp-core/logging/cib_quill.hpp:189-192`: `file, ""`). The cause is upstream -
 cib's `CIB_LOG` hands the customization point only `__FILE__` and `__LINE__`
 (`log/log.hpp:63-64`) - so there is no function name to pass. It has no visible effect today,
 because the project's pattern prints `%(short_source_location)` and not `%(caller_function)`
-(`src/logging/quill_logger.cpp:33-35`), but quill's `%(caller_function)` attribute would show the
+(`src/logging/quill_logger.cpp:35-38`), but quill's `%(caller_function)` attribute would show the
 module path's function and nothing at all for the catalog path. Part 6's option (e) fixes it.
 
 ## The three options
@@ -169,8 +169,8 @@ module path's function and nothing at all for the catalog path. Part 6's option 
 - **Pro:** zero risk; the behaviour is frozen; the consteval check and the formatter are one
   self-contained, standard-library-free unit; the 2048-byte truncation contract is explicit.
 - **Con:** `format.hpp` is compiled into every importing translation unit
-  (`format.hpp:4-6`); `emit()` heap-allocates a `std::string` per call for every message over 22
-  bytes (`quill_logger.cpp:118`) and burns about 3 KiB of stack (`format.hpp:204`, `format.hpp:581`);
+  (`format.hpp:4-7`); `emit()` heap-allocates a `std::string` per call for every message over 22
+  bytes (`quill_logger.cpp:126-127`) and burns about 3 KiB of stack (`format.hpp:258`, `format.hpp:653`);
   the truncation is **silent**; the cib path and the module path are two formatting engines for one
   library.
 - **Work:** none.
@@ -229,24 +229,24 @@ trade-off, and the fix is three lines in each of the two call sites.
 2. Which types can be pushed into `DynamicFormatArgStore` without a formatter - `bool`, `char`, the
    signed and unsigned 8/16/32/64-bit integers, `float`, `double`, `long double`, `void const *`,
    `string_view`? And does a scoped `enum` push as its underlying integer, or does it need a
-   formatter? (The cib path already has a `decay_enum_value` helper at `cib_quill.hpp:55-61` for
+   formatter? (The cib path already has a `decay_enum_value` helper at `cib_quill.hpp:66-73` for
    this reason.)
 3. Exactly which default-specification outputs change between the module's `snprintf("%g")` and
    fmt's shortest round-trip?
 4. Does fmt render the whole specification cross-product identically to the module's `parse_spec` -
    in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and
-   precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:300-312`)?
+   precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:356-369`)?
 5. Can the module's `format_string` hold a compile-time-rewritten template - a struct with a
    `char[N]` member and no standard-library types - so that the pre-formatted fields become `{}`
    and the pass-through fields keep their specification? This is what the `self_formatting` path
    needs.
 6. Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string`
-   boundary (`logging.cppm:67`)? If it will, option (b) introduces an out-of-bounds read in
+   boundary (`logging.cppm:75-76`)? If it will, option (b) introduces an out-of-bounds read in
    quill's `safe_strnlen` that is impossible today, and the consteval check would have to require
    `text[N-1] == '\0'`.
 7. Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and
    would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently
    truncated today?
 8. `emit()` hard-codes `<true>` for the immediate-flush template parameter
-   (`quill_logger.cpp:117`). Should the module path flush on every message, or match quill's
+   (`quill_logger.cpp:125`). Should the module path flush on every message, or match quill's
    macro-free default? That is a throughput decision and needs a measurement, not a guess.

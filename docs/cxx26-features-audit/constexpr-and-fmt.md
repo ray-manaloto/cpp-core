@@ -157,7 +157,7 @@ This needs a decision, because quill does **not** use the standalone fmt:
    namespaces. The mitigation is a project rule: **custom formatters are written for `fmt` only**,
    and the cib path (which goes through quill's `fmtquill`) does not need them - it formats
    primitives, and the one project type it formats (`::logging::level`) is decayed to its underlying
-   integer by `decay_enum_value` (`cib_quill.hpp:55-61`).
+   integer by `decay_enum_value` (`cib_quill.hpp:66-73`).
 
 **Open question:** does the vcpkg `quill` port have a feature to use an external fmt? The installed
 headers say no; the upstream port might. If it did, the two-copies problem would disappear.
@@ -167,8 +167,8 @@ headers say no; the upstream port might. If it did, the two-copies problem would
 | Place | fmt usable? | What it would replace |
 |---|---|---|
 | `modules/logging/**` | **no** | - |
-| `src/logging/quill_logger.cpp` | yes | `std::snprintf` in `format_double` (`quill_logger.cpp:121-167`) - and this **fixes the `{:f}` divergence**: fmt's default floating-point presentation is the shortest round-trip, and `'f'` gives six digits after the point, exactly as `std::format` does |
-| `include/cpp-core/logging/cib_quill.hpp` | yes | the `std::string` concatenation that builds the tags (`cib_quill.hpp:147-148`) becomes `fmt::format`; the rest of that path already goes through quill's fmt |
+| `src/logging/quill_logger.cpp` | yes | `std::snprintf` in `format_double` (`quill_logger.cpp:130-183`) - and this **fixes the `{:f}` divergence**: fmt's default floating-point presentation is the shortest round-trip, and `'f'` gives six digits after the point, exactly as `std::format` does |
+| `include/cpp-core/logging/cib_quill.hpp` | yes | the `std::string` concatenation that builds the tags (`cib_quill.hpp:174-176`) becomes `fmt::format`; the rest of that path already goes through quill's fmt |
 | `tests/logging_test.cpp` | yes | the hand-rolled stdout capture stays; the assertions can compare against `fmt::format` output instead of literals, which would catch any formatting divergence automatically |
 | `src/reflection_demo.cpp` | yes | nothing to replace |
 
@@ -248,7 +248,7 @@ constant-evaluated along that path. So the practical rule is:
 boundary between the module and its implementation, and that is exactly what they are for.
 
 **One dead statement, found by part 20.** `format_integer` clamps a `total` that it then never
-reads (`format.hpp:393-401`):
+reads (`format.hpp:452-460`):
 
 ```cpp
 auto total = prefix_length + digit_count;
@@ -262,35 +262,35 @@ if (total >= capacity) {
 }
 ```
 
-The writes are bounded by the `at < capacity` guards at `format.hpp:404`, `:407` and `:410`
+The writes are bounded by the `at < capacity` guards at `format.hpp:463`, `:466` and `:469`
 instead, so the truncation is real but happens elsewhere. Nothing is wrong with the output; the
 statement is simply a leftover. It is worth removing when the lane reopens, and part 7's coverage
 table has been corrected because of it - it listed that branch as a thing to cover.
 
-**And one misplaced header, found by the same pass.** The section header at `format.hpp:474` says
+**And one misplaced header, found by the same pass.** The section header at `format.hpp:541` says
 "The formatter of a whole message", but it heads `parse_spec`; `format_message` is at
-`format.hpp:533`. It is the smallest thing the reading found, and it is recorded as **DEF-8** in
+`format.hpp:604-605`. It is the smallest thing the reading found, and it is recorded as **DEF-8** in
 [open-items.md](open-items.md). Like the dead statement above, it is a comment-only change that
 needs no compile to know it is right.
 
 ### 2.3 The two caveats, stated precisely
 
 **Caveat 1 - floating point is the one thing that cannot be constant-evaluated.**
-`format_value`'s floating-point branch (`format.hpp:449-451`) calls `format_double`, which calls
+`format_value`'s floating-point branch (`format.hpp:513-516`) calls `format_double`, which calls
 `std::snprintf`. Marking `format_value` `constexpr` is legal, but a float argument will fail to
 constant-evaluate with "call to non-`constexpr` function". Every other argument type - `bool`,
 `char`, `char const *`, string literals, every integer type, `std::string`, `std::string_view` and
 `self_formatting` types with a `constexpr format_to` - works.
 
 **Caveat 2 - `format_message` needs its arguments to be constants of static storage duration.**
-`format_message` builds two local arrays (`format.hpp:540-541`):
+`format_message` builds two local arrays (`format.hpp:612-613`):
 
 ```cpp
 formatter_fn const formatters[] = {&format_value<remove_cvref_t<Args>>...};
 void const *const values[] = {argument_value(args)...};
 ```
 
-`argument_value` returns the address of the argument (`format.hpp:470-472`). In a constant
+`argument_value` returns the address of the argument (`format.hpp:536-539`). In a constant
 expression, the address of an object is a constant expression only if the object has **static
 storage duration** and is a constant expression. So:
 

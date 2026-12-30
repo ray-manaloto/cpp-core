@@ -1,134 +1,186 @@
 // cpp-core: the module-private formatting helpers of the logging module.
 //
-// The module's interface cannot use the standard library (see the comment at the top of
-// logging.cppm), so the module formats the messages itself. These helpers are the module's
-// private implementation: they are not exported, and the compiler emits them into the
-// translation units that instantiate the module's templates.
+// The module's interface cannot use the standard library (see the comment at
+// the top of logging.cppm), so the module formats the messages itself. These
+// helpers are the module's private implementation: they are not exported, and
+// the compiler emits them into the translation units that instantiate the
+// module's templates.
 //
-// The formatting follows the shape of std::format: a replacement field is "{}" (the next
-// argument), "{N}" (the Nth argument) or "{:spec}" (with a format specification). The supported
-// specifications are [[fill]align][sign][#][0][width][.precision][type].
+// The formatting follows the shape of std::format: a replacement field is "{}"
+// (the next argument), "{N}" (the Nth argument) or "{:spec}" (with a format
+// specification). The supported specifications are
+// [[fill]align][sign][#][0][width][.precision][type].
 
 #pragma once
 
 namespace com::rsm::logging::detail {
 
 // ---------------------------------------------------------------------------------------------
-// Type traits. The standard library's <type_traits> is not available to the module's interface.
+// Type traits. The standard library's <type_traits> is not available to the
+// module's interface.
 // ---------------------------------------------------------------------------------------------
 
-template <typename T> struct true_type {
+template <typename T>
+struct true_type {
   static constexpr bool value = true;
 };
 
-template <typename T> struct false_type {
+template <typename T>
+struct false_type {
   static constexpr bool value = false;
 };
 
-template <typename A, typename B> struct is_same : false_type<A> {};
-template <typename A> struct is_same<A, A> : true_type<A> {};
+template <typename A, typename B>
+struct is_same : false_type<A> {};
+template <typename A>
+struct is_same<A, A> : true_type<A> {};
 
-template <typename T> struct remove_cv {
+template <typename T>
+struct remove_cv {
   using type = T;
 };
-template <typename T> struct remove_cv<T const> {
+template <typename T>
+struct remove_cv<T const> {
   using type = T;
 };
-template <typename T> struct remove_cv<T volatile> {
+template <typename T>
+struct remove_cv<T volatile> {
   using type = T;
 };
-template <typename T> struct remove_cv<T const volatile> {
-  using type = T;
-};
-
-template <typename T> struct remove_ref {
-  using type = T;
-};
-template <typename T> struct remove_ref<T &> {
-  using type = T;
-};
-template <typename T> struct remove_ref<T &&> {
+template <typename T>
+struct remove_cv<T const volatile> {
   using type = T;
 };
 
-// The type without its references and without its top-level cv-qualifiers. The reference goes
-// first: a cv-qualified reference is a cv-qualified object, not a cv-qualified reference.
-template <typename T> using remove_cvref_t = typename remove_cv<typename remove_ref<T>::type>::type;
-
-template <typename T> struct remove_extent {
+template <typename T>
+struct remove_ref {
   using type = T;
 };
-template <typename T, unsigned long N> struct remove_extent<T[N]> {
+template <typename T>
+struct remove_ref<T&> {
   using type = T;
 };
-template <typename T> struct remove_extent<T[]> {
-  using type = T;
-};
-
-template <typename T> using remove_extent_t = typename remove_extent<T>::type;
-
-template <typename T> struct is_array : false_type<T> {};
-template <typename T> struct is_array<T[]> : true_type<T> {};
-template <typename T, unsigned long N> struct is_array<T[N]> : true_type<T> {};
-
-// A type that hides a template parameter from deduction. A parameter of the form
-// format_string<type_identity_t<Args>...> is not used to deduce Args, so the arguments of a
-// log call are deduced from the values that are logged, not from the format string.
-template <typename T> struct type_identity {
+template <typename T>
+struct remove_ref<T&&> {
   using type = T;
 };
 
-template <typename T> using type_identity_t = typename type_identity<T>::type;
+// The type without its references and without its top-level cv-qualifiers. The
+// reference goes first: a cv-qualified reference is a cv-qualified object, not
+// a cv-qualified reference.
+template <typename T>
+using remove_cvref_t = typename remove_cv<typename remove_ref<T>::type>::type;
 
-template <typename T> struct is_integral : false_type<T> {};
-template <> struct is_integral<bool> : true_type<bool> {};
-template <> struct is_integral<char> : true_type<char> {};
-template <> struct is_integral<signed char> : true_type<signed char> {};
-template <> struct is_integral<unsigned char> : true_type<unsigned char> {};
-template <> struct is_integral<wchar_t> : true_type<wchar_t> {};
-template <> struct is_integral<char16_t> : true_type<char16_t> {};
-template <> struct is_integral<char32_t> : true_type<char32_t> {};
-template <> struct is_integral<short> : true_type<short> {};
-template <> struct is_integral<unsigned short> : true_type<unsigned short> {};
-template <> struct is_integral<int> : true_type<int> {};
-template <> struct is_integral<unsigned int> : true_type<unsigned int> {};
-template <> struct is_integral<long> : true_type<long> {};
-template <> struct is_integral<unsigned long> : true_type<unsigned long> {};
-template <> struct is_integral<long long> : true_type<long long> {};
-template <> struct is_integral<unsigned long long> : true_type<unsigned long long> {};
+template <typename T>
+struct remove_extent {
+  using type = T;
+};
+template <typename T, unsigned long N>
+struct remove_extent<T[N]> {
+  using type = T;
+};
+template <typename T>
+struct remove_extent<T[]> {
+  using type = T;
+};
 
-template <typename T> struct is_floating_point : false_type<T> {};
-template <> struct is_floating_point<float> : true_type<float> {};
-template <> struct is_floating_point<double> : true_type<double> {};
-template <> struct is_floating_point<long double> : true_type<long double> {};
+template <typename T>
+using remove_extent_t = typename remove_extent<T>::type;
 
-template <typename T> constexpr bool is_signed_v = T(-1) < T(0);
+template <typename T>
+struct is_array : false_type<T> {};
+template <typename T>
+struct is_array<T[]> : true_type<T> {};
+template <typename T, unsigned long N>
+struct is_array<T[N]> : true_type<T> {};
+
+// A type that hides a template parameter from deduction. A parameter of the
+// form format_string<type_identity_t<Args>...> is not used to deduce Args, so
+// the arguments of a log call are deduced from the values that are logged, not
+// from the format string.
+template <typename T>
+struct type_identity {
+  using type = T;
+};
+
+template <typename T>
+using type_identity_t = typename type_identity<T>::type;
+
+template <typename T>
+struct is_integral : false_type<T> {};
+template <>
+struct is_integral<bool> : true_type<bool> {};
+template <>
+struct is_integral<char> : true_type<char> {};
+template <>
+struct is_integral<signed char> : true_type<signed char> {};
+template <>
+struct is_integral<unsigned char> : true_type<unsigned char> {};
+template <>
+struct is_integral<wchar_t> : true_type<wchar_t> {};
+template <>
+struct is_integral<char16_t> : true_type<char16_t> {};
+template <>
+struct is_integral<char32_t> : true_type<char32_t> {};
+template <>
+struct is_integral<short> : true_type<short> {};
+template <>
+struct is_integral<unsigned short> : true_type<unsigned short> {};
+template <>
+struct is_integral<int> : true_type<int> {};
+template <>
+struct is_integral<unsigned int> : true_type<unsigned int> {};
+template <>
+struct is_integral<long> : true_type<long> {};
+template <>
+struct is_integral<unsigned long> : true_type<unsigned long> {};
+template <>
+struct is_integral<long long> : true_type<long long> {};
+template <>
+struct is_integral<unsigned long long> : true_type<unsigned long long> {};
+
+template <typename T>
+struct is_floating_point : false_type<T> {};
+template <>
+struct is_floating_point<float> : true_type<float> {};
+template <>
+struct is_floating_point<double> : true_type<double> {};
+template <>
+struct is_floating_point<long double> : true_type<long double> {};
+
+template <typename T>
+constexpr bool is_signed_v = T(-1) < T(0);
 
 // The detection of the members that the formatter uses.
 template <typename From, typename To>
-concept convertible_to = requires(From &&from) { static_cast<To>(static_cast<From &&>(from)); };
+concept convertible_to =
+    requires(From&& from) { static_cast<To>(static_cast<From&&>(from)); };
 
-// A type that behaves like a string: it has a c_str() and a size(). This covers std::string and
-// std::string_view without the module's interface having to name them.
+// A type that behaves like a string: it has a c_str() and a size(). This covers
+// std::string and std::string_view without the module's interface having to
+// name them.
 template <typename T>
-concept string_like = requires(T const &t) {
-  { t.c_str() } -> convertible_to<char const *>;
+concept string_like = requires(T const& t) {
+  { t.c_str() } -> convertible_to<char const*>;
   { t.size() } -> convertible_to<unsigned long>;
 };
 
 // A type that formats itself: it has a format_to(buffer, capacity) member.
 template <typename T>
-concept self_formatting = requires(T const &t, char *out, unsigned long capacity) {
-  { t.format_to(out, capacity) } -> convertible_to<unsigned long>;
-};
+concept self_formatting =
+    requires(T const& t, char* out, unsigned long capacity) {
+      { t.format_to(out, capacity) } -> convertible_to<unsigned long>;
+    };
 
 // std::forward, without <utility>.
-template <typename T> [[nodiscard]] auto forward(T &t) noexcept -> T && {
-  return static_cast<T &&>(t);
+template <typename T>
+[[nodiscard]] auto forward(T& t) noexcept -> T&& {
+  return static_cast<T&&>(t);
 }
 
-template <typename T> [[nodiscard]] auto forward(T &&t) noexcept -> T && {
-  return static_cast<T &&>(t);
+template <typename T>
+[[nodiscard]] auto forward(T&& t) noexcept -> T&& {
+  return static_cast<T&&>(t);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -137,14 +189,15 @@ template <typename T> [[nodiscard]] auto forward(T &&t) noexcept -> T && {
 
 struct field_spec {
   char fill = ' ';
-  char align = '\0'; // '<', '>', '^' or '\0' for the default
-  char sign = '\0'; // '+', '-' or '\0'
-  bool alternate = false; // '#'
-  bool zero_pad = false; // '0'
+  char align = '\0';       // '<', '>', '^' or '\0' for the default
+  char sign = '\0';        // '+', '-' or '\0'
+  bool alternate = false;  // '#'
+  bool zero_pad = false;   // '0'
   unsigned long width = 0U;
-  int precision = -1; // the digits after the decimal point, -1 if not given
-  char type = '\0'; // the type character, '\0' if not given
-  char default_align = '<'; // the alignment to use when the specification does not give one
+  int precision = -1;  // the digits after the decimal point, -1 if not given
+  char type = '\0';    // the type character, '\0' if not given
+  char default_align =
+      '<';  // the alignment to use when the specification does not give one
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -152,7 +205,7 @@ struct field_spec {
 // ---------------------------------------------------------------------------------------------
 
 class message_buffer {
-public:
+ public:
   static constexpr unsigned long capacity = 2048U;
 
   auto append(char c) -> void {
@@ -161,14 +214,15 @@ public:
     }
   }
 
-  auto append(char const *data, unsigned long length) -> void {
+  auto append(char const* data, unsigned long length) -> void {
     for (unsigned long i = 0U; i < length && used < capacity; ++i) {
       chars[used++] = data[i];
     }
   }
 
   // Appends the text, padded to the width of the specification.
-  auto append_padded(char const *data, unsigned long length, field_spec const &spec) -> void {
+  auto append_padded(char const* data, unsigned long length,
+                     field_spec const& spec) -> void {
     if (length >= spec.width) {
       append(data, length);
       return;
@@ -197,17 +251,17 @@ public:
     }
   }
 
-  [[nodiscard]] auto data() const -> char const * { return chars; }
+  [[nodiscard]] auto data() const -> char const* { return chars; }
   [[nodiscard]] auto size() const -> unsigned long { return used; }
 
-private:
+ private:
   char chars[capacity]{};
   unsigned long used = 0U;
 };
 
 // ---------------------------------------------------------------------------------------------
-// The format string scanner. It runs at compile time, to check the format string and to count
-// the replacement fields.
+// The format string scanner. It runs at compile time, to check the format
+// string and to count the replacement fields.
 // ---------------------------------------------------------------------------------------------
 
 struct scan_result {
@@ -217,7 +271,8 @@ struct scan_result {
   bool manual_index = false;
 };
 
-[[nodiscard]] consteval auto scan_format(char const *text, unsigned long length) -> scan_result {
+[[nodiscard]] consteval auto scan_format(char const* text, unsigned long length)
+    -> scan_result {
   scan_result result{};
   auto automatic = false;
   auto i = 0UL;
@@ -282,7 +337,8 @@ struct scan_result {
 
 // Checks that the format string matches the number of arguments.
 template <unsigned long arg_count>
-[[nodiscard]] consteval auto format_matches(char const *text, unsigned long length) -> bool {
+[[nodiscard]] consteval auto format_matches(char const* text,
+                                            unsigned long length) -> bool {
   auto const result = scan_format(text, length);
   if (!result.valid) {
     return false;
@@ -297,7 +353,8 @@ template <unsigned long arg_count>
 // The value formatters.
 // ---------------------------------------------------------------------------------------------
 
-[[nodiscard]] auto copy_text(char const *text, unsigned long length, int precision, char *out,
+[[nodiscard]] auto copy_text(char const* text, unsigned long length,
+                             int precision, char* out,
                              unsigned long capacity) noexcept -> unsigned long {
   if (precision >= 0 && static_cast<unsigned long>(precision) < length) {
     length = static_cast<unsigned long>(precision);
@@ -312,7 +369,7 @@ template <unsigned long arg_count>
 }
 
 // The length of a null-terminated string.
-[[nodiscard]] auto string_length(char const *text) noexcept -> unsigned long {
+[[nodiscard]] auto string_length(char const* text) noexcept -> unsigned long {
   auto length = 0UL;
   while (text[length] != '\0') {
     ++length;
@@ -320,35 +377,37 @@ template <unsigned long arg_count>
   return length;
 }
 
-[[nodiscard]] auto digit_char(unsigned long long value, bool upper) noexcept -> char {
+[[nodiscard]] auto digit_char(unsigned long long value, bool upper) noexcept
+    -> char {
   constexpr char lower_digits[] = "0123456789abcdef";
   constexpr char upper_digits[] = "0123456789ABCDEF";
   return upper ? upper_digits[value] : lower_digits[value];
 }
 
-template <typename T> auto format_integer(T value, field_spec &spec, char *out,
-                                          unsigned long capacity) noexcept -> unsigned long {
+template <typename T>
+auto format_integer(T value, field_spec& spec, char* out,
+                    unsigned long capacity) noexcept -> unsigned long {
   auto base = 10U;
   auto upper = false;
   switch (spec.type) {
-  case 'x':
-    base = 16U;
-    break;
-  case 'X':
-    base = 16U;
-    upper = true;
-    break;
-  case 'o':
-    base = 8U;
-    break;
-  case 'b':
-    base = 2U;
-    break;
-  case 'd':
-  case '\0':
-  default:
-    base = 10U;
-    break;
+    case 'x':
+      base = 16U;
+      break;
+    case 'X':
+      base = 16U;
+      upper = true;
+      break;
+    case 'o':
+      base = 8U;
+      break;
+    case 'b':
+      base = 2U;
+      break;
+    case 'd':
+    case '\0':
+    default:
+      base = 10U;
+      break;
   }
 
   auto negative = false;
@@ -411,8 +470,8 @@ template <typename T> auto format_integer(T value, field_spec &spec, char *out,
     out[at++] = digits[i - 1U];
   }
 
-  // The zero padding is done here, so the caller does not pad again. Any other padding is left
-  // to the caller, which knows the alignment.
+  // The zero padding is done here, so the caller does not pad again. Any other
+  // padding is left to the caller, which knows the alignment.
   if (zeros > 0U) {
     spec.width = 0U;
   }
@@ -420,14 +479,17 @@ template <typename T> auto format_integer(T value, field_spec &spec, char *out,
   return at;
 }
 
-// The formatter of one argument. The type of the argument decides how it is formatted.
-template <typename T> auto format_value(void const *value, field_spec &spec, char *out,
-                                        unsigned long capacity) noexcept -> unsigned long {
-  auto const &v = *static_cast<T const *>(value);
-  constexpr bool char_pointer = is_same<T, char const *>::value || is_same<T, char *>::value;
+// The formatter of one argument. The type of the argument decides how it is
+// formatted.
+template <typename T>
+auto format_value(void const* value, field_spec& spec, char* out,
+                  unsigned long capacity) noexcept -> unsigned long {
+  auto const& v = *static_cast<T const*>(value);
+  constexpr bool char_pointer =
+      is_same<T, char const*>::value || is_same<T, char*>::value;
   if constexpr (is_same<T, bool>::value) {
     spec.default_align = '<';
-    auto const *text = v ? "true" : "false";
+    auto const* text = v ? "true" : "false";
     return copy_text(text, v ? 4U : 5U, spec.precision, out, capacity);
   } else if constexpr (is_same<T, char>::value) {
     spec.default_align = '<';
@@ -436,52 +498,59 @@ template <typename T> auto format_value(void const *value, field_spec &spec, cha
     spec.default_align = '<';
     return copy_text(v, string_length(v), spec.precision, out, capacity);
   } else if constexpr (is_array<T>::value) {
-    // An array - a string literal, for example - is formatted as the string it holds.
+    // An array - a string literal, for example - is formatted as the string it
+    // holds.
     using element = remove_cvref_t<remove_extent_t<T>>;
-    static_assert(is_same<element, char>::value || is_same<element, signed char>::value ||
-                    is_same<element, unsigned char>::value,
+    static_assert(is_same<element, char>::value ||
+                      is_same<element, signed char>::value ||
+                      is_same<element, unsigned char>::value,
                   "only an array of characters can be formatted");
     spec.default_align = '<';
-    auto const *text = static_cast<char const *>(static_cast<void const *>(v));
+    auto const* text = static_cast<char const*>(static_cast<void const*>(v));
     return copy_text(text, string_length(text), spec.precision, out, capacity);
   } else if constexpr (is_integral<T>::value) {
     return format_integer(v, spec, out, capacity);
   } else if constexpr (is_floating_point<T>::value) {
     spec.default_align = '>';
-    return format_double(static_cast<double>(v), spec.type, spec.precision, out, capacity);
+    return format_double(static_cast<double>(v), spec.type, spec.precision, out,
+                         capacity);
   } else if constexpr (string_like<T>) {
     spec.default_align = '<';
-    return copy_text(v.c_str(), static_cast<unsigned long>(v.size()), spec.precision, out,
-                     capacity);
+    return copy_text(v.c_str(), static_cast<unsigned long>(v.size()),
+                     spec.precision, out, capacity);
   } else if constexpr (self_formatting<T>) {
     spec.default_align = '<';
     return v.format_to(out, capacity);
   } else {
     static_assert(sizeof(T) == 0U,
-                  "the type cannot be formatted: give it a format_to(buffer, capacity) member");
+                  "the type cannot be formatted: give it a format_to(buffer, "
+                  "capacity) member");
     return 0U;
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// The value of an argument, as the formatter sees it: the address of the argument itself. The
-// formatter knows the type of the argument, so it reads the object at that address - an array is
-// read as an array, not as a pointer.
-template <typename T> auto argument_value(T &value) -> void const * {
-  return static_cast<void const *>(&value);
+// The value of an argument, as the formatter sees it: the address of the
+// argument itself. The formatter knows the type of the argument, so it reads
+// the object at that address - an array is read as an array, not as a pointer.
+template <typename T>
+auto argument_value(T& value) -> void const* {
+  return static_cast<void const*>(&value);
 }
 
 // The formatter of a whole message.
 // ---------------------------------------------------------------------------------------------
 
 // Parses a format specification.
-auto parse_spec(char const *text, unsigned long length, field_spec &spec) -> void {
+auto parse_spec(char const* text, unsigned long length, field_spec& spec)
+    -> void {
   auto i = 0UL;
   if (length >= 2U && (text[1] == '<' || text[1] == '>' || text[1] == '^')) {
     spec.fill = text[0];
     spec.align = text[1];
     i = 2U;
-  } else if (length >= 1U && (text[0] == '<' || text[0] == '>' || text[0] == '^')) {
+  } else if (length >= 1U &&
+             (text[0] == '<' || text[0] == '>' || text[0] == '^')) {
     spec.align = text[0];
     i = 1U;
   }
@@ -514,8 +583,10 @@ auto parse_spec(char const *text, unsigned long length, field_spec &spec) -> voi
   }
 }
 
-// Appends the text of a format string, with the escaped braces ("{{" and "}}") unescaped.
-auto append_escaped(message_buffer &out, char const *text, unsigned long length) -> void {
+// Appends the text of a format string, with the escaped braces ("{{" and "}}")
+// unescaped.
+auto append_escaped(message_buffer& out, char const* text, unsigned long length)
+    -> void {
   auto i = 0UL;
   while (i < length) {
     auto const c = text[i];
@@ -530,15 +601,16 @@ auto append_escaped(message_buffer &out, char const *text, unsigned long length)
 }
 
 // Formats the message into the buffer.
-template <typename... Args> auto format_message(message_buffer &out, char const *text,
-                                                unsigned long length, Args &&...args) -> void {
+template <typename... Args>
+auto format_message(message_buffer& out, char const* text, unsigned long length,
+                    Args&&... args) -> void {
   if constexpr (sizeof...(Args) == 0U) {
     append_escaped(out, text, length);
   } else {
-    using formatter_fn =
-      unsigned long (*)(void const *, field_spec &, char *, unsigned long) noexcept;
+    using formatter_fn = unsigned long (*)(void const*, field_spec&, char*,
+                                           unsigned long) noexcept;
     formatter_fn const formatters[] = {&format_value<remove_cvref_t<Args>>...};
-    void const *const values[] = {argument_value(args)...};
+    void const* const values[] = {argument_value(args)...};
 
     auto next_index = 0UL;
     auto i = 0UL;
@@ -579,8 +651,8 @@ template <typename... Args> auto format_message(message_buffer &out, char const 
         }
         if (arg_index < static_cast<unsigned long>(sizeof...(Args))) {
           char value[1024]{};
-          auto const value_length =
-            formatters[arg_index](values[arg_index], spec, value, sizeof(value));
+          auto const value_length = formatters[arg_index](
+              values[arg_index], spec, value, sizeof(value));
           out.append_padded(value, value_length, spec);
         }
         i = j + 1U;
@@ -600,4 +672,4 @@ template <typename... Args> auto format_message(message_buffer &out, char const 
   }
 }
 
-} // namespace com::rsm::logging::detail
+}  // namespace com::rsm::logging::detail

@@ -1,18 +1,19 @@
 // cpp-core: the logging tests.
 //
-// The tests use ut (https://github.com/stephenberry/ut), the same way glaze does:
-// a suite of tests, with the expectations checked by expect().
+// The tests use ut (https://github.com/stephenberry/ut), the same way glaze
+// does: a suite of tests, with the expectations checked by expect().
 //
-// The import comes first: an import declaration has to precede every other declaration of the
-// translation unit.
+// The import comes first: an import declaration has to precede every other
+// declaration of the translation unit.
 
 import com.rsm.logging;
 
-#include "ut/ut.hpp"
+#include <unistd.h>
 
 #include <cstdio>
 #include <string>
-#include <unistd.h>
+
+#include "ut/ut.hpp"
 
 using namespace ut;
 
@@ -20,24 +21,27 @@ namespace {
 
 // Captures what the logger writes to stdout, so that a test can look at it.
 //
-// The sink writes to the stdout stream, so the capture redirects the file descriptor of stdout to
-// a temporary file and puts it back afterwards. The framework prints its summary at the very end,
-// after every test has run, so nothing is lost.
+// The sink writes to the stdout stream, so the capture redirects the file
+// descriptor of stdout to a temporary file and puts it back afterwards. The
+// framework prints its summary at the very end, after every test has run, so
+// nothing is lost.
 class stdout_capture {
-public:
-  stdout_capture() : _file(std::tmpfile()), _saved_stdout(::dup(::fileno(stdout))) {
+ public:
+  stdout_capture()
+      : _file(std::tmpfile()), _saved_stdout(::dup(::fileno(stdout))) {
     if (_file != nullptr && _saved_stdout != -1) {
-      // Whatever is still buffered belongs to the tests that ran before this one, so it is
-      // written out before stdout is redirected.
+      // Whatever is still buffered belongs to the tests that ran before this
+      // one, so it is written out before stdout is redirected.
       std::fflush(stdout);
       ::dup2(::fileno(_file), ::fileno(stdout));
     }
   }
 
-  stdout_capture(stdout_capture const &) = delete ("the capture owns a file descriptor");
-  stdout_capture(stdout_capture &&) = delete;
-  auto operator=(stdout_capture const &) -> stdout_capture & = delete;
-  auto operator=(stdout_capture &&) -> stdout_capture & = delete;
+  stdout_capture(stdout_capture const&) =
+      delete ("the capture owns a file descriptor");
+  stdout_capture(stdout_capture&&) = delete;
+  auto operator=(stdout_capture const&) -> stdout_capture& = delete;
+  auto operator=(stdout_capture&&) -> stdout_capture& = delete;
 
   ~stdout_capture() {
     if (_saved_stdout != -1) {
@@ -50,7 +54,9 @@ public:
     }
   }
 
-  [[nodiscard]] auto ok() const -> bool { return _file != nullptr && _saved_stdout != -1; }
+  [[nodiscard]] auto ok() const -> bool {
+    return _file != nullptr && _saved_stdout != -1;
+  }
 
   [[nodiscard]] auto contents() -> std::string {
     if (_file == nullptr) {
@@ -63,21 +69,23 @@ public:
     return std::string{buffer, read};
   }
 
-private:
-  std::FILE *_file;
+ private:
+  std::FILE* _file;
   int _saved_stdout;
 };
 
-} // namespace
+}  // namespace
 
 suite tests = [] {
   "the level can be set and read back"_test = [] {
     com::rsm::logging::set_level(com::rsm::logging::level::warning);
-    expect(com::rsm::logging::current_level() == com::rsm::logging::level::warning)
-      << "the level was not changed";
+    expect(com::rsm::logging::current_level() ==
+           com::rsm::logging::level::warning)
+        << "the level was not changed";
 
     com::rsm::logging::set_level(com::rsm::logging::level::info);
-    expect(com::rsm::logging::current_level() == com::rsm::logging::level::info);
+    expect(com::rsm::logging::current_level() ==
+           com::rsm::logging::level::info);
   };
 
   "the levels are ordered from the least to the most severe"_test = [] {
@@ -112,14 +120,15 @@ suite tests = [] {
   };
 
   "a message that is already formatted can be logged"_test = [] {
-    com::rsm::logging::log_raw(com::rsm::logging::level::info, "raw message", 11);
+    com::rsm::logging::log_raw(com::rsm::logging::level::info, "raw message",
+                               11);
     com::rsm::logging::flush();
     expect(true) << "the logger should not have thrown";
   };
 
   "the format string is checked at compile time"_test = [] {
-    // A format string that does not match its arguments does not compile, so the test can only
-    // check that the well-formed ones work.
+    // A format string that does not match its arguments does not compile, so
+    // the test can only check that the well-formed ones work.
     com::rsm::logging::error("{} of {}", 1, 2);
     expect(true);
   };
@@ -134,11 +143,13 @@ suite tests = [] {
     com::rsm::logging::info("a message with a source location");
     com::rsm::logging::flush();
 
-    // The location is the file and the line of the call above, not the ones of the module.
-    auto const expected = "logging_test.cpp:" + std::to_string(expected_line) + " ";
+    // The location is the file and the line of the call above, not the ones of
+    // the module.
+    auto const expected =
+        "logging_test.cpp:" + std::to_string(expected_line) + " ";
     auto const output = capture.contents();
     expect(output.find(expected) != std::string::npos)
-      << "the source location is not in the log output: " << output;
+        << "the source location is not in the log output: " << output;
   };
 
   "a raw log call carries the source location of the call"_test = [] {
@@ -148,14 +159,17 @@ suite tests = [] {
     expect(capture.ok()) << "could not capture stdout";
 
     auto const expected_line = __LINE__ + 1;
-    com::rsm::logging::log_raw(com::rsm::logging::level::info, "a raw message", 12);
+    com::rsm::logging::log_raw(com::rsm::logging::level::info, "a raw message",
+                               12);
     com::rsm::logging::flush();
 
-    // The location is the file and the line of the call above, not the ones of the module.
-    auto const expected = "logging_test.cpp:" + std::to_string(expected_line) + " ";
+    // The location is the file and the line of the call above, not the ones of
+    // the module.
+    auto const expected =
+        "logging_test.cpp:" + std::to_string(expected_line) + " ";
     auto const output = capture.contents();
     expect(output.find(expected) != std::string::npos)
-      << "the source location is not in the log output: " << output;
+        << "the source location is not in the log output: " << output;
   };
 };
 

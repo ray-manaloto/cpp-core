@@ -107,7 +107,7 @@ matches the measured clang-p2996 result exactly.
 | purpose | "can be used to provide declarations that are **attached to the global module and usable within the module unit**" ([module.global.frag]/1) | declarations are "attached to the module in whose purview they appear" ([module.unit]/7, with the §7.2 exceptions: namespace declarations, type aliases, namespace aliases, linkage-specifications go to the global module) |
 | belongs to | "The **global module** is the collection of all global-module-fragments and all translation units that are not module units" ([module.unit]/6) | the named module (`com.rsm.logging`) |
 | seen by importers | not textually. A GMF declaration not decl-reachable from the purview "is discarded ... neither reachable nor visible to name lookup outside the module unit" ([module.global.frag]/3) | exported names are visible to lookup; non-exported names are at most reachable ([module.reach]) |
-| macros | never reach importers - only header-unit imports make macros visible ([module.import]/5 note 4) - which is why `logging.cppm:59-60` can say that clang and GCC both drop it | the same |
+| macros | never reach importers - only header-unit imports make macros visible ([module.import]/5 note 4) - which is why `logging.cppm:64-66` can say that clang and GCC both drop it | the same |
 
 **This is where the repository's comment overstates the standard.** It says a global module
 fragment "is copied into every translation unit that imports it". The standard's model is the
