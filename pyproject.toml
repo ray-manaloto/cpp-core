@@ -9,7 +9,7 @@ dependencies = []
 dev = [
   "clang-format==23.1.8",
   "cpplint==2.0.2",
-  "gersemi==0.30.0",
+  "gersemi==0.30.3",
 ]
 
 [tool.ruff]
