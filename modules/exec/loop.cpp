@@ -56,13 +56,19 @@ struct owned_fd {
   ~owned_fd() { reset(); }
 };
 
-bool space() noexcept {
+auto descriptor_error(int reason) noexcept -> error {
+  return reason == EMFILE || reason == ENFILE || reason == ENOMEM
+             ? error::no_room
+             : error::bad_handle;
+}
+
+auto space() noexcept -> error {
   owned_fd reserve[9];
   for (auto& item : reserve) {
     item.fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-    if (item.fd < 0) return false;
+    if (item.fd < 0) return descriptor_error(errno);
   }
-  return true;
+  return error::none;
 }
 
 int probe(int fd, bool writing = false) noexcept {
@@ -215,10 +221,7 @@ struct reserved {
 };
 
 auto io_error(int reason = errno) noexcept -> error {
-  return reason == EMFILE || reason == ENFILE || reason == ENOMEM ||
-                 reason == ENOSPC
-             ? error::no_room
-             : error::bad_handle;
+  return reason == ENOSPC ? error::no_room : descriptor_error(reason);
 }
 
 auto make_pair(owned_fd& input, owned_fd& output) noexcept -> error {
@@ -703,8 +706,10 @@ struct loop::impl {
 
 loop::loop(capacity limits) noexcept {
   if (limits.handles > INT_MAX - 8 || limits.timers > INT_MAX - 1 ||
-      limits.followers > INT_MAX || !space())
+      limits.followers > INT_MAX)
     return;
+  status_ = space();
+  if (status_ != error::none) return;
   try {
     auto next = std::make_unique<impl>(*this, limits);
     status_ = next->init();

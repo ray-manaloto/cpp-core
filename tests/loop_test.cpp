@@ -14,6 +14,7 @@ import com.rsm.exec;
 #include <climits>
 #include <cpp-core/exec.hpp>
 #include <csignal>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +57,8 @@ thread_local int watch_error = ENOSPC;
 thread_local char const* replace_after_watch{};
 thread_local bool overflow{};
 thread_local com::rsm::exec::execution::inplace_stop_source* stop_after_read{};
+thread_local unsigned fail_reserve{};
+thread_local int reserve_error{};
 thread_local int poll_failure{};
 thread_local com::rsm::exec::loop::source const* replenish{};
 thread_local unsigned refills{};
@@ -84,6 +87,7 @@ char* fake_realpath(char* resolved) {
 extern "C" {
 int __real_epoll_ctl(int, int, int, epoll_event*);
 int __real_inotify_add_watch(int, char const*, std::uint32_t);
+int __real_open(char const*, int, ...);
 int __real_poll(pollfd*, nfds_t, int);
 using thread_entry = void* (*)(void* arg);
 int __real_pthread_create(pthread_t*, pthread_attr_t const*, thread_entry,
@@ -113,6 +117,21 @@ int __wrap_inotify_add_watch(int fd, char const* path, std::uint32_t mask) {
     replace_after_watch = nullptr;
   }
   return wd;
+}
+int __wrap_open(char const* path, int flags, ...) {
+  if (fail_reserve && flags == (O_RDONLY | O_CLOEXEC) &&
+      std::strcmp(path, "/dev/null") == 0 && !--fail_reserve) {
+    errno = reserve_error;
+    return -1;
+  }
+  if ((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE) {
+    va_list args;
+    va_start(args, flags);
+    auto const mode = va_arg(args, mode_t);
+    va_end(args);
+    return __real_open(path, flags, mode);
+  }
+  return __real_open(path, flags);
 }
 int __wrap_poll(pollfd* fds, nfds_t count, int timeout) {
   if (poll_failure && count == 1 && timeout == 0) {
@@ -1087,25 +1106,46 @@ suite loop_tests = [] {
     }
   };
 
+#ifdef CPP_CORE_WRAP_CALLS
+  "descriptor preflight distinguishes access errors from exhaustion"_test = [] {
+    pair p;
+    int const before = ::dup(p.fd[0]);
+    if (before < 0) std::abort();
+    ::close(before);
+    for (int reason : {ENOENT, EACCES, EMFILE, ENFILE, ENOMEM}) {
+      reserve_error = reason;
+      fail_reserve = 4;
+      loop refused({});
+      auto const expected = reason == EACCES || reason == ENOENT
+                                ? error::bad_handle
+                                : error::no_room;
+      expect(!fail_reserve && refused.status() == expected) << reason;
+      fail_reserve = 0;
+      int const next = ::dup(p.fd[0]);
+      expect(next == before);
+      ::close(next);
+    }
+  };
+#endif
+
   "the ninth available descriptor is sufficient for initialization"_test = [] {
     auto child = spawn();
     if (!child) {
       rlimit limit{};
       if (::getrlimit(RLIMIT_NOFILE, &limit)) _exit(2);
-      if (limit.rlim_cur > 64) limit.rlim_cur = 64;
-      if (::setrlimit(RLIMIT_NOFILE, &limit)) _exit(3);
-      int spare[64];
-      unsigned n = 0;
-      while (n < 64) {
-        int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
-        if (fd < 0) break;
-        spare[n++] = fd;
+      // open returns the lowest free descriptor. The ninth one sets the
+      // boundary even when the harness passed many descriptors or left gaps.
+      std::array<int, 9> spare{};
+      for (auto& fd : spare) {
+        fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (fd < 0) _exit(4);
       }
-      if (n < 9) _exit(4);
-      for (unsigned i = 0; i < 8; ++i) ::close(spare[--n]);
+      limit.rlim_cur = static_cast<rlim_t>(spare.back()) + 1;
+      if (::setrlimit(RLIMIT_NOFILE, &limit)) _exit(3);
+      for (unsigned i = 1; i < spare.size(); ++i) ::close(spare[i]);
       loop insufficient({});
       if (insufficient.status() != error::no_room) _exit(5);
-      ::close(spare[--n]);
+      ::close(spare.front());
       loop enough({.handles = 2, .timers = 2, .signal = SIGUSR1});
       if (enough.status() != error::none) _exit(6);
       enough.close();
