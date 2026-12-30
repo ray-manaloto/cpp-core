@@ -424,6 +424,7 @@ template <typename T> auto format_integer(T value, field_spec &spec, char *out,
 template <typename T> auto format_value(void const *value, field_spec &spec, char *out,
                                         unsigned long capacity) noexcept -> unsigned long {
   auto const &v = *static_cast<T const *>(value);
+  constexpr bool char_pointer = is_same<T, char const *>::value || is_same<T, char *>::value;
   if constexpr (is_same<T, bool>::value) {
     spec.default_align = '<';
     auto const *text = v ? "true" : "false";
@@ -431,7 +432,7 @@ template <typename T> auto format_value(void const *value, field_spec &spec, cha
   } else if constexpr (is_same<T, char>::value) {
     spec.default_align = '<';
     return copy_text(&v, 1U, spec.precision, out, capacity);
-  } else if constexpr (is_same<T, char const *>::value || is_same<T, char *>::value) {
+  } else if constexpr (char_pointer) {
     spec.default_align = '<';
     return copy_text(v, string_length(v), spec.precision, out, capacity);
   } else if constexpr (is_array<T>::value) {
