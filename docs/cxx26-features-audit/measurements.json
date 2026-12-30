@@ -172,7 +172,7 @@
       },
       "ports/README.md": {
         "cited_lines": 0,
-        "source_lines": 31,
+        "source_lines": 48,
         "whole_file_cited": true
       },
       "ports/intel-cib/portfile.cmake": {
@@ -418,7 +418,7 @@
   "exec_dependencies": {
     "available": true,
     "distinct_closure_sizes": 2,
-    "installed_headers": 1398,
+    "installed_headers": 1406,
     "installed_packages": [
       "boost",
       "exec",
@@ -426,13 +426,13 @@
       "ut"
     ],
     "packages": {
-      "boost": 246,
-      "stdexec": 105,
+      "boost": 242,
+      "stdexec": 109,
       "ut": 1
     },
     "per_tree": [
       {
-        "installed_headers": 1398,
+        "installed_headers": 1406,
         "installed_packages": [
           "boost",
           "exec",
@@ -440,8 +440,8 @@
           "ut"
         ],
         "packages": {
-          "boost": 245,
-          "stdexec": 101,
+          "boost": 241,
+          "stdexec": 105,
           "ut": 1
         },
         "reached_headers": 347,
@@ -449,7 +449,7 @@
         "tree": "gcc16-exec-debug"
       },
       {
-        "installed_headers": 1398,
+        "installed_headers": 1406,
         "installed_packages": [
           "boost",
           "exec",
@@ -457,8 +457,8 @@
           "ut"
         ],
         "packages": {
-          "boost": 246,
-          "stdexec": 105,
+          "boost": 242,
+          "stdexec": 109,
           "ut": 1
         },
         "reached_headers": 352,
