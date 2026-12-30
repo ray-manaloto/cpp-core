@@ -145,13 +145,21 @@ jobs:
           tool=packslip:github.com/ray-manaloto/toolchains/clang-p2996
           mise install --locked "$tool"
       - name: Configure, build and run CTest
-        run: python3 -I -B mise/ci/debug.py --preset "$PRESET"
-      - name: Verify installed logging package
+        run: |
+          python3 -I -B mise/ci/debug.py --preset "$PRESET"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
+      - name: Check the logging and exec header ceilings for this compiler
+        run: python3 -I -B scripts/measure.py --header-ceilings
+      - name: Verify separate and combined installations of logging and exec
         env:
           MISE_AUTO_INSTALL: "0"
           MISE_NOT_FOUND_AUTO_INSTALL: "0"
           MISE_OFFLINE: "1"
-        run: mise run audit:package "$PRESET"
+        run: |
+          mise run audit:package "$PRESET"
+          mise run audit:package "${PRESET%-debug}-exec-debug"
+          mise run audit:package "${PRESET%-debug}-mixed-debug"
 
   ci:
     name: ci

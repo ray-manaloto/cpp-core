@@ -105,11 +105,12 @@ def module_interface() -> Path:
 
 
 def module_interface_inputs() -> list[Path]:
-    """The tracked files CMake assembles into the compiled/installed com.rsm.logging unit."""
+    """The assembled logging interface and the independently built exec interface."""
     return [
         REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp",
         REPO_ROOT / "modules" / "logging" / "format.hpp",
         module_interface(),
+        REPO_ROOT / "modules" / "exec" / "exec.cppm",
     ]
 
 
@@ -249,13 +250,31 @@ DEPFILE_GLOB = "*.ddi.d"
 HEADER_TOKEN = re.compile(r"[^\s:\\]+\.(?:h|hpp|hxx|hh|ipp|tpp|inl)")
 
 
-def build_trees() -> list[Path]:
-    return sorted(path for path in (REPO_ROOT / "build").glob("*") if path.is_dir())
+def build_trees(component: str) -> dict[Path, list[Path]]:
+    """Assign each depfile to the nearest CMake build, even in a group of builds."""
+    build = REPO_ROOT / "build"
+    # Cache-less depfiles from the original logging builds belong to build/<name>.
+    roots = {path for path in build.glob("*") if path.is_dir()}
+    roots.update(cache.parent for cache in build.rglob("CMakeCache.txt"))
+    trees: dict[Path, list[Path]] = {}
+    for path in sorted(roots):
+        cache = path / "CMakeCache.txt"
+        text = cache.read_text(encoding="utf-8") if cache.is_file() else ""
+        project = re.search(r"^CMAKE_PROJECT_NAME:[^=]+=(.*)$", text, re.MULTILINE)
+        if project and project[1] != "cpp-core":
+            continue
+        selected = re.search(r"^CPP_CORE_COMPONENTS:[^=]+=(.*)$", text, re.MULTILINE)
+        if (selected[1] if selected else "logging") == component:
+            trees[path] = []
+    for depfile in sorted(build.rglob(DEPFILE_GLOB)):
+        owner = next((p for p in depfile.parents if p in roots), None)
+        if owner is not None and owner in trees:
+            trees[owner].append(depfile)
+    return trees
 
 
-def depfile_closure(tree: Path) -> dict | None:
+def depfile_closure(tree: Path, depfiles: list[Path]) -> dict | None:
     """The third-party headers the compiler recorded, for one build tree."""
-    depfiles = sorted(tree.rglob(DEPFILE_GLOB))
     if not depfiles:
         return None
 
@@ -294,18 +313,13 @@ def depfile_closure(tree: Path) -> dict | None:
             path.name for path in roots[0].iterdir() if path.is_dir()
         )
     return {
-        "tree": tree.name,
+        "tree": tree.relative_to(REPO_ROOT / "build").as_posix(),
         "translation_units": len(depfiles),
         "reached_headers": len(reached),
         "installed_headers": installed,
         "installed_packages": installed_packages,
         "packages": dict(sorted(packages.items(), key=lambda item: -item[1])),
     }
-
-
-def install_root() -> Path | None:
-    candidates = sorted((REPO_ROOT / "build").glob("*/vcpkg_installed/*/include"))
-    return candidates[0] if candidates else None
 
 
 def resolved_closure(root: Path) -> dict:
@@ -380,27 +394,33 @@ def resolved_closure(root: Path) -> dict:
     }
 
 
-def include_closure() -> dict:
+def include_closure(component: str) -> dict:
     """The dependency closure, measured from the compiler's own record.
 
     The primary source is the depfiles the last build wrote: one per translation unit, listing
     every header the compiler actually opened. Reading a build artifact does not build
     anything - it is evidence about a build that already happened.
 
-    Every build tree is read, and the numbers are cross-checked: two compilers agreeing on the
-    closure is a stronger statement than either one alone.
+    Each component has its own measurements. Combined installations cannot provide
+    independent counts, so the debug gate builds each component separately.
 
     The fallback, for a tree with no depfiles, is to resolve the project's own `#include`
     lines. It is reported separately and labelled, because it is not the same measurement.
     """
     closures = []
-    for tree in build_trees():
-        closure = depfile_closure(tree)
+    trees = build_trees(component)
+    for tree, depfiles in trees.items():
+        closure = depfile_closure(tree, depfiles)
         if closure is not None:
             closures.append(closure)
 
-    root = install_root()
-    resolved = resolved_closure(root) if root is not None else None
+    resolved = None
+    if component == "logging":
+        for tree in trees:
+            roots = sorted(tree.glob("vcpkg_installed/*/include"))
+            if roots:
+                resolved = resolved_closure(roots[0])
+                break
 
     if not closures:
         if resolved is None:
@@ -432,7 +452,7 @@ def include_closure() -> dict:
         "trees_measured": len(closures),
         "trees_agreeing": len(counts) == 1,
         "distinct_closure_sizes": len(counts),
-        "reached_headers": closures[0]["reached_headers"],
+        "reached_headers": max(counts),
         "installed_headers": installed,
         "installed_packages": installed_packages,
         "unreached_packages": unreached,
@@ -595,15 +615,13 @@ def measure() -> dict:
             "library_lines_cited_specifically": library_cited,
             "library_lines_cited_whole_file": library_whole_file,
             "library_lines_seen": library_seen,
-            "specific_share": round(library_cited / library_total, 3)
-            if library_total
-            else 0,
-            "seen_share": round(library_seen / library_total, 3)
-            if library_total
-            else 0,
+            # Acceptance must see even a single unread line.
+            "specific_share": library_cited / library_total if library_total else 0,
+            "seen_share": library_seen / library_total if library_total else 0,
             "per_file": dict(sorted(citation_totals.items())),
         },
-        "dependencies": include_closure(),
+        "dependencies": include_closure("logging"),
+        "exec_dependencies": include_closure("exec"),
         "macros": macros(),
     }
 
@@ -660,10 +678,13 @@ def acceptance_metrics(current: dict) -> dict:
         metrics["dependencies.distinct_closure_sizes"] = dependencies[
             "distinct_closure_sizes"
         ]
+    exec_deps = current["exec_dependencies"]
+    if exec_deps.get("available") and exec_deps.get("per_tree"):
+        metrics["exec_dependencies.reached_headers"] = exec_deps["reached_headers"]
     return metrics
 
 
-def check_acceptance(current: dict) -> dict:
+def check_acceptance(current: dict, *, header_ceilings: bool = False) -> dict:
     """Evaluate the acceptance bar against the tree.
 
     A violation is a constraint that is measurable and not met. A deferred metric is one that
@@ -685,6 +706,26 @@ def check_acceptance(current: dict) -> dict:
     satisfied: list[str] = []
     targets: list[str] = []
     deferred: list[str] = []
+
+    # A CI build job has one compiler. Both component counts must be present
+    # there, while comparisons between compilers belong to the full audit.
+    if header_ceilings:
+        ceilings = {
+            rule["metric"]: rule
+            for rule in bar["constraints"]
+            if rule["kind"] == "ceiling"
+        }
+        bar = {"constraints": []}
+        for name in (
+            "dependencies.reached_headers",
+            "exec_dependencies.reached_headers",
+        ):
+            if name not in ceilings:
+                violations.append(f"{name}: missing ceiling")
+            elif name not in metrics:
+                violations.append(f"{name}: missing build depfiles")
+            else:
+                bar["constraints"].append(ceilings[name])
 
     for constraint in bar.get("constraints", []):
         name = constraint["metric"]
@@ -803,10 +844,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="exit non-zero if the baseline is stale"
     )
-    parser.add_argument(
+    gate = parser.add_mutually_exclusive_group()
+    gate.add_argument(
         "--acceptance",
         action="store_true",
         help="exit non-zero if the acceptance bar is violated",
+    )
+    gate.add_argument(
+        "--header-ceilings",
+        action="store_true",
+        help="require both component builds and check their header ceilings",
     )
     args = parser.parse_args(argv)
 
@@ -815,10 +862,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # The bar is evaluated on its own, and it does not need the baseline to exist: a standard is
     # checked against the tree, not against a snapshot of the tree.
-    if args.acceptance:
-        report = check_acceptance(current)
+    if args.acceptance or args.header_ceilings:
+        report = check_acceptance(current, header_ceilings=args.header_ceilings)
         print(
-            "THE ACCEPTANCE BAR - what the project must not lose, and where it is headed"
+            "THE COMPONENT HEADER CEILINGS"
+            if args.header_ceilings
+            else "THE ACCEPTANCE BAR - what the project must not lose, and where it is headed"
         )
         if report["violations"]:
             print(f"  {len(report['violations'])} VIOLATION(S):")
@@ -829,6 +878,8 @@ def main(argv: list[str] | None = None) -> int:
         print("  the constraints:")
         for entry in report["satisfied"]:
             print(f"    {entry}")
+        if args.header_ceilings:
+            return 1 if report["violations"] else 0
         print("  the targets - direction of travel, not gates:")
         for target in report["targets"]:
             print(f"    {target}")
@@ -888,6 +939,17 @@ def main(argv: list[str] | None = None) -> int:
     stale.extend(dep_stale)
     if dep_note:
         print(f"\n  {dep_note}")
+
+    # stdexec includes different headers on the two compilers. Compare measured
+    # trees individually, even when only one compiler's artifacts are present.
+    previous = {
+        t["tree"]: t["reached_headers"]
+        for t in baseline.get("exec_dependencies", {}).get("per_tree", [])
+    }
+    for tree in current["exec_dependencies"].get("per_tree", []):
+        name, count = tree["tree"], tree["reached_headers"]
+        if name in previous and count != previous[name]:
+            stale.append(f"exec_dependencies.{name}: {previous[name]} -> {count}")
 
     if stale:
         print("\n  the baseline is stale:")
@@ -992,7 +1054,7 @@ def print_summary(current: dict) -> None:
         for relative, gap, total in sorted(gaps, key=lambda item: -item[1]):
             print(f"      {relative:<45} {gap:4d} of {total:4d} lines")
 
-    print("\nTHE DEPENDENCY CLOSURE")
+    print("\nTHE LOGGING DEPENDENCY CLOSURE")
     if dependencies.get("available"):
         print(f"  source: {dependencies['source']}")
         print(
@@ -1033,6 +1095,15 @@ def print_summary(current: dict) -> None:
             )
     else:
         print("  not measured: there is no populated install tree")
+
+    print("\nTHE EXEC DEPENDENCY CLOSURE")
+    exec_deps = current["exec_dependencies"]
+    if exec_deps["available"]:
+        for tree in exec_deps["per_tree"]:
+            print(f"  {tree['tree']}: {tree['reached_headers']} third-party headers")
+        print(f"  maximum reached: {exec_deps['reached_headers']}")
+    else:
+        print("  not measured: no exec-only depfiles")
 
     print("\nWHAT THIS CANNOT MEASURE - it needs the build lane")
     for what, command in [

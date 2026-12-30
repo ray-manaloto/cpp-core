@@ -9,7 +9,7 @@
 amends "hk:/Config.pkl"
 
 import "hk:/Builtins.pkl"
-// hk-config v3.2.1 supplies the shared clang-tidy profile and script-reuse.
+// hk-config v3.2.1, pinned to the commit.
 import
   "hk:/git/github.com/ray-manaloto/hk-config@3dd72e7212b6592797c04aa07b8301471db7b430/helpers.pkl"
 

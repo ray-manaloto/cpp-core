@@ -2,7 +2,7 @@
 
 [cpp_analyze]
 alias = "cpp:analyze"
-description = "Build and test p2996-debug, then analyze its C++ units with the shared clang-tidy profile"
+description = "Build and test p2996-mixed-debug, then analyze logging and exec with the shared clang-tidy profile"
 run = "hk run cpp-analyze --all"
 
 [lint_cpp]

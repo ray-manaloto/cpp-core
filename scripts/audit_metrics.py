@@ -233,9 +233,15 @@ def main() -> int:
         )
         if dependencies.get("available"):
             print(
-                f"  the dependency closure: {dependencies['reached_headers']} headers,"
+                f"  logging reaches {dependencies['reached_headers']} headers,"
                 f" cross-checked by {dependencies.get('trees_measured', 0)} build trees"
                 f" ({'all agree' if dependencies.get('trees_agreeing') else 'DISAGREE'})"
+            )
+        exec_deps = data.get("exec_dependencies", {})
+        if exec_deps.get("per_tree"):
+            print(
+                f"  exec reaches at most {exec_deps['reached_headers']} headers"
+                f" across {exec_deps['trees_measured']} build trees"
             )
         print(
             "  the baseline is committed, so a change is visible as a delta:"
