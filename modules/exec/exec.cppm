@@ -220,7 +220,7 @@ public:
   };
 
   // Keep a distinct page and flag alive until end() or close(). The high
-  // 24 bits of the flag identify its lifetime. Supply a new nonzero low
+  // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
   // 40-bit wait number in each stamp. The owner checks for changes after
   // publishing the stamp. A ring is a hint to check again.
   [[nodiscard]] auto follow(void *page, unsigned long long &flag) noexcept -> subscription;
@@ -231,8 +231,9 @@ public:
   [[nodiscard]] auto cancel(follower key) noexcept -> error;
   [[nodiscard]] auto end(follower key) noexcept -> error;
   // Borrow the local send end until replacement or close. Only the loop
-  // drains the receive end. Successful replacement takes ownership of it
-  // and wakes existing waits once. The new sender belongs to the caller.
+  // drains the receive end. Supply a connected local stream socket.
+  // Successful replacement takes ownership of it and wakes existing waits
+  // once. The new sender belongs to the caller.
   [[nodiscard]] auto writer() const noexcept -> int;
   [[nodiscard]] auto replace_bell(int receive_end) noexcept -> error;
 
