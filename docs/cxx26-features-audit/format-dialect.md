@@ -98,10 +98,10 @@ if (j < length && text[j] == ':') {
 }
 ```
 
-The parser (`format.hpp:477-514`) runs at *runtime*, once per message, and it is permissive:
+The parser (`format.hpp:478-515`) runs at *runtime*, once per message, and it is permissive:
 
 ```cpp
-// format.hpp:511-513 - any character at the end is taken as the type character
+// format.hpp:512-514 - any character at the end is taken as the type character
 if (i < length) {
   spec.type = text[i];
 }
@@ -111,17 +111,17 @@ So: **the module checks the shape of the format string at compile time, and it d
 format specification at all - not at compile time and not at run time.**
 
 **The parser's grammar, in full.** Part 20 read `parse_spec` line by line, and the whole of the
-runtime grammar is six branches (`format.hpp:477-514`):
+runtime grammar is six branches (`format.hpp:478-515`):
 
 | The parser reads | Lines | What it accepts |
 |---|---|---|
-| the fill and the alignment | `format.hpp:479-486` | `<`, `>` or `^`; a fill character only when it is immediately followed by an alignment |
-| the sign | `format.hpp:487-490` | `+` or `-` |
-| the alternate form | `format.hpp:491-494` | `#` |
-| the zero padding | `format.hpp:495-498` | `0` |
-| the width | `format.hpp:499-502` | the digits that follow |
-| the precision | `format.hpp:503-510` | `.` and the digits that follow |
-| the type | `format.hpp:511-513` | **any one character at all** |
+| the fill and the alignment | `format.hpp:480-487` | `<`, `>` or `^`; a fill character only when it is immediately followed by an alignment |
+| the sign | `format.hpp:488-491` | `+` or `-` |
+| the alternate form | `format.hpp:492-495` | `#` |
+| the zero padding | `format.hpp:496-499` | `0` |
+| the width | `format.hpp:500-503` | the digits that follow |
+| the precision | `format.hpp:504-511` | `.` and the digits that follow |
+| the type | `format.hpp:512-514` | **any one character at all** |
 
 That last row is D1, D7 and D15 at once: because the type character is "whatever is left", every
 unsupported type is *accepted and dropped* rather than rejected. Everything else in the table is
@@ -144,9 +144,9 @@ The layout rules are right too:
 
 | Rule | The standard | The module |
 |---|---|---|
-| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:428` (`bool`), `:432` (`char`), `:419` (integers), `:452` (floats) |
+| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:429` (`bool`), `:433` (`char`), `:419` (integers), `:453` (floats) |
 | centring puts ⌊n/2⌋ fill characters before and ⌈n/2⌉ after | Table 104 | `format.hpp:183-191` |
-| a fill character is only a fill when the next character is an alignment | Note 3 of [format.string.std]/3 | `format.hpp:479-486` |
+| a fill character is only a fill when the next character is an alignment | Note 3 of [format.string.std]/3 | `format.hpp:480-487` |
 
 So the module is not a bad implementation of the standard's dialect. It implements the **structure**
 of the dialect faithfully, and it implements the **specification** loosely.
@@ -158,21 +158,21 @@ run has confirmed, because the build lane is parked.
 
 | # | The format string | `std::format` and fmt | The module path | Where |
 |---|---|---|---|---|
-| **D1** | any spec that does not fit the argument's type - `{:s}` on an `int`, `{:d}` on a `double`, `{:z}` on anything | **a compile-time error** | **compiles**, and the offending part is ignored | `format.hpp:244-250` (the scanner skips the spec), `format.hpp:511-513` (any character is a type) |
+| **D1** | any spec that does not fit the argument's type - `{:s}` on an `int`, `{:d}` on a `double`, `{:z}` on anything | **a compile-time error** | **compiles**, and the offending part is ignored | `format.hpp:244-250` (the scanner skips the spec), `format.hpp:512-514` (any character is a type) |
 | **D2** | `{:>06}` | "    42" - the `0` is ignored when an alignment is present ([format.string.std]/8) | "000042" - the zero padding happens regardless | `format.hpp:395-398` |
 | **D3** | `{}` with `1234567.0` | "1234567" - the shortest round-trip | "1.23457e+06" - `%g`, six significant digits | `quill_logger.cpp:150-155` |
 | **D4** | `{:f}` with `3.5` | "3.500000" - the precision defaults to 6 (Table 110) | "3.5" - `'f'` is treated like the default | `quill_logger.cpp:131-137` (this is DEF-2) |
-| **D5** | `{:+}` with `3.5` | "+3.5" - the sign option applies to floating point (Table 105) | "3.5" - the float path never sees the sign | `format.hpp:487-490` reads it, `quill_logger.cpp:121-167` never gets it |
+| **D5** | `{:+}` with `3.5` | "+3.5" - the sign option applies to floating point (Table 105) | "3.5" - the float path never sees the sign | `format.hpp:488-491` reads it, `quill_logger.cpp:121-167` never gets it |
 | **D6** | `{:#g}` with `3.0` | "3.00000" - the alternate form keeps the trailing zeros for `g`/`G` ([format.string.std]/7) | "3" - the alternate flag is ignored on the float path | `quill_logger.cpp:121-167` |
-| **D7** | `{:L}` with `1234` | "1,234" - the locale form | "1234" - `'L'` is taken as the type character and dropped | `format.hpp:511-513` |
+| **D7** | `{:L}` with `1234` | "1,234" - the locale form | "1234" - `'L'` is taken as the type character and dropped | `format.hpp:512-514` |
 | **D8** | `"{:{}}"` - a dynamic width | valid: `width : positive-integer { arg-id_opt }` | **a compile-time error** - the inner `}` ends the field and the outer `}` is then a lone `}` | `format.hpp:247-250` and `:270-271` |
 | **D9** | `"{0} {0}"` with one argument | valid - only the *largest* index has to be in range ([format.string.general]/2) | **a compile-time error** - the field count may not exceed the argument count | `format.hpp:290-292` |
 | **D10** | `{:B}` with `42` | "101010" - the uppercase binary type (Table 107) | "42" - `'B'` is not in the integer type table, so it falls through to base 10 | `format.hpp:333-352` |
 | **D11** | `{:c}` with `65` | "A" - the character type (Table 107) | "65" - `'c'` is not in the integer type table, so it falls through to base 10 | `format.hpp:333-352` |
-| **D12** | `{:d}` with `'x'` | "120" - for `charT`, `d` converts to the unsigned value of the underlying type (Table 108) | "x" - the `char` branch runs before the integral branch | `format.hpp:431-433` |
+| **D12** | `{:d}` with `'x'` | "120" - for `charT`, `d` converts to the unsigned value of the underlying type (Table 108) | "x" - the `char` branch runs before the integral branch | `format.hpp:432-434` |
 | **D13** | `{:#o}` with `0` | "0" - the alternate octal prefix is empty when the value is zero (Table 107) | "00" - the prefix "0" is always written | `format.hpp:377-378` |
 | **D14** | `{:d.3}` with `42` | **a compile-time error** - precision is only valid for floating-point and string types ([format.string.std]/15) | "42" - the precision is ignored on the integer path | `format.hpp:329-421` never reads `spec.precision` |
-| **D15** | `{:?}` with `"a\n"` | "a\\n" - the escaped-string type (Table 106) | "a" followed by a real newline - the type character is dropped | `format.hpp:511-513` |
+| **D15** | `{:?}` with `"a\n"` | "a\\n" - the escaped-string type (Table 106) | "a" followed by a real newline - the type character is dropped | `format.hpp:512-514` |
 
 Three of these deserve a note of their own.
 
@@ -237,7 +237,7 @@ divergences in two.
 
 **Step 5 (fmt in `format_double`) fixes D3 and D4 - in both paths.** The module's float formatting
 already happens *in the implementation translation unit*: `format_value` calls `format_double`
-(`format.hpp:447`), which the module only *declares* (`internal.hpp:52-53`) and the implementation
+(`format.hpp:448`), which the module only *declares* (`internal.hpp:52-53`) and the implementation
 *defines* (`quill_logger.cpp:121-167`). So replacing `snprintf` with fmt there changes what the
 **module path** prints as well - "1234567" instead of "1.23457e+06", and "3.500000" instead of
 "3.5" - and the float rows of the table stop being divergences at all. This is DEF-2, and it is

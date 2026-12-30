@@ -267,30 +267,30 @@ instead, so the truncation is real but happens elsewhere. Nothing is wrong with 
 statement is simply a leftover. It is worth removing when the lane reopens, and part 7's coverage
 table has been corrected because of it - it listed that branch as a thing to cover.
 
-**And one misplaced header, found by the same pass.** The section header at `format.hpp:473` says
+**And one misplaced header, found by the same pass.** The section header at `format.hpp:474` says
 "The formatter of a whole message", but it heads `parse_spec`; `format_message` is at
-`format.hpp:532`. It is the smallest thing the reading found, and it is recorded as **DEF-8** in
+`format.hpp:533`. It is the smallest thing the reading found, and it is recorded as **DEF-8** in
 [open-items.md](open-items.md). Like the dead statement above, it is a comment-only change that
 needs no compile to know it is right.
 
 ### 2.3 The two caveats, stated precisely
 
 **Caveat 1 - floating point is the one thing that cannot be constant-evaluated.**
-`format_value`'s floating-point branch (`format.hpp:448-450`) calls `format_double`, which calls
+`format_value`'s floating-point branch (`format.hpp:449-451`) calls `format_double`, which calls
 `std::snprintf`. Marking `format_value` `constexpr` is legal, but a float argument will fail to
 constant-evaluate with "call to non-`constexpr` function". Every other argument type - `bool`,
 `char`, `char const *`, string literals, every integer type, `std::string`, `std::string_view` and
 `self_formatting` types with a `constexpr format_to` - works.
 
 **Caveat 2 - `format_message` needs its arguments to be constants of static storage duration.**
-`format_message` builds two local arrays (`format.hpp:539-540`):
+`format_message` builds two local arrays (`format.hpp:540-541`):
 
 ```cpp
 formatter_fn const formatters[] = {&format_value<remove_cvref_t<Args>>...};
 void const *const values[] = {argument_value(args)...};
 ```
 
-`argument_value` returns the address of the argument (`format.hpp:469-471`). In a constant
+`argument_value` returns the address of the argument (`format.hpp:470-472`). In a constant
 expression, the address of an object is a constant expression only if the object has **static
 storage duration** and is a constant expression. So:
 

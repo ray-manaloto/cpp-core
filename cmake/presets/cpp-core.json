@@ -82,6 +82,14 @@
       "inherits": ["cc-gcc16", "cc-debug", "cc-base"]
     },
     {
+      "name": "gcc16-metrics",
+      "displayName": "GCC 16.2 debug with build metrics",
+      "inherits": "gcc16-debug",
+      "cacheVariables": {
+        "CPP_CORE_BUILD_METRICS": true
+      }
+    },
+    {
       "name": "gcc16-release",
       "displayName": "GCC 16.2 release",
       "inherits": ["cc-gcc16", "cc-release", "cc-base"]
@@ -97,9 +105,31 @@
       "inherits": ["cc-p2996", "cc-debug", "cc-base"]
     },
     {
+      "name": "p2996-metrics",
+      "displayName": "clang-p2996 debug with build metrics",
+      "inherits": "p2996-debug",
+      "cacheVariables": {
+        "CPP_CORE_BUILD_METRICS": true
+      }
+    },
+    {
       "name": "p2996-release",
       "displayName": "clang-p2996 release",
       "inherits": ["cc-p2996", "cc-release", "cc-base"]
+    },
+    {
+      "name": "p2996-profile",
+      "displayName": "clang-p2996 with LLVM XRay",
+      "inherits": "p2996-release",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CPP_CORE_XRAY": true
+      }
     },
     {
       "name": "p2996-asan",
@@ -131,6 +161,13 @@
       "configurePreset": "gcc16-debug"
     },
     {
+      "name": "gcc16-metrics",
+      "configurePreset": "gcc16-metrics",
+      "environment": {
+        "SCCACHE_RECACHE": "1"
+      }
+    },
+    {
       "name": "gcc16-release",
       "configurePreset": "gcc16-release"
     },
@@ -143,8 +180,19 @@
       "configurePreset": "p2996-debug"
     },
     {
+      "name": "p2996-metrics",
+      "configurePreset": "p2996-metrics",
+      "environment": {
+        "SCCACHE_RECACHE": "1"
+      }
+    },
+    {
       "name": "p2996-release",
       "configurePreset": "p2996-release"
+    },
+    {
+      "name": "p2996-profile",
+      "configurePreset": "p2996-profile"
     },
     {
       "name": "p2996-asan",
@@ -181,6 +229,11 @@
       "inherits": "checks"
     },
     {
+      "name": "gcc16-metrics",
+      "configurePreset": "gcc16-metrics",
+      "inherits": "checks"
+    },
+    {
       "name": "gcc16-release",
       "configurePreset": "gcc16-release",
       "inherits": "checks"
@@ -201,8 +254,18 @@
       "inherits": "checks"
     },
     {
+      "name": "p2996-metrics",
+      "configurePreset": "p2996-metrics",
+      "inherits": "checks"
+    },
+    {
       "name": "p2996-release",
       "configurePreset": "p2996-release",
+      "inherits": "checks"
+    },
+    {
+      "name": "p2996-profile",
+      "configurePreset": "p2996-profile",
       "inherits": "checks"
     },
     {
@@ -257,6 +320,23 @@
       ]
     },
     {
+      "name": "gcc16-metrics",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "gcc16-metrics"
+        },
+        {
+          "type": "build",
+          "name": "gcc16-metrics"
+        },
+        {
+          "type": "test",
+          "name": "gcc16-metrics"
+        }
+      ]
+    },
+    {
       "name": "gcc16-release",
       "steps": [
         {
@@ -308,6 +388,23 @@
       ]
     },
     {
+      "name": "p2996-metrics",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "p2996-metrics"
+        },
+        {
+          "type": "build",
+          "name": "p2996-metrics"
+        },
+        {
+          "type": "test",
+          "name": "p2996-metrics"
+        }
+      ]
+    },
+    {
       "name": "p2996-release",
       "steps": [
         {
@@ -321,6 +418,23 @@
         {
           "type": "test",
           "name": "p2996-release"
+        }
+      ]
+    },
+    {
+      "name": "p2996-profile",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "p2996-profile"
+        },
+        {
+          "type": "build",
+          "name": "p2996-profile"
+        },
+        {
+          "type": "test",
+          "name": "p2996-profile"
         }
       ]
     },
