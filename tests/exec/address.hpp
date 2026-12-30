@@ -82,7 +82,15 @@ bool interrupted_publisher(bool exits) {
 suite address_tests = [] {
 #ifdef CPP_CORE_TEST_ADDRESS_WAIT
   "the address wait option matches the running implementation"_test = [] {
+#if defined(__APPLE__) && CPP_CORE_TEST_ADDRESS_WAIT
+    if (__builtin_available(macOS 14.4, *)) {
+      expect(address::available());
+    } else {
+      expect(!address::available());
+    }
+#else
     expect(address::available() == (CPP_CORE_TEST_ADDRESS_WAIT != 0));
+#endif
   };
 #endif
   if (!address::available()) {
