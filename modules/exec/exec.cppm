@@ -323,4 +323,26 @@ class safety_check {
 };
 
 }  // namespace bell
+
+namespace address {
+
+enum class wait_result { ready, timed_out, busy, failed, unavailable };
+enum class wake_result { sent, idle, failed, unavailable };
+
+// Optional blocking wait for one reader of a queue. Give each direction
+// its own zero-initialized, four-byte shared word, separate from its lifetime.
+// Keep the mapping live through every call. Only the waiter resets the word.
+[[nodiscard]] auto available() noexcept -> bool;
+
+// After a first unsuccessful check, arm the word and check again. Supply
+// a positive relative timeout. Recheck the queue on ready (including
+// interruptions) or timeout. Do not block the loop owner in this call.
+[[nodiscard]] auto wait(unsigned& word, void* context, loop::check changed,
+                        long long timeout_ns) noexcept -> wait_result;
+
+// Call after publishing. An idle return includes a reader that has not
+// parked yet. Retry a failed wake or arrange independent recovery.
+[[nodiscard]] auto wake(unsigned& word) noexcept -> wake_result;
+
+}  // namespace address
 }  // namespace com::rsm::exec

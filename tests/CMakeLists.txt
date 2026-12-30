@@ -7,6 +7,12 @@ if(TARGET cpp-core::exec)
   add_test(NAME cpp-core-exec-tests COMMAND cpp-core-exec-tests)
   add_executable(cpp-core-loop-tests loop_test.cpp)
   target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
+  if(DEFINED CPP_CORE_EXEC_ADDRESS_WAIT)
+    target_compile_definitions(
+      cpp-core-loop-tests
+      PRIVATE "CPP_CORE_TEST_ADDRESS_WAIT=$<BOOL:${CPP_CORE_EXEC_ADDRESS_WAIT}>"
+    )
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(CPP_CORE_SANITIZER STREQUAL "tsan" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
       # The static TSan runtime defines the same new/delete symbols as the allocation monitor.
