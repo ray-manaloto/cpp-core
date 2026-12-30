@@ -356,6 +356,16 @@ describes.
 | `tests/loop_test.cpp:1120-1164` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
 | `tests/loop_test.cpp:1165-1293` | Held-directory removal, signal restoration, and fail-closed paths | Removing a directory while a descriptor stays open wakes the waiter with `bad_handle` ahead of the safety timer without reacting to `chmod` or an unrelated sibling unlink. A custom `SIGUSR1` action stays blocked while cleared and is restored on normal close and on startup failures. `"/"` stays valid while unresolved or oversized `realpath` results close the fd and fail closed. |
 
+### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
+
+| Lines | What they say | What the reading found |
+|---|---|---|
+| `tests/realtime.cpp:1-9` | Imports the logging module and includes the test and standard headers. | The test uses the header form of ut and keeps its helpers in an anonymous namespace. |
+| `tests/realtime.cpp:10-14` | `read_level()` calls `current_level()` inside a nonblocking function. | The check covers a level read on an initialized logger. It makes no claim about startup, writing a message or flushing. |
+| `tests/realtime.cpp:15-22` | The second nonblocking function allocates a byte and frees it. | The volatile pointer keeps the allocation observable. The separate control requires a RealtimeSanitizer diagnostic naming `malloc`. |
+| `tests/realtime.cpp:23-28` | The control argument selects the allocation path before normal setup. | An uninstrumented binary returning 1 produces no matching diagnostic and fails the CTest control. |
+| `tests/realtime.cpp:29-36` | The ut case sets up the backend, selects the warning level and checks the value returned. | The comparison and test harness run outside the nonblocking function. The value check also catches a stale level. |
+
 ## 12. What the pass changed in the other parts
 
 | Part | What changed |

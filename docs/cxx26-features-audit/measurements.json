@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 4039,
-    "library_lines_cited_whole_file": 1512,
-    "library_lines_seen": 4039,
-    "library_source_lines": 4039,
+    "library_lines_cited_specifically": 4075,
+    "library_lines_cited_whole_file": 1548,
+    "library_lines_seen": 4075,
+    "library_source_lines": 4075,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -87,7 +87,7 @@
       },
       "cmake/presets/cpp-core.json": {
         "cited_lines": 1,
-        "source_lines": 357,
+        "source_lines": 400,
         "whole_file_cited": true
       },
       "cmake/project-is-top-level.cmake": {
@@ -97,7 +97,7 @@
       },
       "cmake/toolchains/cpp-core.cmake": {
         "cited_lines": 76,
-        "source_lines": 215,
+        "source_lines": 228,
         "whole_file_cited": true
       },
       "cmake/variables.cmake": {
@@ -207,7 +207,7 @@
       },
       "tests/CMakeLists.txt": {
         "cited_lines": 1,
-        "source_lines": 58,
+        "source_lines": 73,
         "whole_file_cited": true
       },
       "tests/consumer/installed_exec.cpp": {
@@ -234,6 +234,11 @@
         "cited_lines": 1293,
         "source_lines": 1293,
         "whole_file_cited": false
+      },
+      "tests/realtime.cpp": {
+        "cited_lines": 36,
+        "source_lines": 36,
+        "whole_file_cited": true
       },
       "vcpkg.json": {
         "cited_lines": 1,
@@ -453,18 +458,18 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 1584,
-    "all_test_to_production_ratio": 0.897,
-    "code_lines": 3251,
+    "all_test_lines": 1610,
+    "all_test_to_production_ratio": 0.912,
+    "code_lines": 3277,
     "consumer_test_files": 2,
     "consumer_test_lines": 99,
     "consumer_test_per_file": {
       "tests/consumer/installed_exec.cpp": 24,
       "tests/consumer/installed_logging.cpp": 75
     },
-    "files": 15,
+    "files": 16,
     "hand_rolled_formatter_lines": 492,
-    "hand_rolled_formatter_share": 0.151,
+    "hand_rolled_formatter_share": 0.15,
     "hand_rolled_formatter_share_of_production": 0.279,
     "module_interface_lines": 66,
     "per_file": {
@@ -482,12 +487,13 @@
       "src/reflection_demo.cpp": 15,
       "tests/exec_test.cpp": 144,
       "tests/logging_test.cpp": 116,
-      "tests/loop_test.cpp": 1225
+      "tests/loop_test.cpp": 1225,
+      "tests/realtime.cpp": 26
     },
     "production_code_lines": 1766,
-    "test_files": 3,
-    "test_lines": 1485,
-    "test_to_library_ratio": 0.457
+    "test_files": 4,
+    "test_lines": 1511,
+    "test_to_library_ratio": 0.461
   },
   "macros": {
     "cib_call_site_list": [
