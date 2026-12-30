@@ -7,12 +7,19 @@ module;
 #include <unistd.h>
 
 #include <atomic>
+#if defined(CPP_CORE_EXEC_NATIVE)
+#ifdef __linux__
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
+#endif
+#else
 #include <boost/asio/bind_allocator.hpp>
 #include <boost/asio/config.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/posix/stream_descriptor.hpp>
 #include <boost/asio/signal_set.hpp>
 #include <boost/asio/steady_timer.hpp>
+#endif
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -39,9 +46,11 @@ module com.rsm.exec;
 #include "detail/notifications.hpp"
 
 namespace com::rsm::exec {
+#ifndef CPP_CORE_EXEC_NATIVE
 namespace net = boost::asio;
 using code = boost::system::error_code;
 using descriptor = net::posix::stream_descriptor;
+#endif
 using namespace std::chrono;
 
 struct owned_fd {
@@ -179,6 +188,7 @@ int folder_event(int fd, folder_watch& watch) noexcept {
 #endif
 }
 
+#ifndef CPP_CORE_EXEC_NATIVE
 struct action {
   wait_slot slot;
   alignas(std::max_align_t) std::byte data[256];
@@ -219,6 +229,7 @@ struct reserved {
   void deallocate(T*, std::size_t) noexcept {}
   bool operator==(reserved const&) const = default;
 };
+#endif
 
 auto io_error(int reason = errno) noexcept -> error {
   return reason == ENOSPC ? error::no_room : descriptor_error(reason);
@@ -273,6 +284,47 @@ int drain_bell(int fd) noexcept {
   return 1;
 }
 
+// Signal dispositions are process-wide. Claim the signal before saving the
+// previous action. Release it only after the owner has restored that action.
+struct dedicated_signal {
+  struct sigaction previous{};
+  std::atomic_flag* claim{};
+  int number{};
+
+  auto acquire(int value) noexcept -> error {
+    static std::atomic_flag claimed[NSIG]{};
+    if (value <= 0 || value >= NSIG || value == SIGKILL || value == SIGSTOP)
+      return error::bad_handle;
+    auto& flag = claimed[value];
+    if (flag.test_and_set()) return error::already_waiting;
+    if (::sigaction(value, nullptr, &previous) != 0) {
+      flag.clear();
+      return error::bad_handle;
+    }
+    number = value;
+    claim = &flag;
+    return error::none;
+  }
+
+  void release(auto detach) noexcept {
+    if (!claim) return;
+    // Asio briefly reinstates SIG_DFL on its last registration. Sibling
+    // threads keep this dedicated signal blocked throughout ownership.
+    sigset_t mask{}, prior{};
+    bool const blocked = sigemptyset(&mask) == 0 &&
+                         sigaddset(&mask, number) == 0 &&
+                         ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
+    detach();
+    ::sigaction(number, &previous, nullptr);
+    if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
+    claim->clear();
+    claim = nullptr;
+  }
+};
+
+#ifdef CPP_CORE_EXEC_NATIVE
+#include "detail/native.hpp"
+#else
 struct loop::impl {
   struct channel {
     std::optional<descriptor> stream{};
@@ -321,8 +373,7 @@ struct loop::impl {
   owned_fd output, send_end;
   bool listening{}, replaced{};
   folder_watch folder_watch_{};
-  struct sigaction saved_signal_{};
-  std::atomic_flag* signal_claim_{};
+  dedicated_signal owned_signal;
   bool active{}, closing{};
   unsigned long long callbacks{};
 
@@ -331,18 +382,7 @@ struct loop::impl {
   void release_signal() noexcept {
     code ec;
     signals.cancel(ec);
-    if (!signal_claim_) return;
-    // Asio briefly reinstates SIG_DFL on its last registration. Sibling
-    // threads keep this dedicated signal blocked throughout ownership.
-    sigset_t mask{}, prior{};
-    bool const blocked = sigemptyset(&mask) == 0 &&
-                         sigaddset(&mask, limits.signal) == 0 &&
-                         ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
-    signals.clear(ec);
-    ::sigaction(limits.signal, &saved_signal_, nullptr);
-    if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
-    signal_claim_->clear();
-    signal_claim_ = nullptr;
+    owned_signal.release([&] { signals.clear(ec); });
   }
 
   ~impl() {
@@ -372,6 +412,7 @@ struct loop::impl {
   }
 
   auto bell() noexcept -> channel& { return channels[count - 1]; }
+  bool bell_open() noexcept { return bell().stream->is_open(); }
 
   void listen() {
     if (!listening) {
@@ -411,17 +452,6 @@ struct loop::impl {
   }
 
   auto install_bell(int fd) noexcept -> error {
-    int type{};
-    socklen_t size = sizeof(type);
-    if (probe(fd) < 0 || ::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) ||
-        type != SOCK_STREAM)
-      return error::bad_handle;
-    if (known(fd)) return error::already_waiting;
-    sockaddr_storage peer{};
-    size = sizeof(peer);
-    if (::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) ||
-        peer.ss_family != AF_UNIX)
-      return error::bad_handle;
     code ec;
     descriptor next{io};
     next.assign(fd, ec);
@@ -448,17 +478,9 @@ struct loop::impl {
     signal.init(limits, wait_kind::signal);
     helper.init(limits, wait_kind::helper);
     if (limits.signal) {
-      // Signal dispositions are process-wide. Claim before reading the
-      // previous action so another loop cannot save our Asio handler.
-      static std::atomic_flag claimed[NSIG]{};
-      if (limits.signal < 0 || limits.signal >= NSIG) return error::bad_handle;
-      auto& claim = claimed[limits.signal];
-      if (claim.test_and_set()) return error::already_waiting;
-      if (::sigaction(limits.signal, nullptr, &saved_signal_) != 0) {
-        claim.clear();
-        return error::bad_handle;
+      if (auto e = owned_signal.acquire(limits.signal); e != error::none) {
+        return e;
       }
-      signal_claim_ = &claim;  // Release on any later startup failure.
       signals.add(limits.signal);
     }
     owned_fd input;
@@ -709,6 +731,7 @@ struct loop::impl {
     io.poll();
   }
 };
+#endif
 
 loop::loop(capacity limits) noexcept {
   if (limits.handles > INT_MAX - 8 || limits.timers > INT_MAX - 1 ||
@@ -720,13 +743,17 @@ loop::loop(capacity limits) noexcept {
     auto next = std::make_unique<impl>(*this, limits);
     status_ = next->init();
     if (status_ == error::none) state_ = next.release();
+#ifndef CPP_CORE_EXEC_NATIVE
   } catch (short_wait failure) {
     short_ = failure.kind;
     status_ = error::place_too_small;
+#endif
   } catch (std::bad_alloc const&) {
     status_ = error::no_room;
+#ifndef CPP_CORE_EXEC_NATIVE
   } catch (boost::system::system_error const& e) {
     status_ = e.code().value() == EINVAL ? error::bad_handle : error::no_room;
+#endif
   }
 }
 loop::~loop() {
@@ -747,17 +774,24 @@ auto loop::poll() noexcept -> error {
   if (auto e = ready(); e != error::none) {
     return e;
   }
+#ifdef CPP_CORE_EXEC_NATIVE
+  return state_->run(false);
+#else
   state_->sweep();
   // Allow a full set of ready waits, including the safety timer, signal,
   // signal pipe and wake socket. A self-rearming receiver cannot own the pass.
   auto budget = 2ULL * state_->count + state_->limits.timers + 4;
   while (budget && state_->io.poll_one()) --budget;
   return error::none;
+#endif
 }
 auto loop::run_one() noexcept -> error {
   if (auto e = ready(); e != error::none) {
     return e;
   }
+#ifdef CPP_CORE_EXEC_NATIVE
+  return state_->run(true);
+#else
   auto const before = state_->callbacks;
   state_->sweep();
   // Ignore the engine's internal signal-pipe reads. Our wake callback
@@ -765,6 +799,7 @@ auto loop::run_one() noexcept -> error {
   while (before == state_->callbacks && state_->io.run_one()) {
   }
   return before != state_->callbacks ? error::none : error::closed;
+#endif
 }
 void loop::source::start(completion& op) const noexcept {
   if (!owner) {
@@ -807,8 +842,7 @@ auto loop::remove(handle key) noexcept -> error {
   return error::none;
 }
 
-auto loop::follow(void* page, unsigned long long& flag) noexcept
-    -> subscription {
+auto loop::follow(void* page, std::uint64_t& flag) noexcept -> subscription {
   if (auto e = ready(); e != error::none) {
     return {e};
   }
@@ -833,14 +867,25 @@ auto loop::replace_bell(int fd) noexcept -> error {
   if (auto e = ready(); e != error::none) {
     return e;
   }
+  int type{};
+  socklen_t size = sizeof(type);
+  if (probe(fd) < 0 || ::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) ||
+      type != SOCK_STREAM)
+    return error::bad_handle;
+  if (state_->known(fd)) return error::already_waiting;
+  sockaddr_storage peer{};
+  size = sizeof(peer);
+  if (::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) ||
+      peer.ss_family != AF_UNIX)
+    return error::bad_handle;
   return state_->install_bell(fd);
 }
 void loop::bell_source::start(completion& next) const noexcept {
   auto e = owner ? owner->ready() : error::bad_handle;
   if (e == error::none) {
     auto& state = *owner->state_;
-    e = state.bell().stream->is_open() ? state.followers.start(*this, next)
-                                       : error::bad_handle;
+    e = state.bell_open() ? state.followers.start(*this, next)
+                          : error::bad_handle;
   }
   if (e != error::none) next(e);
 }

@@ -71,6 +71,7 @@ thread_local int realpath_failure{};
 thread_local bool realpath_long_name{};
 thread_local bool watch_signal_reset{}, saw_signal_reset{},
     signal_blocked_during_reset{}, raise_during_reset{};
+thread_local void (*previous_action)(int) = nullptr;
 char* fake_realpath(char* resolved) {
   if (realpath_failure != 0) {
     errno = realpath_failure;
@@ -196,8 +197,11 @@ char* __wrap___realpath_chk(char const* path, char* resolved, std::size_t len) {
 int __wrap_sigaction(int signum, struct sigaction const* act,
                      struct sigaction* oldact) {
   int const rc = __real_sigaction(signum, act, oldact);
-  if (rc == 0 && watch_signal_reset && signum == SIGUSR1 && act &&
-      act->sa_handler == SIG_DFL) {
+  // Asio resets to default before restoring the previous handler.
+  // The native loop restores it directly. Probe the first transition.
+  if (rc == 0 && watch_signal_reset && !saw_signal_reset && signum == SIGUSR1 &&
+      act &&
+      (act->sa_handler == SIG_DFL || act->sa_handler == previous_action)) {
     sigset_t current{};
     bool const blocked =
         ::pthread_sigmask(SIG_SETMASK, nullptr, &current) == 0 &&
@@ -516,6 +520,30 @@ suite loop_tests = [] {
     if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
   };
 
+  "a thread-directed signal wakes its owner exactly once"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGUSR1) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop reactor({.signal = SIGUSR1});
+    if (reactor.status() != error::none ||
+        ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr))
+      std::abort();
+    pending hint(reactor.signal()), guard(reactor.safety_after(1000));
+    heap_requests = 0;
+    count_allocations = true;
+    int sent = ::pthread_kill(::pthread_self(), SIGUSR1);
+    auto result = reactor.run_one();
+    count_allocations = false;
+    expect(!sent && result == error::none && hint.ended() && !guard.out.calls &&
+           !heap_requests);
+    pending next(reactor.signal());
+    expect(reactor.poll() == error::none && !next.out.calls);
+    reactor.close();
+    expect(next.ended(error::cancelled));
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+  };
+
   "a signal queued before cancellation reaches the next wait once"_test = [] {
     loop reactor({.signal = SIGUSR1});
     // Let the service dequeue the signal before it gets a receiver.
@@ -548,6 +576,29 @@ suite loop_tests = [] {
     reactor.close();
   };
 
+  "watching SIGCHLD preserves the child status for waitpid"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGCHLD) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop reactor({.signal = SIGCHLD});
+    if (reactor.status() != error::none ||
+        ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr))
+      std::abort();
+    pending hint(reactor.signal());
+    auto child = spawn();
+    if (!child) _exit(23);
+    int status{};
+    pid_t result;
+    do {
+      result = ::waitpid(child, &status, 0);
+    } while (result < 0 && errno == EINTR);
+    expect(result == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
+    expect(reactor.poll() == error::none && hint.ended());
+    reactor.close();
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+  };
+
   "a child that exited before registration stays available to waitpid"_test =
       [] {
         auto child = spawn();
@@ -571,18 +622,17 @@ suite loop_tests = [] {
                WEXITSTATUS(status) == 7);
       };
 
+  struct repeat : io::completion {
+    loop::source source;
+    unsigned calls{};
+    static void again(io::completion* op, error result) noexcept {
+      auto& self = *static_cast<repeat*>(op);
+      // Stop an unbounded implementation without hanging the suite.
+      if (result == error::none && ++self.calls < 64) self.source.start(self);
+    }
+  };
   "poll yields even when the receiver continuously rearms a ready wait"_test =
       [] {
-        struct repeat : io::completion {
-          loop::source source;
-          unsigned calls{};
-          static void again(io::completion* op, error result) noexcept {
-            auto& self = *static_cast<repeat*>(op);
-            // Stop the old, unbounded implementation without hanging the suite.
-            if (result == error::none && ++self.calls < 64)
-              self.source.start(self);
-          }
-        };
         loop reactor({.timers = 1});
         repeat timer{
             {repeat::again, [](io::completion*) noexcept { return false; }},
@@ -592,6 +642,24 @@ suite loop_tests = [] {
                timer.calls < 64);
         auto before = timer.calls;
         expect(reactor.poll() == error::none && timer.calls > before);
+        reactor.close();
+      };
+
+  "a rearmed timer yields to the safety deadline and kernel readiness"_test =
+      [] {
+        pair p;
+        loop reactor({.handles = 1, .timers = 1});
+        auto h = reactor.add(p.fd[0]);
+        pending data(reactor.read(h.key));
+        repeat timer{
+            {repeat::again, [](io::completion*) noexcept { return false; }},
+            reactor.after(0)};
+        timer.source.start(timer);
+        pending safety(reactor.safety_after(0));
+        p.send();
+        for (int i = 0; i < 8 && (!data.out.calls || !safety.out.calls); ++i)
+          expect(reactor.run_one() == error::none);
+        expect(data.ended() && safety.ended());
         reactor.close();
       };
 
@@ -797,6 +865,65 @@ suite loop_tests = [] {
         expect(reactor.add(p.fd[0]).result == error::none);
       };
 
+  "a rearmed kernel read yields to an already writable socket"_test = [] {
+    pair p;
+    char bytes[4096]{};
+    while (::send(p.fd[0], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    loop reactor({.handles = 1});
+    auto h = reactor.add(p.fd[0]);
+    pending write(reactor.write(h.key));
+    expect(reactor.poll() == error::none && !write.out.calls);
+    struct refill : io::completion {
+      loop::source source;
+      pair& sockets;
+      unsigned calls{};
+      static void again(io::completion* op, error result) noexcept {
+        auto& self = *static_cast<refill*>(op);
+        if (result != error::none || ++self.calls >= 64) return;
+        char data;
+        if (::recv(self.sockets.fd[0], &data, 1, MSG_DONTWAIT) != 1)
+          std::abort();
+        self.source.start(self);
+        self.sockets.send();
+      }
+    };
+    refill read{{refill::again, [](io::completion*) noexcept { return false; }},
+                reactor.read(h.key),
+                p};
+    read.source.start(read);
+    while (::recv(p.fd[1], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    p.send();
+    for (int i = 0; i < 8 && (!write.out.calls || !read.calls); ++i)
+      expect(reactor.run_one() == error::none);
+    expect(write.ended() && read.calls) << read.calls;
+    reactor.close();
+  };
+
+  "a rearmed read on socket hangup yields to a blocked write"_test = [] {
+    pair p;
+    char bytes[4096]{};
+    while (::send(p.fd[0], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    loop reactor({.handles = 1});
+    auto h = reactor.add(p.fd[0]);
+    pending write(reactor.write(h.key));
+    expect(reactor.poll() == error::none && !write.out.calls);
+    ::close(p.fd[1]);
+    p.fd[1] = -1;
+    repeat read{{repeat::again, [](io::completion*) noexcept { return false; }},
+                reactor.read(h.key)};
+    read.source.start(read);
+    for (int i = 0; i < 8 && (!write.out.calls || !read.calls); ++i)
+      expect(reactor.run_one() == error::none);
+    expect(write.ended() && read.calls);
+    reactor.close();
+  };
+
   "a valid socket with a pending error still delivers the last bytes"_test =
       [] {
         for (bool early : {true, false}) {
@@ -914,6 +1041,27 @@ suite loop_tests = [] {
     expect(refused && good.result == error::none);
     expect(!heap_requests) << heap_requests;
     expect(reactor.remove(good.key) == error::none);
+  };
+
+  "one poll bounds rearmed timers across successive wake hints"_test = [] {
+    loop reactor({.timers = 8});
+    repeat timers[8]{};
+    for (auto& timer : timers) {
+      timer = {{repeat::again, [](io::completion*) noexcept { return false; }},
+               reactor.after(0)};
+      timer.source.start(timer);
+    }
+    auto const hint = reactor.after(0);
+    refills = 0;
+    replenish = &hint;
+    hint.wake();
+    auto const status = reactor.poll();
+    replenish = nullptr;
+    unsigned calls{};
+    for (auto& timer : timers) calls += timer.calls;
+    expect(status == error::none && refills && calls >= 8 && calls <= 32)
+        << calls;
+    reactor.close();
   };
 
   "a wake hint returns alone and repeated wakes yield to ready I/O"_test = [] {
@@ -1470,6 +1618,7 @@ suite loop_tests = [] {
           if (::sigaction(SIGUSR1, &custom, nullptr) != 0) std::abort();
           custom_hits = 0;
 #ifdef CPP_CORE_WRAP_CALLS
+          previous_action = custom.sa_handler;
           watch_signal_reset = true;
           saw_signal_reset = false;
           signal_blocked_during_reset = false;
