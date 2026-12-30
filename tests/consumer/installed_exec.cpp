@@ -5,7 +5,7 @@ namespace ex = loop::execution;
 
 struct receiver {
   using receiver_concept = ex::receiver_tag;
-  int &calls;
+  int& calls;
   void set_value() && noexcept { ++calls; }
   void set_error(loop::error) && noexcept { calls = -1; }
   void set_stopped() && noexcept { calls = -1; }
@@ -16,8 +16,7 @@ auto main() -> int {
   loop::wait_slot slot;
   auto op = ex::connect(loop::sender{slot.wait()}, receiver{calls});
   ex::start(op);
-  if (!slot.finish(slot.ticket()) || calls != 1)
-    return 1;
+  if (!slot.finish(slot.ticket()) || calls != 1) return 1;
 
   loop::loop reactor({.timers = 1});
   auto timer = ex::connect(loop::sender{reactor.after(0)}, receiver{calls});

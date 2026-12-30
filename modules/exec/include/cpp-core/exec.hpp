@@ -2,9 +2,8 @@
 
 // Keep standard headers out of the module interface.
 import com.rsm.exec;
-#include <stdexec/execution.hpp>
-
 #include <optional>
+#include <stdexec/execution.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -13,19 +12,23 @@ namespace com::rsm::exec {
 namespace execution = ::stdexec;
 
 // A source is a small, copyable wait description. Its wake() must be callable
-// on a const source from another thread, even before start() and during delivery.
-template <class Source> struct sender {
+// on a const source from another thread, even before start() and during
+// delivery.
+template <class Source>
+struct sender {
   using sender_concept = execution::sender_tag;
   using completion_signatures =
-    execution::completion_signatures<execution::set_value_t(), execution::set_error_t(error),
-                                     execution::set_stopped_t()>;
+      execution::completion_signatures<execution::set_value_t(),
+                                       execution::set_error_t(error),
+                                       execution::set_stopped_t()>;
   Source source;
 
-  template <class Receiver> struct operation : completion {
+  template <class Receiver>
+  struct operation : completion {
     using operation_state_concept = execution::operation_state_tag;
 
     struct interrupt {
-      Source const *source;
+      Source const* source;
       void operator()() const noexcept { source->wake(); }
     };
 
@@ -34,14 +37,15 @@ template <class Source> struct sender {
     Receiver receiver;
     std::optional<execution::stop_callback_for_t<token, interrupt>> callback;
 
-    static bool stopped(completion *state) noexcept {
-      auto &self = *static_cast<operation *>(state);
-      return execution::get_stop_token(execution::get_env(self.receiver)).stop_requested();
+    static bool stopped(completion* state) noexcept {
+      auto& self = *static_cast<operation*>(state);
+      return execution::get_stop_token(execution::get_env(self.receiver))
+          .stop_requested();
     }
 
-    static void finish(completion *state, error result) noexcept {
-      auto &self = *static_cast<operation *>(state);
-      self.callback.reset(); // A later stop cannot touch this source.
+    static void finish(completion* state, error result) noexcept {
+      auto& self = *static_cast<operation*>(state);
+      self.callback.reset();  // A later stop cannot touch this source.
       if (result == error::cancelled) {
         execution::set_stopped(std::move(self.receiver));
       } else if (result != error::none) {
@@ -62,12 +66,14 @@ template <class Source> struct sender {
     }
   };
 
-  template <execution::receiver Receiver> auto connect(Receiver receiver) const
-    noexcept(std::is_nothrow_copy_constructible_v<Source> &&
-             std::is_nothrow_move_constructible_v<Receiver>) -> operation<Receiver> {
+  template <execution::receiver Receiver>
+  auto connect(Receiver receiver) const
+      noexcept(std::is_nothrow_copy_constructible_v<Source> &&
+               std::is_nothrow_move_constructible_v<Receiver>)
+          -> operation<Receiver> {
     using state = operation<Receiver>;
     return {{state::finish, state::stopped}, source, std::move(receiver), {}};
   }
 };
 
-} // namespace com::rsm::exec
+}  // namespace com::rsm::exec
