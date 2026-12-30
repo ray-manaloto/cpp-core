@@ -1,4 +1,5 @@
 module;
+#include <fcntl.h>
 #include <sys/socket.h>
 
 #include <atomic>
@@ -9,16 +10,15 @@ module com.rsm.exec;
 namespace com::rsm::exec::bell {
 
 auto ring(int writer, unsigned retries) noexcept -> delivery {
-#ifdef __APPLE__
-  constexpr int flags = MSG_DONTWAIT;
-  int on = 1;
-  if (::setsockopt(writer, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)))
-    return delivery::failed;
-#else
-  constexpr int flags = MSG_DONTWAIT | MSG_NOSIGNAL;
-#endif
   for (;;) {
-    auto n = ::send(writer, "w", 1, flags);
+#ifdef __APPLE__
+    // MSG_DONTWAIT alone can still wait for space in a full local stream.
+    // A duplicate shares the status flags, so never change them here.
+    int mode = ::fcntl(writer, F_GETFL);
+    if (mode < 0 || !(mode & O_NONBLOCK)) return delivery::failed;
+#endif
+    // MSG_NOSIGNAL was tested on macOS 27.3.1. Earlier releases are untested.
+    auto n = ::send(writer, "w", 1, MSG_DONTWAIT | MSG_NOSIGNAL);
     if (n == 1) return delivery::sent;
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
       return delivery::full;
