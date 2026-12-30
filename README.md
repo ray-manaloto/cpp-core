@@ -194,9 +194,22 @@ pending waits before returning.
   the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
   timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
-  `poll()` after advancing it. Set `capacity::signal` to a dedicated signal number
-  for `signal()`. Zero disables signal waits. If cancellation wins after the loop
-  dequeues a signal or directory change, the next wait receives that notification.
+  `poll()` after advancing it. If cancellation wins after the loop dequeues a
+  signal or directory change, the next wait receives that notification.
+- Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
+  disables signal waits. A second loop requesting the same signal reports
+  `already_waiting`. Keep each dedicated signal blocked on sibling threads
+  through `close()`. Block these signals before starting threads or constructing
+  loops so their helpers inherit the mask. Then unblock each signal only on
+  its owner thread. If the owner starts another thread or loop, block the
+  signal again during creation.
+  Closing cancels the wait and restores the previous signal action. The loop
+  discards notifications it has already dequeued without raising the signal
+  again. Asio's process-wide pipe stores only signal numbers. If that pipe
+  stays open, a later owner can receive an unread signal even after `close()`
+  returns. Treat the signal as a hint and check the underlying state.
+  A signal still pending in the operating system follows the disposition in
+  effect when it is unblocked.
 - After `fork()`, the child must call an exec function or `_exit()` without using the
   inherited loop. Its inherited handler ignores the dedicated signal until exec.
   To change that behavior, block the signal around the fork and restore the

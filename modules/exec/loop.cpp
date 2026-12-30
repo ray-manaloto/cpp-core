@@ -322,7 +322,7 @@ struct loop::impl {
   bool listening{}, replaced{};
   folder_watch folder_watch_{};
   struct sigaction saved_signal_{};
-  bool restore_signal_{};
+  std::atomic_flag* signal_claim_{};
   bool active{}, closing{};
   unsigned long long callbacks{};
 
@@ -331,19 +331,18 @@ struct loop::impl {
   void release_signal() noexcept {
     code ec;
     signals.cancel(ec);
+    if (!signal_claim_) return;
+    // Asio briefly reinstates SIG_DFL on its last registration. Sibling
+    // threads keep this dedicated signal blocked throughout ownership.
     sigset_t mask{}, prior{};
-    bool blocked{};
-    if (restore_signal_) {
-      blocked = sigemptyset(&mask) == 0 &&
-                sigaddset(&mask, limits.signal) == 0 &&
-                ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
-    }
+    bool const blocked = sigemptyset(&mask) == 0 &&
+                         sigaddset(&mask, limits.signal) == 0 &&
+                         ::pthread_sigmask(SIG_BLOCK, &mask, &prior) == 0;
     signals.clear(ec);
-    if (restore_signal_) {
-      restore_signal_ = false;
-      ::sigaction(limits.signal, &saved_signal_, nullptr);
-      if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
-    }
+    ::sigaction(limits.signal, &saved_signal_, nullptr);
+    if (blocked) ::pthread_sigmask(SIG_SETMASK, &prior, nullptr);
+    signal_claim_->clear();
+    signal_claim_ = nullptr;
   }
 
   ~impl() {
@@ -449,11 +448,18 @@ struct loop::impl {
     signal.init(limits, wait_kind::signal);
     helper.init(limits, wait_kind::helper);
     if (limits.signal) {
-      struct sigaction prior{};
-      bool const had = ::sigaction(limits.signal, nullptr, &prior) == 0;
+      // Signal dispositions are process-wide. Claim before reading the
+      // previous action so another loop cannot save our Asio handler.
+      static std::atomic_flag claimed[NSIG]{};
+      if (limits.signal < 0 || limits.signal >= NSIG) return error::bad_handle;
+      auto& claim = claimed[limits.signal];
+      if (claim.test_and_set()) return error::already_waiting;
+      if (::sigaction(limits.signal, nullptr, &saved_signal_) != 0) {
+        claim.clear();
+        return error::bad_handle;
+      }
+      signal_claim_ = &claim;  // Release on any later startup failure.
       signals.add(limits.signal);
-      saved_signal_ = prior;
-      restore_signal_ = had;
     }
     owned_fd input;
     if (auto e = make_pair(input, output); e != error::none) {
