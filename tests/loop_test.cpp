@@ -57,6 +57,8 @@ thread_local char const* replace_after_watch{};
 thread_local bool overflow{};
 thread_local com::rsm::exec::execution::inplace_stop_source* stop_after_read{};
 thread_local int poll_failure{};
+thread_local com::rsm::exec::loop::source const* replenish{};
+thread_local unsigned refills{};
 thread_local int folder_failure{};
 thread_local int change_after_read = -1;
 thread_local bool interrupt_write{}, refuse_socketpair{}, drain_notification{};
@@ -131,6 +133,13 @@ ssize_t __wrap_read(int fd, void* data, std::size_t size) {
     (void)__real_read(fd, data, size);
   }
   auto const got = __real_read(fd, data, size);
+  // Keep another wake queued after each read. Bound the producer so a
+  // regression fails the assertion instead of hanging the test process.
+  if (replenish && got == 1 && *static_cast<char*>(data) == 'w' &&
+      refills < 64) {
+    ++refills;
+    replenish->wake();
+  }
   if (got > 0 && size == 4096 && overflow) {
     overflow = false;
     inotify_event event{};
@@ -847,6 +856,26 @@ suite loop_tests = [] {
     expect(refused && good.result == error::none);
     expect(!heap_requests) << heap_requests;
     expect(reactor.remove(good.key) == error::none);
+  };
+
+  "a wake hint returns alone and repeated wakes yield to ready I/O"_test = [] {
+    loop reactor({.handles = 1});
+    pair p;
+    auto const source = reactor.read(reactor.add(p.fd[0]).key);
+    pending wait(source), guard(reactor.safety_after(5000));
+    refills = 0;
+    replenish = &source;
+    source.wake();
+    auto const status = reactor.run_one();
+    auto const first = refills;
+    bool const alone = !wait.out.calls && !guard.out.calls;
+    p.send();
+    auto const polled = reactor.poll();
+    replenish = nullptr;
+    expect(status == error::none && alone);
+    expect(first > 0 && first < 64) << first;
+    expect(polled == error::none && wait.ended() && !guard.out.calls);
+    reactor.close();
   };
 
   "the wake socket can run out of descriptors after preflight"_test = [] {

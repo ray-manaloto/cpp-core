@@ -749,8 +749,8 @@ auto loop::run_one() noexcept -> error {
   }
   auto const before = state_->callbacks;
   state_->sweep();
-  // The engine counts reading its signal pipe as a handler. Keep going
-  // until it dispatches a callback belonging to this loop.
+  // Ignore the engine's internal signal-pipe reads. Our wake callback
+  // counts even when no receiver ran, so the caller can recheck its state.
   while (before == state_->callbacks && state_->io.run_one()) {
   }
   return before != state_->callbacks ? error::none : error::closed;
