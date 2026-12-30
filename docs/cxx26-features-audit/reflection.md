@@ -87,7 +87,7 @@ section in either paper, and `define_static_string` is in `namespace std`, not `
 "Access control context" and [meta.reflection.access.queries] "Member accessibility queries"
 (§21.4) **[doc]**. `access_context` has the members `current()`, `scope()` and `naming_class()`
 (added between P2996R10 and R12 "in response to CWG feedback") **[doc]**. cpp-core's
-`src/reflection_demo.cpp:23-25` calls
+`src/reflection_demo.cpp:25-29` calls
 `std::meta::nonstatic_data_members_of(^^point, std::meta::access_context::unchecked())` **[doc]**.
 P1306R5 §2 writes `nonstatic_data_members_of(type, std::meta::access::unprivileged())` - a
 different spelling, and whether the two are the same API is unsettled **[doc / inferred]**.
@@ -126,7 +126,7 @@ reflection range in a `consteval` function.
 ## 5. What it means for each hand-rolled construct in `format.hpp`
 
 **(a) The compile-time type traits - `is_same`, `remove_cvref_t`, `remove_extent_t`, `is_array`,
-`is_integral`, `is_floating_point`, `is_signed_v`, `type_identity_t` (`format.hpp:20-105`).
+`is_integral`, `is_floating_point`, `is_signed_v`, `type_identity_t` (`format.hpp:23-152`).
 Verdict: no, and reflection is the wrong tool.** These are plain language rules - type-category
 and transformation queries - that the type system answers on its own. Reflection enumerates
 *program structure* (members, bases, enumerators); there is no reflection metafunction that
@@ -135,7 +135,7 @@ answers "is T an integral type?" **[doc / inferred]**. cpp-core implements them 
 **[doc]**. The blocker is the standard-library-free rule, not reflection.
 
 **(b) The `consteval` scanner `scan_format` and the `format_matches` argument-count check
-(`format.hpp:220-294`). Verdict: not yet.** `scan_format` walks the format string's *text*
+(`format.hpp:274-350`). Verdict: not yet.** `scan_format` walks the format string's *text*
 character by character; no reflection metafunction operates on the contents of a string literal, so
 reflection cannot replace the parse **[inferred]**. The argument-count check already works through
 `sizeof...(Args)` without reflection **[doc]**. A reflection-driven count would need to walk a
@@ -143,7 +143,7 @@ reflection cannot replace the parse **[inferred]**. The argument-count check alr
 **[doc]**.
 
 **(c) Naming a member or a type as a compile-time string - named fields like `{"count": 42}`
-instead of `{0}` (`format.hpp:239-241, 576-579`). Verdict: not yet.** `identifier_of(reflection)`
+instead of `{0}` (`format.hpp:294-296, 648-651`). Verdict: not yet.** `identifier_of(reflection)`
 can yield an entity's name as a `std::string_view` (P2996R13 §4.4.11) **[doc]**, but:
 
 1. collecting the names means walking `members_of`, which is blocked in `constexpr` by allocation;
@@ -156,7 +156,7 @@ can yield an entity's name as a `std::string_view` (P2996R13 §4.4.11) **[doc]**
 Wait for non-transient constexpr allocation and for the annotations story (P3394R4) to settle.
 
 **(d) Replacing the per-type `format_value` dispatch with a generated formatter
-(`format.hpp:423-464`). Verdict: not yet, and not worth it.** `format_value` dispatches per
+(`format.hpp:482-530`). Verdict: not yet, and not worth it.** `format_value` dispatches per
 *argument type*; reflection enumerates *class members* and gives no "how do I format T" answer
 **[inferred]**. Generating the dispatch would mean walking an allocating range in `constexpr`
 (blocked) **[doc]**, would raise compile time (clang-p2996's implementation notes warn that memory
@@ -168,9 +168,9 @@ explicit `if constexpr` chain it replaces.
 | # | Blocker | Detail | Source |
 |---|---|---|---|
 | B1 | **constexpr allocation (the primary blocker)** | Every range-returning metafunction allocates and returns a `vector`-like range. Neither GCC 16 nor clang-p2996 implements P2680 (constexpr `operator new`) or P1974, so a `std::meta` range cannot be walked in a constant expression. P1306R5 §3.2: "directly expanding over `members_of(^^T)` [is] ill-formed for C++26"; the suggested workaround `define_static_array(...)` is P3491 (not in the draft) and needs `<span>` and `<meta>`. | P3560R2 §2; P2996R13 §2.3; P1306R5 §3.2 **[doc]** |
-| B2 | **the GCC / libc++ `access_context` API difference** | GCC 16's `members_of` / `nonstatic_data_members_of` / `bases_of` **require** a second `access_context` argument; libc++'s 1-argument form also compiles, so the source is not portable as written. | `src/reflection_demo.cpp:23-25` **[doc]**; verified on this machine |
+| B2 | **the GCC / libc++ `access_context` API difference** | GCC 16's `members_of` / `nonstatic_data_members_of` / `bases_of` **require** a second `access_context` argument; libc++'s 1-argument form also compiles, so the source is not portable as written. | `src/reflection_demo.cpp:25-29` **[doc]**; verified on this machine |
 | B2b | **the `access_context` spelling is unsettled** | P1306R5 writes `std::meta::access::unprivileged()`; the project uses `std::meta::access_context::unchecked()`. Whether they are the same API under different names is unknown. | P1306R5 §2 **[doc / inferred]** |
-| B3 | **the standard-library-free module interface** | The global module fragment is attached to the global module, and standard headers included there collide with the importing translation unit's own standard headers (GCC: `std::__is_constant_evaluated()` redefinition; Clang: `std::__promote_t` alias redefinition). `<meta>`, `<string_view>`, `<span>` and Intel's `stdx` are all excluded. | `modules/logging/logging.cppm:9-19` **[doc]**; `stdx/ct_string.hpp:8-14` **[doc]** |
+| B3 | **the standard-library-free module interface** | The global module fragment is attached to the global module, and standard headers included there collide with the importing translation unit's own standard headers (GCC: `std::__is_constant_evaluated()` redefinition; Clang: `std::__promote_t` alias redefinition). `<meta>`, `<string_view>`, `<span>` and Intel's `stdx` are all excluded. | `modules/logging/logging.cppm:9-22` **[doc]**; `stdx/ct_string.hpp:8-14` **[doc]** |
 | B4 | **`std::format` is not `constexpr` *in the implementations*** | C++26 **does** make `std::format` constexpr - P3391R2 was adopted at Kona in November 2025, and the draft's synopsis declares `format`, `format_to`, `vformat_to` and `format_to_n` `constexpr`, with `__cpp_lib_constexpr_format 202511L`. **Neither standard library on this machine implements it**: libstdc++ 16 defines no `__cpp_lib_constexpr_format` and declares `std::format` without `constexpr`; libc++ 21 defines no `__cpp_lib_constexpr_format` either (`__cpp_lib_format` is still `202110L`), and llvm#171292 is open. The underlying reason is that `std::string` is not constexpr in either library yet either. | P3391R2 **[doc]**; N5046 feature-test macro table **[doc]**; the installed headers **[doc]** |
 | B5 | **`define_static_string` is not in the C++26 draft** | Removed from P2996 between R7 and R8; spun out to P3491R3, which is not in the draft. Only behind `-freflection-latest` in clang-p2996. | P2996R13 revision history; P3491R3 **[doc]** |
 | B6 | **annotations are not in C++26** | P3394R4 (`[[= …]]`, `annotations_of`) is not in N5046; behind `-fattribute-reflection` in clang-p2996. | P3394R4; clang-p2996 P2996.md **[doc]** |
@@ -183,7 +183,7 @@ explicit `if constexpr` chain it replaces.
 - the `^^` operator, `std::meta::info` and the splicers `[: … :]` - both compilers implement them
   **[doc]**;
 - **only** in the already-validated `reflection_demo.cpp` pattern: call `.size()` on a temporary
-  `nonstatic_data_members_of(...)` result (`src/reflection_demo.cpp:23-25`) **[doc]**;
+  `nonstatic_data_members_of(...)` result (`src/reflection_demo.cpp:25-29`) **[doc]**;
 - **not** inside `modules/logging/` today.
 
 **Wait for**:
@@ -217,5 +217,5 @@ non-transient constexpr allocation and for a settled `access_context` API.
    compilers, for diagnostics like cpp-core's "format string does not match"? **[inferred]**
 4. When libstdc++ and libc++ implement P3391R2, does `std::format_string<Args...>` accept every
    format string the project's own scanner accepts? The two dialects are not identical - the
-   hand-rolled scanner rejects named arguments and a bare `}` (`format.hpp:239-241, 270`), and
+   hand-rolled scanner rejects named arguments and a bare `}` (`format.hpp:294-296, 325`), and
    `std::format_string` rejects a few things the scanner allows. **[inferred]**

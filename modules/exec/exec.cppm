@@ -18,19 +18,19 @@ enum class error {
 
 // A reactor retains this reference, never the receiver or its captures.
 struct completion {
-  void (*deliver)(completion *operation, error result) noexcept;
-  bool (*stop_requested)(completion *operation) noexcept;
+  void (*deliver)(completion* operation, error result) noexcept;
+  bool (*stop_requested)(completion* operation) noexcept;
 
   void operator()(error result) noexcept { deliver(this, result); }
 };
 
 class wait_slot {
-public:
+ public:
   wait_slot() = default;
   // If reusing the same storage, resume after its last issued ticket.
   explicit wait_slot(unsigned long long last) noexcept : generation_(last) {}
-  wait_slot(wait_slot const &) = delete;
-  auto operator=(wait_slot const &) -> wait_slot & = delete;
+  wait_slot(wait_slot const&) = delete;
+  auto operator=(wait_slot const&) -> wait_slot& = delete;
 
   ~wait_slot() {
     closing_ = true;
@@ -40,20 +40,22 @@ public:
   }
 
   struct id {
-    wait_slot const *slot;
+    wait_slot const* slot;
     unsigned long long generation;
-    bool operator==(id const &) const = default;
+    bool operator==(id const&) const = default;
   };
 
-  [[nodiscard]] auto ticket() const noexcept -> id { return {this, generation_}; }
+  [[nodiscard]] auto ticket() const noexcept -> id {
+    return {this, generation_};
+  }
   [[nodiscard]] bool pending() const noexcept { return current_ != nullptr; }
   [[nodiscard]] bool stopping() const noexcept {
     return pending() && (cancelled_ || current_->stop_requested(current_));
   }
 
-  // The caller keeps the operation alive until delivery. A cancelled engine wait
-  // still owns its place until the engine acknowledges it.
-  [[nodiscard]] auto arm(completion &next) noexcept -> error {
+  // The caller keeps the operation alive until delivery. A cancelled engine
+  // wait still owns its place until the engine acknowledges it.
+  [[nodiscard]] auto arm(completion& next) noexcept -> error {
     if (owner_ != thread()) {
       return error::wrong_thread;
     }
@@ -84,23 +86,23 @@ public:
   }
 
   struct source {
-    wait_slot *slot;
-    void start(completion &next) const noexcept {
+    wait_slot* slot;
+    void start(completion& next) const noexcept {
       if (auto e = slot->arm(next); e != error::none) {
         next(e);
       }
     }
-    void wake() const noexcept {} // A manual source has no sleeping reactor.
+    void wake() const noexcept {}  // A manual source has no sleeping reactor.
   };
 
   [[nodiscard]] auto wait() noexcept -> source { return {this}; }
 
-private:
+ private:
   friend class loop;
 
   // A drained notification belongs to the next receiver if cancellation
   // wins. Consume it at the last stop check, before any reentrant start.
-  bool deliver(id which, error result, bool *notification) noexcept {
+  bool deliver(id which, error result, bool* notification) noexcept {
     if (owner_ != thread() || !pending() || which != ticket()) {
       return false;
     }
@@ -112,17 +114,17 @@ private:
     }
     current_ = nullptr;
     cancelled_ = false;
-    (*previous)(result); // May immediately arm this place again or destroy it.
+    (*previous)(result);  // May immediately arm this place again or destroy it.
     return true;
   }
 
-  static auto thread() noexcept -> void const * {
+  static auto thread() noexcept -> void const* {
     static thread_local char key;
     return &key;
   }
 
-  void const *const owner_ = thread();
-  completion *current_{};
+  void const* const owner_ = thread();
+  completion* current_{};
   unsigned long long generation_{};
   bool cancelled_{};
   bool closing_{};
@@ -135,8 +137,10 @@ struct capacity {
   unsigned handles{};
   unsigned followers{};
   unsigned timers{};
-  int signal{}; // Zero disables signal waits. Otherwise dedicate this signal to the loop.
-  long long (*clock_ms)() noexcept {}; // Monotonic milliseconds, sampled on the owner.
+  int signal{};  // Zero disables signal waits. Otherwise dedicate this signal
+                 // to the loop.
+  long long (*clock_ms)() noexcept {};  // Monotonic milliseconds, sampled on
+                                        // the owner.
   // Per-operation byte limits in wait_kind order, checked during construction.
   unsigned bytes[5]{256, 256, 256, 256, 256};
 };
@@ -144,14 +148,14 @@ struct capacity {
 // Construct, use and destroy a loop on its owning thread. A stop request may
 // come from another thread. Keep the loop alive through the last delivery.
 class loop {
-public:
+ public:
   explicit loop(capacity limits) noexcept;
   ~loop();
-  loop(loop const &) = delete;
-  auto operator=(loop const &) -> loop & = delete;
+  loop(loop const&) = delete;
+  auto operator=(loop const&) -> loop& = delete;
 
   struct handle {
-    loop const *owner{};
+    loop const* owner{};
     unsigned index{};
     unsigned long long generation{};
   };
@@ -160,17 +164,19 @@ public:
     handle key{};
   };
   struct source {
-    loop *owner{};
+    loop* owner{};
     wait_kind kind{};
     handle key{};
     long long delay_ms{};
     bool safety{};
-    void start(completion &next) const noexcept;
+    void start(completion& next) const noexcept;
     void wake() const noexcept;
   };
 
   [[nodiscard]] auto status() const noexcept -> error { return status_; }
-  [[nodiscard]] auto short_place() const noexcept -> wait_kind { return short_; }
+  [[nodiscard]] auto short_place() const noexcept -> wait_kind {
+    return short_;
+  }
 
   // Keep borrowed descriptors open until remove() returns. Removal frees
   // the descriptor immediately. Outstanding waits retain their slots until
@@ -180,11 +186,15 @@ public:
   // Use read() for process exit and directory changes. The loop owns these
   // watches. The caller still collects a child and inspects the directory.
   [[nodiscard]] auto process(int child) noexcept -> registration;
-  [[nodiscard]] auto folder(char const *path) noexcept -> registration;
+  [[nodiscard]] auto folder(char const* path) noexcept -> registration;
   [[nodiscard]] auto remove(handle key) noexcept -> error;
 
-  [[nodiscard]] auto read(handle key) noexcept -> source { return {this, wait_kind::read, key}; }
-  [[nodiscard]] auto write(handle key) noexcept -> source { return {this, wait_kind::write, key}; }
+  [[nodiscard]] auto read(handle key) noexcept -> source {
+    return {this, wait_kind::read, key};
+  }
+  [[nodiscard]] auto write(handle key) noexcept -> source {
+    return {this, wait_kind::write, key};
+  }
   [[nodiscard]] auto after(long long ms) noexcept -> source {
     return {this, wait_kind::timer, {}, ms};
   }
@@ -192,7 +202,9 @@ public:
   [[nodiscard]] auto safety_after(long long ms) noexcept -> source {
     return {this, wait_kind::timer, {}, ms, true};
   }
-  [[nodiscard]] auto signal() noexcept -> source { return {this, wait_kind::signal}; }
+  [[nodiscard]] auto signal() noexcept -> source {
+    return {this, wait_kind::signal};
+  }
 
   // poll() never waits. run_one() may return on a wake hint, including a stop.
   // close() cancels pending operations and delivers their completions.
@@ -201,7 +213,7 @@ public:
   void close() noexcept;
 
   struct follower {
-    loop const *owner{};
+    loop const* owner{};
     unsigned index{};
     unsigned long long generation{};
   };
@@ -209,13 +221,13 @@ public:
     error result;
     follower key{};
   };
-  using check = bool (*)(void *page) noexcept;
+  using check = bool (*)(void* page) noexcept;
   struct bell_source {
-    loop *owner;
+    loop* owner;
     follower who;
     unsigned long long stamp;
     check changed;
-    void start(completion &next) const noexcept;
+    void start(completion& next) const noexcept;
     void wake() const noexcept;
   };
 
@@ -223,9 +235,10 @@ public:
   // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
   // 40-bit wait number in each stamp. The owner checks for changes after
   // publishing the stamp. A ring is a hint to check again.
-  [[nodiscard]] auto follow(void *page, unsigned long long &flag) noexcept -> subscription;
-  [[nodiscard]] auto wait(follower key, unsigned long long stamp, check changed) noexcept
-    -> bell_source {
+  [[nodiscard]] auto follow(void* page, unsigned long long& flag) noexcept
+      -> subscription;
+  [[nodiscard]] auto wait(follower key, unsigned long long stamp,
+                          check changed) noexcept -> bell_source {
     return {this, key, stamp, changed};
   }
   [[nodiscard]] auto cancel(follower key) noexcept -> error;
@@ -237,26 +250,27 @@ public:
   [[nodiscard]] auto writer() const noexcept -> int;
   [[nodiscard]] auto replace_bell(int receive_end) noexcept -> error;
 
-  using task = error (*)(void *context) noexcept;
+  using task = error (*)(void* context) noexcept;
   struct helper_source {
-    loop *owner;
+    loop* owner;
     task function;
-    void *context;
-    void start(completion &next) const noexcept;
+    void* context;
+    void start(completion& next) const noexcept;
     void wake() const noexcept;
   };
   // One job at a time. Keep context alive through completion. Cancellation
   // and close wait for running work to return before releasing its context.
-  [[nodiscard]] auto submit(task function, void *context) noexcept -> helper_source {
+  [[nodiscard]] auto submit(task function, void* context) noexcept
+      -> helper_source {
     return {this, function, context};
   }
 
-private:
+ private:
   struct impl;
-  impl *state_{};
+  impl* state_{};
   error status_{error::no_room};
   wait_kind short_{};
   auto ready() const noexcept -> error;
 };
 
-} // namespace com::rsm::exec
+}  // namespace com::rsm::exec

@@ -121,7 +121,7 @@ The catalog path wants: one catalog type = one `Args...` pack. But quill's `Code
 
 ## 5. What the cib_quill.hpp path does today
 
-In `include/cpp-core/logging/cib_quill.hpp:157-159`, the catalog path calls:
+In `include/cpp-core/logging/cib_quill.hpp:189-192`, the catalog path calls:
 
 ```cpp
 quill_logger()->template log_statement_runtime_metadata<true>(

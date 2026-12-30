@@ -1,10 +1,10 @@
 // RealtimeSanitizer runs only inside a nonblocking boundary and its callees.
 import com.rsm.logging;
 
-#include "ut/ut.hpp"
-
 #include <cstdlib>
 #include <string_view>
+
+#include "ut/ut.hpp"
 
 namespace {
 
@@ -13,14 +13,15 @@ auto read_level() [[clang::nonblocking]] -> com::rsm::logging::level {
 }
 
 void allocate() [[clang::nonblocking]] {
-  // Keep the allocation observable even if this test is built with optimization.
-  void *volatile block = std::malloc(1);
+  // Keep the allocation observable even if this test is built with
+  // optimization.
+  void* volatile block = std::malloc(1);
   std::free(block);
 }
 
-} // namespace
+}  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--allocate") {
     allocate();
     return 1;

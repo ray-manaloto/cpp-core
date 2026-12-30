@@ -54,9 +54,9 @@ The README says:
 > throws (a compile-time error) when the format string is malformed or does not match the arguments.
 
 The check is `detail::format_matches<sizeof...(Wrapped)>`
-(`modules/logging/logging.cppm:71`), and what it compares is the **number** of the replacement
+(`modules/logging/logging.cppm:80`), and what it compares is the **number** of the replacement
 fields against the **number** of arguments. The module's own comment says so precisely
-(`logging.cppm:47-49`: "a format string that is malformed, or that does not match the number of
+(`logging.cppm:51-53`: "a format string that is malformed, or that does not match the number of
 arguments, does not compile").
 
 "does not match the arguments" can be read as a *type* check, which is exactly the check the module
@@ -118,8 +118,8 @@ are exactly right:
 
 | The claim | The evidence |
 |---|---|
-| **the module's API is `setup`, `flush`, `set_level`, `current_level`, `log_raw`, `log` and the six level shortcuts** | `logging.cppm:85-151` - the list matches, in that order, with nothing missing |
-| **the `format_string<>` constructor is `consteval` and takes the location as defaulted parameters** | `logging.cppm:66-69` - the README quotes the signature verbatim, and it is verbatim |
+| **the module's API is `setup`, `flush`, `set_level`, `current_level`, `log_raw`, `log` and the six level shortcuts** | `logging.cppm:94-174` - the list matches, in that order, with nothing missing |
+| **the `format_string<>` constructor is `consteval` and takes the location as defaulted parameters** | `logging.cppm:74-78` - the README quotes the signature verbatim, and it is verbatim |
 | **the IWYU scope table** | `cmake/iwyu.cmake:39-67` - the three checked sources (with the logging module checked as its assembled unit at `cmake/iwyu.cmake:41`) and the three skipped ones, with the same reasons, in the same order |
 
 The preset table, the sanitizer options (`detect_leaks=1` with `cmake/lsan.supp` for

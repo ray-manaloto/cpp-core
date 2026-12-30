@@ -99,7 +99,7 @@ build-local private include directory (`modules/logging/CMakeLists.txt:65-68`). 
 directory is not on any include path for a consumer.
 
 And CMake assembles `format.hpp` into the module's **private implementation section** - after
-`export module` (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`), so
+`export module` (`modules/logging/logging.cppm:30-37`, `modules/logging/CMakeLists.txt:39-47`), so
 it is not reachable by `import` either.
 
 **Three routes, and what each one actually proves.**
@@ -129,7 +129,7 @@ a `static_assert` over the second copy does verify the formatting rules. But:
 - it creates a **source-layout dependency** from `tests/` to `modules/logging/`, which breaks if
   the module moves;
 - and it interacts badly with the coverage gate. The formatter's templates are emitted into the
-  **importing** translation units (the project's own comment says so: `format.hpp:5-6` - *"the
+  **importing** translation units (the project's own comment says so: `format.hpp:5-7` - *"the
   compiler emits them into the translation units that instantiate the module's templates"*), so
   `format.hpp`'s lines are already reported from several TUs. The gate merges per file by union
   (`TOOL-11`: *"any count > 0 means covered"*). A second copy in `tests/` joins that union, and a
@@ -213,8 +213,8 @@ Three details make it work, and each was checked:
 
 - `message_buffer` is **default-constructible in a constant expression**: it has no user-provided
   constructor, `char chars[capacity]{}` and `unsigned long used = 0U` are constant initialisers
-  (`format.hpp:204-205`), so the implicit default constructor is `constexpr`.
-- `forward` is the header's **own** `forward` (`format.hpp:125-132`), not `std::forward` - the
+  (`format.hpp:258-259`), so the implicit default constructor is `constexpr`.
+- `forward` is the header's **own** `forward` (`format.hpp:175-184`), not `std::forward` - the
   module may not use the standard library.
 - The test arguments are **namespace-scope `constexpr` variables**, which have static storage
   duration, which is exactly what part 9's caveat 2 requires (`format_message` takes the
@@ -467,7 +467,7 @@ auto log(level l, format_string<...> fmt, Args &&...args) -> void;
 auto trace/debug/info/warning/error/critical(...) -> void;
 ```
 
-(`logging.cppm:85-151`.)
+(`logging.cppm:94-174`.)
 
 Nothing states whether `setup()` is idempotent, whether `log()` before `setup()` is valid,
 whether `set_level()` may race with `log()`, or whether any of them can throw. Part 14
@@ -484,14 +484,14 @@ disagree, both are given.
 
 #### `setup()` - starts the backend, and is idempotent
 
-`logging.cppm:86` is `auto setup() -> void { detail::start_logger(); }`, and the comment says
+`logging.cppm:95` is `auto setup() -> void { detail::start_logger(); }`, and the comment says
 *"Idempotent: the first log call starts it too."* Both halves are true:
 
-- **Idempotent**, because `quill_logger()` (`quill_logger.cpp:83-91`) holds the logger in a
+- **Idempotent**, because `quill_logger()` (`quill_logger.cpp:86-95`) holds the logger in a
   function-local static with an initializer. C++ guarantees that initializer runs exactly once
   ([stmt.dcl]/8-9), and concurrent callers block until it completes. So `setup()` twice is one
   start.
-- **Optional**, because `emit()` (`quill_logger.cpp:105-119`) calls `quill_logger()` too, so the
+- **Optional**, because `emit()` (`quill_logger.cpp:113-128`) calls `quill_logger()` too, so the
   first log call starts the backend whether or not `setup()` was called. **`log()` before
   `setup()` is valid** and is not an error.
 - **It starts quill's backend, which registers a `std::atexit` handler** (`quill/Backend.h:70-74`).
@@ -504,8 +504,8 @@ different. It only moves the backend's start earlier. The contract should say th
 
 #### `flush()` - blocks until the queue is written, and has a real precondition
 
-`logging.cppm:89` is `auto flush() -> void { detail::flush_logger(); }`, which calls
-`quill::Logger::flush_log()` (`quill_logger.cpp:95-99`).
+`logging.cppm:98` is `auto flush() -> void { detail::flush_logger(); }`, which calls
+`quill::Logger::flush_log()` (`quill_logger.cpp:99-103`).
 
 - **It blocks the calling thread** until the messages queued so far have been written
   (`quill/Logger.h:604`).
@@ -519,13 +519,13 @@ different. It only moves the backend's start earlier. The contract should say th
   `QuillError{"logger->flush_log() cannot be called from the backend worker thread"}`). A consumer
   cannot normally reach the backend thread, so this is a formality - but it means `flush()` is
   **not** `noexcept`.
-- **`flush_logger()` null-checks the logger** (`quill_logger.cpp:96`) - but `quill_logger()` never
+- **`flush_logger()` null-checks the logger** (`quill_logger.cpp:100`) - but `quill_logger()` never
   returns null, so the check is dead code today. It is defensive, not a behaviour.
 
 #### `set_level()` / `current_level()` - atomic, and **the level does not filter**
 
-`set_level()` writes the **logger's** threshold (`quill_logger.cpp:101`); `current_level()` reads
-it back (`quill_logger.cpp:103`).
+`set_level()` writes the **logger's** threshold (`quill_logger.cpp:105-107`); `current_level()` reads
+it back (`quill_logger.cpp:109-111`).
 
 - **The read and the write are atomic.** Quill's `_log_level` is a `std::atomic<LogLevel>`
   (`quill/core/LoggerBase.h:135`, `:149`), read and written with `memory_order_relaxed`. So
@@ -534,10 +534,10 @@ it back (`quill_logger.cpp:103`).
   changed concurrently with logging; a message may or may not be filtered according to the order
   the two operations happen in."*
 - **`current_level()` round-trips exactly.** The module's six levels map onto quill's six
-  distinct ones (`quill_logger.cpp:37-55`), and back (`quill_logger.cpp:57-79`). The audit
+  distinct ones (`quill_logger.cpp:40-58`), and back (`quill_logger.cpp:60-82`). The audit
   confirmed this in part 14.
 - **But setting the level does not filter anything on the module path.** This is **DEF-1**: the
-  project's `emit()` calls `log_statement_runtime_metadata` directly (`quill_logger.cpp:117`), and
+  project's `emit()` calls `log_statement_runtime_metadata` directly (`quill_logger.cpp:125`), and
   that function **never calls `should_log_statement`** - it goes straight to the queue
   (`quill/Logger.h:427-476`). The filtering happens later, in the backend, against each **sink's**
   threshold (`quill/backend/BackendWorker.h:1500`), and the sink's default is `TraceL3`
@@ -551,22 +551,22 @@ promised the filtering would be a contract the implementation does not keep.
 #### The log functions - what they do with the arguments
 
 - **`log()` formats on the calling thread**, into a **fixed 2,048-byte stack buffer**
-  (`logging.cppm:110-112`, `format.hpp:150-152`), then copies the result into a `std::string`
-  (`quill_logger.cpp:118`). So **each module-path message costs one copy of its bytes on the
+  (`logging.cppm:124-127`, `format.hpp:203-205`), then copies the result into a `std::string`
+  (`quill_logger.cpp:126-127`). So **each module-path message costs one copy of its bytes on the
   calling thread**, plus a heap allocation for any message longer than the small-string threshold
   (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4), and a message longer than
   2,047 bytes is **silently truncated** at the buffer's
-  capacity (`format.hpp:159-161`).
+  capacity (`format.hpp:212-214`).
 - **`log_raw()` takes an already-formatted message** and a length, and passes them through
-  unchanged (`logging.cppm:101-105`). It does **not** copy into the 2,048-byte buffer - it goes
+  unchanged (`logging.cppm:113-118`). It does **not** copy into the 2,048-byte buffer - it goes
   straight to `emit()`.
 - **The format string is checked at compile time, but only for the *number* of arguments.**
   `format_string`'s constructor is `consteval` and calls `format_matches<sizeof...(Wrapped)>`
-  (`logging.cppm:71`), which counts the replacement fields. It does **not** check each argument's
+  (`logging.cppm:80`), which counts the replacement fields. It does **not** check each argument's
   *type* against the format specification - so `info("{:s}", 42)` compiles and the specification is
   ignored. **This is DEF-5.**
 - **The source location is the call site's**, captured by the `format_string` constructor's
-  defaulted parameters (`logging.cppm:67-69`). A default argument is evaluated at the call site, so
+  defaulted parameters (`logging.cppm:75-78`). A default argument is evaluated at the call site, so
   `__builtin_FILE()` names the caller, not the module.
 
 #### The error model - there isn't one, and that is the finding
@@ -576,7 +576,7 @@ promised the filtering would be a contract the implementation does not keep.
 | Function | Can it throw? | What would throw |
 |---|---|---|
 | `setup()` | yes | quill's `Backend::start()` validates its options and starts a thread; `create_or_get_sink`/`create_or_get_logger` can throw `QuillError`; a thread-creation failure throws `std::system_error` |
-| `log()`, `log_raw()`, the shortcuts | yes | `std::bad_alloc` from the `std::string` copy (`quill_logger.cpp:118`) or from the queue's growth; `QuillError` from quill's internals |
+| `log()`, `log_raw()`, the shortcuts | yes | `std::bad_alloc` from the `std::string` copy (`quill_logger.cpp:126-127`) or from the queue's growth; `QuillError` from quill's internals |
 | `flush()` | yes | `QuillError` if called from the backend thread (`quill/Logger.h:627`) |
 | `set_level()` | yes | `std::bad_alloc` - the logger's first use allocates the sink and the backend's structures |
 | `current_level()` | effectively no | it reads an atomic; but its *first* call creates the logger, which can throw |
@@ -637,7 +637,7 @@ Two of the audit's items become **documentation work rather than research**:
 And one **new** item falls out of it:
 
 - **A test for the contract itself.** `tests/logging_test.cpp` today asserts that the level round-trips
-  (`:74-81`) and that logging does not throw (`:92-98`). It does **not** assert that a message
+  (`:80-89`) and that logging does not throw (`:100-106`). It does **not** assert that a message
   below the threshold is suppressed - because that is DEF-1's test and DEF-1 is unfixed. So the
   suite currently *passes* while the API's most important promise is false.
 
@@ -664,7 +664,7 @@ audit's own answer is *"a measurement, not a guess"*. There is nothing to measur
 ### First: the question behind `QUIL-8` is wrong
 
 `QUIL-8` reads: *"`emit()` hard-codes `<true>` for the immediate-flush template parameter
-(`quill_logger.cpp:117`). Should the module path flush on every message, or match quill's macro-free
+(`quill_logger.cpp:125`). Should the module path flush on every message, or match quill's macro-free
 default?"*
 
 **It does not flush on every message, and it already matches quill's default.** Reading quill
@@ -689,7 +689,7 @@ below is not for it.
 **But the same reading turns up something the audit missed, and it is a performance defect.**
 Quill's macro path calls `should_log_statement<log_level>()` **before** queueing
 (`LogMacros.h:404`). The project's runtime-metadata path does **not** - `emit()` calls
-`log_statement_runtime_metadata` directly (`quill_logger.cpp:117`), and that function never
+`log_statement_runtime_metadata` directly (`quill_logger.cpp:125`), and that function never
 consults the level (`Logger.h:427-476`). So the module path **queues every message, including the
 ones the level would filter out.** That is DEF-1 again, but seen as a cost: **the module path's
 producer cost is independent of the configured level**, while quill's own path gets cheaper as the
@@ -777,7 +777,7 @@ libraries.** The audit says the module path "costs one heap allocation on the ca
 | libc++ 21 | **22** (`__min_cap = (sizeof(__long) - 1)`, `string:834`, `:896`) | ≤ 22 → the `std::string` lives on the stack → **0** heap allocations |
 | libstdc++ 16 | **15** (`_S_local_capacity`, `bits/basic_string.h:217`) | ≤ 15 → **0** heap allocations |
 
-`emit()` constructs `std::string{message, length}` (`quill_logger.cpp:118`), so a short message
+`emit()` constructs `std::string{message, length}` (`quill_logger.cpp:126-127`), so a short message
 never touches the heap - the bytes still get copied, into the small-string buffer, and then again
 into the queue. So:
 
@@ -816,7 +816,7 @@ producer's control.
 ### The sink: the one structural blocker
 
 **The project's sink is hard-wired.** `quill_logger()` creates a `quill::ConsoleSink` and a logger
-named `"cpp-core"` (`quill_logger.cpp:83-91`), once, in a function-local static. `create_or_get_logger`
+named `"cpp-core"` (`quill_logger.cpp:86-95`), once, in a function-local static. `create_or_get_logger`
 **returns the existing logger** for a duplicate name, so a benchmark cannot create a second logger
 with a different sink - and `setup()` takes no arguments, so the module path cannot be pointed
 elsewhere.
@@ -826,7 +826,7 @@ costs microseconds and varies with whether stdout is a tty at all. Two ways out:
 
 | Shape | What it needs | What it measures |
 |---|---|---|
-| **S1 - redirect stdout** | **nothing.** `dup2` fd 1 onto `/dev/null` before the first log call - the pattern `tests/logging_test.cpp:26-43` already uses | producer cost **plus** the backend's real work (formatting the pattern, the `fwrite`) minus the terminal's cost |
+| **S1 - redirect stdout** | **nothing.** `dup2` fd 1 onto `/dev/null` before the first log call - the pattern `tests/logging_test.cpp:28-47` already uses | producer cost **plus** the backend's real work (formatting the pattern, the `fwrite`) minus the terminal's cost |
 | **S2 - a `NullSink`** | **a source change**: a seam so the benchmark's logger gets a `quill::NullSink` (`quill/sinks/NullSink.h`, header-only, its `write_log` is an inline no-op) | the producer cost **alone** |
 
 **The recommendation is S1 for the first benchmark**, because it needs no source change and the
@@ -840,7 +840,7 @@ proves it does.
 ### Two more things the harness needs, and one it must not do
 
 - **The catalog path needs the catalog.** `CIB_INFO(...)` goes through `catalog<Message>()`
-  (`cib_quill.hpp:139`), so the benchmark target must link `cpp-core-catalog`, exactly as
+  (`cib_quill.hpp:163`), so the benchmark target must link `cpp-core-catalog`, exactly as
   `cpp-core-tests` does (`tests/CMakeLists.txt:57`).
 - **The module path must be imported, not included.** `import com.rsm.logging;` at the top of the
   benchmark TU, and the target links `cpp-core::logging` - the same shape as
@@ -882,7 +882,7 @@ owner; the recommendation is to make it.
 
 **The end-to-end latency (M4) needs the sink's write to be observable**, which means the sink has
 to timestamp each message - and the project's pattern has no timestamp field
-(`quill_logger.cpp:33-35` has `%(time)`, but that is the *logger's* timestamp, taken when the
+(`quill_logger.cpp:35-38` has `%(time)`, but that is the *logger's* timestamp, taken when the
 backend processes the message, not when the producer called `log()`). So M4 is only measurable with
 a **custom sink** that records the enqueue time alongside the write - a third source change, and a
 bigger one than S2. **The recommendation is to defer M4 and M5** until the producer cost (M1-M3) is
@@ -917,7 +917,7 @@ which would make the finding permanent instead of historical, and is the test th
 
 **Not the formatter.** Both paths end at the same sink, and the sink is between the formatter and
 anything the test can see. The project's sink is a `quill::ConsoleSink` on stdout, and its pattern
-is fixed (`quill_logger.cpp:33-35`):
+is fixed (`quill_logger.cpp:35-38`):
 
 ```text
 %(time) [%(thread_id)] %(short_source_location:<28) LOG_%(log_level:<9) %(logger:<12) [%(tags)] %(message)
@@ -929,7 +929,7 @@ observation:
 | Confound | What it does | How the design handles it |
 |---|---|---|
 | the **multi-line split** | quill formats **each line of a multi-line message separately, with the full prefix** (`quill/backend/PatternFormatter.h:128-160`). A message containing a real newline becomes several prefixed lines | the case list avoids real newlines in the *expected* output, and D15's case is handled explicitly (below) |
-| the **2,048-byte buffer** | the module path truncates silently at the buffer's capacity (`format.hpp:159-161`); the catalog path does not | every case's payload stays well under 2,048 bytes, so the buffer is not part of any comparison |
+| the **2,048-byte buffer** | the module path truncates silently at the buffer's capacity (`format.hpp:212-214`); the catalog path does not | every case's payload stays well under 2,048 bytes, so the buffer is not part of any comparison |
 | the **pattern's field widths** | `%(short_source_location:<28)` and `%(logger:<12)` are padded | the test extracts only the payload, so the widths do not matter - but the *extraction rule* does depend on the pattern's shape, and the test must assert that shape |
 
 **The honest consequence: this is a test of the two paths as the user sees them, not a test of the
@@ -1014,7 +1014,7 @@ incomplete. The switch is one line in the case table: a column that says *"agree
 
 **And the cases where the module is wrong (D3, D4, and the ones step 5 of the plan fixes) are
 already labelled.** Step 5 replaces `snprintf` with fmt in `format_double`
-(`quill_logger.cpp:121-167`), which changes the module path's float output - so D3 and D4 stop
+(`quill_logger.cpp:130-183`), which changes the module path's float output - so D3 and D4 stop
 being divergences at all, and the case table's expectation for them changes from *"diverge"* to
 *"agree"*. **The table is the place where the plan's steps and the test meet**, and it should be
 edited when each step lands.
@@ -1047,8 +1047,8 @@ so.
 
 **The extraction needs a sentinel.** The pattern's last field is the message, but the prefix
 contains two bracketed groups - `[%(thread_id)]` and `[%(tags)]` - and the *tags* differ between
-the paths (the module path sends `""`, `quill_logger.cpp:117`; the catalog path sends
-`"cpp_core id=N mod=M"`, `cib_quill.hpp:147-148`). So the payload is **everything after the second
+the paths (the module path sends `""`, `quill_logger.cpp:125`; the catalog path sends
+`"cpp_core id=N mod=M"`, `cib_quill.hpp:174-176`). So the payload is **everything after the second
 `]`** on the line - which works, but couples the test to the pattern's shape.
 
 The robust version is a **sentinel in the format string**: the case's format string is prefixed
@@ -1065,7 +1065,7 @@ pattern change turns every case into a false pass or a false failure, silently.
 **This is the one part of the design with a consequence outside the test.**
 
 The catalog path's message is identified by `catalog<Message>()`
-(`cib_quill.hpp:139`), and the catalog is built from the **undefined symbols** of the object
+(`cib_quill.hpp:163`), and the catalog is built from the **undefined symbols** of the object
 libraries that log (`cmake/catalog.cmake:24-27`). The test's object library is already one of
 them:
 
@@ -1111,7 +1111,7 @@ application's do.
 - `src/main.cpp` imports the module - and includes nothing.
 
 `cib_quill.hpp` pulls in `<string>`, `<string_view>`, `<type_traits>`, `<cstdint>`, `<utility>`,
-quill's headers, cib's `<log/log.hpp>` and `<stdx/*>` (`cib_quill.hpp:24-40`).
+quill's headers, cib's `<log/log.hpp>` and `<stdx/*>` (`cib_quill.hpp:35-48`).
 
 **And the audit's own matrix says that on GCC 16 this may not compile**: the row *"the module
 exports no std types, importer + `#include <cstdio>`"* is marked **fails** on GCC 16.2
@@ -1190,25 +1190,25 @@ library", with the evidence for each verdict.
 
 | # | The hand-rolled thing | Flips? | The new verdict, and why |
 |---|---|---|---|
-| 1 | the type traits (`format.hpp:20-105`) | **yes, cleanly** | `std::remove_cvref_t` and the rest. 88 lines go. The blocker was never the traits - it was only the standard-library-free rule |
-| 2 | `convertible_to` (`format.hpp:107-109`) | **yes, cleanly** | `std::convertible_to`. 5 lines go |
-| 3 | `forward` (`format.hpp:125-132`) | **yes, cleanly** | `std::forward`. 11 lines go |
-| 4 | `message_buffer` (the 2,048-byte stack buffer, `format.hpp:154-206`) | **no** | `std::inplace_vector<char, 2048>` is **not available on libc++ 21** - there is no `<inplace_vector>` in the include tree at all, not merely a missing macro. libstdc++ 16 has it. Two compilers must keep working, so **57 lines stay** |
-| 5 | `scan_format` + `format_matches` (the consteval scanner, `format.hpp:220-294`) | **only with rows 7-9** | The scanner is the module's *dialect*. It stays unless the module stops doing its own formatting. But its **reason** changes: Intel's `stdx` is still ruled out (it pulls in the standard library), and `std::format_string` becomes available as the validation mechanism - which is row 19, and which is only correct **together with** rows 7-9 (below) |
-| 6 | `format_integer` (`format.hpp:329-421`, plus `digit_char` at `:323-327`) | **yes, cleanly** | `std::to_chars` **is** `constexpr` in both implementations: libstdc++ 16 `<charconv>:126,166,212,235,288,324`, libc++ 21 `<charconv>:34` (P2291R3). 99 lines go |
-| 7 | `format_value` (the per-type dispatch, `format.hpp:424-464`) | **yes, but lossily** | `std::formatter<T>` is the standard's extension point - but the renderer behind it, `std::format_to`, is **not `constexpr`** in either implementation on this machine (no `constexpr` on `format_to` or `format_to_n` in libstdc++ 16's `<format>` or libc++ 21's `<format>`). Taking this row **destroys the constexpr formatter** |
-| 8 | `parse_spec` (the runtime spec parser, `format.hpp:478-515`) | **yes, but lossily** | same: `std::format_to` parses the spec, and it is not `constexpr` |
-| 9 | `format_message` (the field loop, `format.hpp:533-601`) | **yes, but lossily** | same |
-| 10 | `format_double` (`snprintf` with `%g`, `quill_logger.cpp:121-167`) | **no** | It is **already** in a plain translation unit that may use the standard library, so the replacement (fmt) is reachable **today**, with no modules work. The row was already "replace" |
+| 1 | the type traits (`format.hpp:23-152`) | **yes, cleanly** | `std::remove_cvref_t` and the rest. 88 lines go. The blocker was never the traits - it was only the standard-library-free rule |
+| 2 | `convertible_to` (`format.hpp:154-157`) | **yes, cleanly** | `std::convertible_to`. 5 lines go |
+| 3 | `forward` (`format.hpp:175-184`) | **yes, cleanly** | `std::forward`. 11 lines go |
+| 4 | `message_buffer` (the 2,048-byte stack buffer, `format.hpp:207-260`) | **no** | `std::inplace_vector<char, 2048>` is **not available on libc++ 21** - there is no `<inplace_vector>` in the include tree at all, not merely a missing macro. libstdc++ 16 has it. Two compilers must keep working, so **57 lines stay** |
+| 5 | `scan_format` + `format_matches` (the consteval scanner, `format.hpp:274-350`) | **only with rows 7-9** | The scanner is the module's *dialect*. It stays unless the module stops doing its own formatting. But its **reason** changes: Intel's `stdx` is still ruled out (it pulls in the standard library), and `std::format_string` becomes available as the validation mechanism - which is row 19, and which is only correct **together with** rows 7-9 (below) |
+| 6 | `format_integer` (`format.hpp:387-480`, plus `digit_char` at `:380-385`) | **yes, cleanly** | `std::to_chars` **is** `constexpr` in both implementations: libstdc++ 16 `<charconv>:126,166,212,235,288,324`, libc++ 21 `<charconv>:34` (P2291R3). 99 lines go |
+| 7 | `format_value` (the per-type dispatch, `format.hpp:484-530`) | **yes, but lossily** | `std::formatter<T>` is the standard's extension point - but the renderer behind it, `std::format_to`, is **not `constexpr`** in either implementation on this machine (no `constexpr` on `format_to` or `format_to_n` in libstdc++ 16's `<format>` or libc++ 21's `<format>`). Taking this row **destroys the constexpr formatter** |
+| 8 | `parse_spec` (the runtime spec parser, `format.hpp:545-584`) | **yes, but lossily** | same: `std::format_to` parses the spec, and it is not `constexpr` |
+| 9 | `format_message` (the field loop, `format.hpp:604-673`) | **yes, but lossily** | same |
+| 10 | `format_double` (`snprintf` with `%g`, `quill_logger.cpp:130-183`) | **no** | It is **already** in a plain translation unit that may use the standard library, so the replacement (fmt) is reachable **today**, with no modules work. The row was already "replace" |
 | 11 | `to_quill_level` / `from_quill_level` | **no** | The two mappings cannot be merged: **MIPI Sys-T's 0 is the most severe level and the module's 0 is the least severe**, so they point in opposite directions. `import std;` gives no shared enum. The row's "shrink" verdict **does not flip** |
-| 12 | `decay_enum_value` (`cib_quill.hpp:53-61`) | **no** | `std::to_underlying` is already available - that header is not standard-library-free. The row was already "replace" |
-| 13 | the cib tag string (`cib_quill.hpp:142-148`) | **no** | same - and it needs `"fmt"` in `vcpkg.json`, which is plan step 2, not a modules change |
+| 12 | `decay_enum_value` (`cib_quill.hpp:63-73`) | **no** | `std::to_underlying` is already available - that header is not standard-library-free. The row was already "replace" |
+| 13 | the cib tag string (`cib_quill.hpp:166-176`) | **no** | same - and it needs `"fmt"` in `vcpkg.json`, which is plan step 2, not a modules change |
 | 14 | `stdx::ct_conversions::type_as_string` | **no** | reflection still cannot do it (no constexpr allocation) |
 | 15 | the `CIB_*` macros | **no** | unchanged |
-| 16 | the `__builtin_FILE` / `__builtin_LINE` / `__builtin_FUNCTION` default arguments (`logging.cppm:67-69`, `:101-103`) | **partly** | The **module** half becomes `std::source_location::current()`. The **cib** half is already free to use it - that header is not standard-library-free. This is the only payoff that does not depend on the formatter's fate |
+| 16 | the `__builtin_FILE` / `__builtin_LINE` / `__builtin_FUNCTION` default arguments (`logging.cppm:75-78`, `:113-116`) | **partly** | The **module** half becomes `std::source_location::current()`. The **cib** half is already free to use it - that header is not standard-library-free. This is the only payoff that does not depend on the formatter's fate |
 | 17 | the source-location capture itself | **no** | already macro-free; `std::source_location` is the same idiom |
 | 18 | the standard-library-free module rule | **the decision** | see below |
-| 19 | the `format_string` class's compile-time check (`logging.cppm:64-83`) | **yes, cleanly - but not on its own** | `std::basic_format_string<char, Types...>`'s constructor is `consteval` and validates the specification against the class's **type** parameters (libstdc++ 16 `<format>:168-186`, the definition at `:5430`). So DEF-5 goes away. **But see the package rule below** |
+| 19 | the `format_string` class's compile-time check (`logging.cppm:71-92`) | **yes, cleanly - but not on its own** | `std::basic_format_string<char, Types...>`'s constructor is `consteval` and validates the specification against the class's **type** parameters (libstdc++ 16 `<format>:168-186`, the definition at `:5430`). So DEF-5 goes away. **But see the package rule below** |
 | 20 | `std::meta::nonstatic_data_members_of` | **no** | already the C++26 facility |
 
 **The tally.**
@@ -1320,7 +1320,7 @@ pattern: five overlay ports under `ports/`, each a `vcpkg.json` plus a `portfile
 module does `import std;` - which works on clang-p2996 and is subject to the GCC question below.
 Without it, fmt's module textually includes the standard headers into its **global module
 fragment** - one copy - which is the same coupling the project's own module avoids, and the same
-collision risk the `logging.cppm:9-19` comment describes. **There is no setting of
+collision risk the `logging.cppm:9-22` comment describes. **There is no setting of
 `FMT_IMPORT_STD` that is free of the question.**
 
 One more cost for Outcome C: **the project would then have three copies of fmt in play** - quill's
@@ -1357,7 +1357,7 @@ the one measurement that decides the price of option (c).
 
 **What is *not* in doubt** is the finding that the matrix was right to reach for the standard
 library-free rule in the first place, and that the rule is load-bearing in **some** dialect: the
-audit's own `logging.cppm:9-19` comment quotes a **GCC** error -
+audit's own `logging.cppm:9-22` comment quotes a **GCC** error -
 `redefinition of 'constexpr bool std::__is_constant_evaluated()'` - and a **Clang** error with a
 *different* shape (`type alias template redefinition with different types`). Two different
 mechanisms, and `import-std.md:112-119` explains the clang one as a **merge deficiency** rather
@@ -1376,8 +1376,8 @@ Nothing here can be built or measured - the build lane is parked - so this is an
 | 3 | the module's purview | `modules/logging/logging.cppm` | ~3 lines: `import std;` after `export module` (it must sit there - [module.import]/1) | work 1 |
 | 4 | **the importer migration** | `src/app.cpp`, `src/main.cpp`, `src/reflection_demo.cpp`, `tests/logging_test.cpp` | **every `#include` in four files reviewed.** They include quill's headers, cib's headers, `<unistd.h>` and the standard headers | work 1; and whether `<unistd.h>` survives the mix (**MOD-4**) |
 | 5 | the formatter's replacement | `modules/logging/format.hpp` | 603 -> ~400 (Outcome A) or ~120-150 (Outcome B) | the outcome chosen |
-| 6 | `format_string`'s replacement | `modules/logging/logging.cppm:64-83` | ~20 lines: hold a `std::basic_format_string<char, Types...>` instead of the hand-rolled check - **and only together with work 5** | the package rule |
-| 7 | `std::source_location` | `modules/logging/logging.cppm:67-69`, `:101-103` | ~10 lines: the `__builtin_*` triple becomes one default argument | work 3 |
+| 6 | `format_string`'s replacement | `modules/logging/logging.cppm:71-92` | ~20 lines: hold a `std::basic_format_string<char, Types...>` instead of the hand-rolled check - **and only together with work 5** | the package rule |
+| 7 | `std::source_location` | `modules/logging/logging.cppm:75-78`, `:113-116` | ~10 lines: the `__builtin_*` triple becomes one default argument | work 3 |
 | 8 | the fmt overlay port (Outcome C only) | `ports/fmt/vcppkg.json`, `ports/fmt/portfile.cmake` | **two new files**, following the pattern of the five existing overlays; `-DFMT_MODULE=ON`, `-DCMAKE_CXX_STANDARD=20` | nothing |
 | 9 | `"fmt"` in the manifest | `vcpkg.json` | 1 line | nothing - and it is **plan step 2** regardless, because rows 10 and 13 need it |
 
@@ -1438,7 +1438,7 @@ libc++ has none), the level-enum merge (row 11 - the two enums point in opposite
 3. **Do not adopt Outcome A.** `import std;` for 203 lines, with the module's dialect unchanged and
    DEF-4 still there, is the worst of the three.
 4. **Keep the standard-library-free rule, but correct its reason.** The rule stays - it is what
-   makes the two compilers work today - but `logging.cppm:9-19` and `internal.hpp:3-6` state the
+   makes the two compilers work today - but `logging.cppm:9-22` and `internal.hpp:3-7` state the
    standard's rule wrongly (the global module fragment is **not** copied into every importer; it is
    *attached to the global module*, and the collisions are merge deficiencies - `import-std.md:112-119`
    has the full argument). That correction is worth making on its own: the comment currently
@@ -1499,8 +1499,8 @@ library, the headers and the target - and the consumer's `import com.rsm.logging
 
 | # | The obstacle | Why it matters |
 |---|---|---|
-| **A** | **`format.hpp` was a textual dependency of the module's interface unit, but it is a `PRIVATE` source** | `format.hpp` remains a `PRIVATE` source (`modules/logging/CMakeLists.txt:58-63`). To avoid installing it or exposing a private include directory, `BUILD-2` assembles `format.hpp` directly into the generated module unit in the module's purview (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`) |
-| **B** | **`internal.hpp` was included in the global module fragment** | `BUILD-2` replaces that `#include` with an unexported `extern "C++"` block in the assembled module (`modules/logging/logging.cppm:26-33`, `modules/logging/CMakeLists.txt:39-47`) and narrows `include/` to `PRIVATE "$<BUILD_LOCAL_INTERFACE:...>"` (`modules/logging/CMakeLists.txt:65-68`), so no private header or producer include path is installed |
+| **A** | **`format.hpp` was a textual dependency of the module's interface unit, but it is a `PRIVATE` source** | `format.hpp` remains a `PRIVATE` source (`modules/logging/CMakeLists.txt:58-63`). To avoid installing it or exposing a private include directory, `BUILD-2` assembles `format.hpp` directly into the generated module unit in the module's purview (`modules/logging/logging.cppm:30-37`, `modules/logging/CMakeLists.txt:39-47`) |
+| **B** | **`internal.hpp` was included in the global module fragment** | `BUILD-2` replaces that `#include` with an unexported `extern "C++"` block in the assembled module (`modules/logging/logging.cppm:30-37`, `modules/logging/CMakeLists.txt:39-47`) and narrows `include/` to `PRIVATE "$<BUILD_LOCAL_INTERFACE:...>"` (`modules/logging/CMakeLists.txt:65-68`), so no private header or producer include path is installed |
 | **C** | **the target's link closure** | `modules/logging/CMakeLists.txt:69` now links `PRIVATE quill::quill` only (moving `intel::cib` to the in-tree catalog callers). The installed `cpp-core-config.cmake` resolves `Threads` and `quill` via `find_dependency` without publishing `intel::cib` |
 | **D** | **the catalog is separable - good** | `cpp-core-catalog` is a separate target, and the test executable links it explicitly (`tests/CMakeLists.txt:57`), so the module's consumers would not be forced to carry the string catalog |
 | **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` installs a prebuilt module interface per configuration - and the BMI embeds the compiler and flags, so consumers with matching flags can reuse it while CMake's source-based `FILE_SET CXX_MODULES` export lets other consumers rebuild from the self-contained installed `logging.cppm` |

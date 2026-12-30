@@ -68,7 +68,7 @@ No standalone `fmt/` comes from the quill port. So:
 This settles `ENV-1` and most of `FMT-9` in the audit's open-items list: the two-copies problem is
 structural. The project rule stands - **custom formatters are written for `fmt` only** - and the
 cib path does not need them, because it formats primitives and decays its one project type to its
-underlying integer (`decay_enum_value`, `cib_quill.hpp:55-61`).
+underlying integer (`decay_enum_value`, `cib_quill.hpp:66-73`).
 
 **What is still open:** whether the *upstream* vcpkg port has an opt-in feature for an external fmt
 that this installation simply did not enable. The builtin registry is not checked out on this
