@@ -660,6 +660,27 @@ suite loop_tests = [] {
         expect(reactor.add(p.fd[0]).result == error::none);
       };
 
+  "a rearmed read on socket hangup yields to a blocked write"_test = [] {
+    pair p;
+    char bytes[4096]{};
+    while (::send(p.fd[0], bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+    }
+    expect(errno == EAGAIN || errno == EWOULDBLOCK);
+    loop reactor({.handles = 1});
+    auto h = reactor.add(p.fd[0]);
+    pending write(reactor.write(h.key));
+    expect(reactor.poll() == error::none && !write.out.calls);
+    ::close(p.fd[1]);
+    p.fd[1] = -1;
+    repeat read{{repeat::again, [](io::completion*) noexcept { return false; }},
+                reactor.read(h.key)};
+    read.source.start(read);
+    for (int i = 0; i < 8 && (!write.out.calls || !read.calls); ++i)
+      expect(reactor.run_one() == error::none);
+    expect(write.ended() && read.calls);
+    reactor.close();
+  };
+
   "a valid socket with a pending error still delivers the last bytes"_test =
       [] {
         for (bool early : {true, false}) {

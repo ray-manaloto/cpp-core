@@ -472,9 +472,12 @@ struct loop::impl {
         sweep(false);
       } else if (event.index < count) {
         auto& ch = channels[event.index];
-        if ((event.ready & kernel::read) && ch.read.pending())
+        // Hangup and error can report both directions. A locally ready
+        // read must not consume the kernel turn of a blocked write.
+        auto ready = event.ready & ch.watched;
+        if (ready & kernel::read)
           dispatch(ch, kernel::read);
-        else if (event.ready & kernel::write)
+        else if (ready & kernel::write)
           dispatch(ch, kernel::write);
       }
       if (block || closing) return error::none;
