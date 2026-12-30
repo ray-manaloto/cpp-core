@@ -152,6 +152,33 @@ suite address_tests = [] {
     expect(!state.word && state.busy && state.marked);
   };
 
+  "a page fault after the queue check leaves the wait word reusable"_test = [] {
+    auto child = spawn();
+    if (!child) {
+      void* mapping = ::mmap(nullptr, sizeof(unsigned), PROT_READ | PROT_WRITE,
+                             MAP_ANONYMOUS | MAP_SHARED, -1, 0);
+      if (mapping == MAP_FAILED) _exit(1);
+      auto* word = new (mapping) unsigned{};
+      auto evict = [](void* page) noexcept {
+        // Drop the translation after arming. Do not touch the word again
+        // before the kernel compares it. Restore access before returning.
+        if (::mprotect(page, sizeof(unsigned), PROT_NONE) ||
+            ::mprotect(page, sizeof(unsigned), PROT_READ | PROT_WRITE))
+          _exit(2);
+        return false;
+      };
+      auto result = address::wait(*word, word, evict, 10'000'000);
+      // Darwin can return EFAULT here. A kernel that faults the page in
+      // can instead complete the wait normally.
+      if ((result != wait_result::ready && result != wait_result::timed_out) ||
+          *word)
+        _exit(3);
+      auto next = address::wait(*word, nullptr, never_ready, 10'000'000);
+      _exit(next == wait_result::timed_out && !*word ? 0 : 4);
+    }
+    expect(succeeded(child));
+  };
+
   "a paused publisher cannot silence the next process"_test = [] {
     expect(interrupted_publisher(false));
   };

@@ -317,10 +317,10 @@ describes.
 | `modules/exec/exec.cppm:258-280` | Helper submission | One caller-owned context stays live until completion. Only the implementation sees the engine. |
 | `modules/exec/exec.cppm:281-304` | Publishing a wake | The caller supplies a lookup over a bounded set of slots. The caller keeps the writer flags stable. A full nonblocking socket counts as a wake. The caller advances its progress record only if the entire pass succeeds. |
 | `modules/exec/exec.cppm:305-332` | Recovery checks | Each source tracks whether a confirmed change still lacks a wake. The first deadline reports a late publication or starts the grace period. The next detects a lost wake unless the reader heard one. |
-| `modules/exec/exec.cppm:333-354` | Optional queue wait | A single reader supplies its own four-byte word and a bounded timeout. Publishers can tell a missing waiter from a failed wake. |
-| `modules/exec/address.cpp:1-50` | Platform wait | The kernel parks a reader only while its aligned word is armed. Linux and macOS use shared addressing, and the caller rechecks on interruption or timeout. |
-| `modules/exec/address.cpp:51-79` | Reader order | The build switch defaults to off. The reader arms once, fences and tests again before blocking. Only that reader resets the word. |
-| `modules/exec/address.cpp:80-105` | Publisher order | A publisher fences and changes the word before waking. A later publisher still issues a wake if the first publisher stopped between those steps. |
+| `modules/exec/exec.cppm:333-357` | Optional queue wait | A single reader supplies an accessible four-byte word and limits retries by an overall deadline. Publishers can tell a missing waiter from a failed wake. |
+| `modules/exec/address.cpp:1-62` | Platform wait | The kernel parks a reader only while its aligned word is armed. On macOS a transient page fault prompts one atomic load and a queue recheck. Kernel allocation failure lets the caller back off. |
+| `modules/exec/address.cpp:63-87` | Reader order | The build switch defaults to off. The reader arms once, fences and tests again before blocking. Only that reader resets the word. |
+| `modules/exec/address.cpp:88-113` | Publisher order | A publisher fences and changes the word before waking. A later publisher still issues a wake if the first publisher stopped between those steps. |
 | `modules/exec/bell.cpp:1-29` | One send | macOS can wait for space despite `MSG_DONTWAIT`. Reject a blocking writer before sending. Both systems suppress the broken-pipe signal per send. Only an interrupted call spends the retry budget. |
 | `modules/exec/bell.cpp:30-60` | Publication order | A full fence precedes even the first lookup. A missing or stale endpoint leaves the pass incomplete while other readers still get a wake. Only the observed stamp can be cleared. |
 | `modules/exec/include/cpp-core/exec.hpp:1-39` | Sender and operation | The header imports the module and exposes the execution library through one alias. The operation owns the receiver and its stop callback. A stop can wake a const source from another thread. |
@@ -394,7 +394,9 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/exec/protocol.hpp:245-317` | Lifetime and independent progress | A stale page fails the pass. A second source needs only two counters. With the default broken-pipe action a publisher survives a closed peer and wakes the next one. |
 | `tests/exec/address.hpp:1-79` | Cross-process wake | A shared mapping keeps the wait word, a neighbor and a lifetime apart. A publisher changes the value and pauses or exits. The other process must wake a parked child before the timeout. |
 | `tests/exec/address.hpp:80-134` | Selection and release | The option requires macOS 14.4 or later on Apple systems. An unavailable implementation leaves the callback and word untouched. The enabled path checks before parking, bounds the sleep, rejects invalid inputs and makes no heap request. |
-| `tests/exec/address.hpp:135-162` | Registration race and writer loss | The reader rejects a second waiter, handles a wake before the kernel comparison and wakes under either interruption of the first publisher. |
+| `tests/exec/address.hpp:135-154` | Registration race | The reader rejects a second waiter and handles a wake before the kernel comparison. |
+| `tests/exec/address.hpp:155-181` | Transient page fault | A child removes and restores access after arming. A recheck or timeout leaves the word ready for a second timed wait. |
+| `tests/exec/address.hpp:182-189` | Writer loss | The reader wakes after the first publisher pauses or exits. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 

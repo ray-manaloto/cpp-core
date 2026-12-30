@@ -40,6 +40,14 @@ auto park(unsigned& word, long long ns) noexcept -> wait_result {
             &word, armed, sizeof(word), OS_SYNC_WAIT_ON_ADDRESS_SHARED,
             OS_CLOCK_MACH_ABSOLUTE_TIME, ns) >= 0)
       return wait_result::ready;
+    // Darwin can fail to copy a valid word if its page is no longer resident.
+    // Touch it once and let the caller recheck within its original deadline.
+    if (errno == EFAULT) {
+      (void)std::atomic_ref(word).load(std::memory_order_relaxed);
+      return wait_result::ready;
+    }
+    // ENOMEM means the kernel could not allocate wait state. Report failure
+    // so the caller can back off instead of repeatedly attempting to park.
   } else {
     return wait_result::unavailable;
   }
