@@ -1,8 +1,7 @@
 #pragma once
 
-#ifdef __linux__
-// The owner unblocks its signal. Forward it to a private nonblocking
-// counter, keeping both the handler and a forked child off the loop state.
+// Forward both process- and thread-directed signals to a private nonblocking
+// descriptor. A forked child must not wake its parent's loop.
 struct signal_target {
   pid_t process{};
   int fd{-1};
@@ -14,17 +13,17 @@ void notify_signal(int number) noexcept {
   auto saved = errno;
   auto target = signal_targets[number].load();
   if (target.process == ::getpid()) {
+#ifdef __linux__
     eventfd_t one = 1;
+#else
+    unsigned char one = 1;
+#endif
+    // A full descriptor already has a wakeup waiting for the owner.
     while (::write(target.fd, &one, sizeof(one)) < 0 && errno == EINTR) {
     }
   }
   errno = saved;
 }
-#elif defined(__APPLE__)
-// kqueue delivers the notification. Ignoring SIGCHLD would also discard
-// the exit status before the caller can wait for its child.
-void notify_signal([[maybe_unused]] int number) noexcept {}
-#endif
 
 // Dispatch one kernel event at a time. User code can detach a handle, close
 // it, and immediately register another one while its callback is running.
@@ -35,7 +34,7 @@ struct kernel {
     unsigned ready{};
   };
   owned_fd fd;
-  owned_fd signal_source;
+  owned_fd signal_source, signal_writer;
   dedicated_signal owned_signal;
 
   auto init() noexcept -> bool {
@@ -110,19 +109,19 @@ struct kernel {
     sigemptyset(&action.sa_mask);
 #ifdef __linux__
     signal_source.fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (signal_source.fd < 0 || !set(signal_source.fd, index, 0, read))
-      return io_error();
-    signal_targets[value].store({::getpid(), signal_source.fd});
+    if (signal_source.fd < 0) return io_error();
+    int sink = signal_source.fd;
+#elif defined(__APPLE__)
+    // EVFILT_SIGNAL misses pthread_kill and raise.
+    if (auto e = make_pair(signal_source, signal_writer); e != error::none)
+      return e;
+    int sink = signal_writer.fd;
 #endif
+    if (!set(signal_source.fd, index, 0, read)) return io_error();
+    signal_targets[value].store({::getpid(), sink});
     action.sa_handler = notify_signal;
     action.sa_flags = SA_RESTART;
     if (::sigaction(value, &action, nullptr)) return error::bad_handle;
-#ifdef __APPLE__
-    struct kevent change{};
-    EV_SET(&change, value, EVFILT_SIGNAL, EV_ADD | EV_CLEAR, 0, 0,
-           reinterpret_cast<void*>(static_cast<uintptr_t>(index)));
-    if (::kevent(fd.fd, &change, 1, nullptr, 0, nullptr) < 0) return io_error();
-#endif
     return error::none;
   }
   auto read_signal() noexcept -> bool {
@@ -134,16 +133,13 @@ struct kernel {
     } while (n < 0 && errno == EINTR);
     return n == sizeof(count);
 #else
-    return true;
+    return drain_bell(signal_source.fd) > 0;
 #endif
   }
   ~kernel() { release_signal(); }
   void release_signal() noexcept {
-    owned_signal.release([&] {
-#ifdef __linux__
-      signal_targets[owned_signal.number].store({});
-#endif
-    });
+    owned_signal.release(
+        [&] { signal_targets[owned_signal.number].store({}); });
   }
 };
 
@@ -231,7 +227,7 @@ struct loop::impl {
   bool known(int fd) const noexcept {
     if (fd == input.fd || fd == output.fd || fd == receive_end.fd ||
         fd == send_end.fd || fd == system.fd.fd ||
-        fd == system.signal_source.fd)
+        fd == system.signal_source.fd || fd == system.signal_writer.fd)
       return true;
     for (unsigned i = 0; i < count; ++i)
       if (channels[i].fd == fd || channels[i].directory.fd == fd) return true;

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 
 namespace {
 namespace address = io::address;
@@ -82,7 +85,14 @@ bool interrupted_publisher(bool exits) {
 suite address_tests = [] {
 #ifdef CPP_CORE_TEST_ADDRESS_WAIT
   "the address wait option matches the running implementation"_test = [] {
+#if defined(__APPLE__) && CPP_CORE_TEST_ADDRESS_WAIT
+    bool const present =
+        ::dlsym(RTLD_DEFAULT, "os_sync_wait_on_address_with_timeout") &&
+        ::dlsym(RTLD_DEFAULT, "os_sync_wake_by_address_any");
+    expect(address::available() == present);
+#else
     expect(address::available() == (CPP_CORE_TEST_ADDRESS_WAIT != 0));
+#endif
   };
 #endif
   if (!address::available()) {
@@ -101,7 +111,7 @@ suite address_tests = [] {
     return;
   }
 
-  "a later writer can still wake after the first writer changed the word"_test =
+  "a wake without a parked reader reports idle and keeps the changed word"_test =
       [] {
         unsigned word = 1;
         expect(address::wake(word) == wake_result::idle && word == 2u);
@@ -142,6 +152,33 @@ suite address_tests = [] {
     expect(address::wait(state.word, &state, check, 1'000'000) ==
            wait_result::ready);
     expect(!state.word && state.busy && state.marked);
+  };
+
+  "a page fault after the queue check leaves the wait word reusable"_test = [] {
+    auto child = spawn();
+    if (!child) {
+      void* mapping = ::mmap(nullptr, sizeof(unsigned), PROT_READ | PROT_WRITE,
+                             MAP_ANONYMOUS | MAP_SHARED, -1, 0);
+      if (mapping == MAP_FAILED) _exit(1);
+      auto* word = new (mapping) unsigned{};
+      auto evict = [](void* page) noexcept {
+        // Drop the translation after arming. Do not touch the word again
+        // before the kernel compares it. Restore access before returning.
+        if (::mprotect(page, sizeof(unsigned), PROT_NONE) ||
+            ::mprotect(page, sizeof(unsigned), PROT_READ | PROT_WRITE))
+          _exit(2);
+        return false;
+      };
+      auto result = address::wait(*word, word, evict, 10'000'000);
+      // Darwin can return EFAULT here. A kernel that faults the page in
+      // can instead complete the wait normally.
+      if ((result != wait_result::ready && result != wait_result::timed_out) ||
+          *word)
+        _exit(3);
+      auto next = address::wait(*word, nullptr, never_ready, 10'000'000);
+      _exit(next == wait_result::timed_out && !*word ? 0 : 4);
+    }
+    expect(succeeded(child));
   };
 
   "a paused publisher cannot silence the next process"_test = [] {

@@ -17,6 +17,8 @@ set(
   p2996-tsan
   gcc16-exec-debug
   p2996-exec-debug
+  gcc16-address-debug
+  p2996-address-debug
   gcc16-mixed-debug
   p2996-mixed-debug
 )
@@ -101,6 +103,7 @@ _read_cache_var(_cxx_flags CMAKE_CXX_FLAGS)
 _read_cache_var(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
 _read_cache_var(_build_type CMAKE_BUILD_TYPE)
 _read_cache_var(_configured_components CPP_CORE_COMPONENTS)
+_read_cache_var(_address_wait CPP_CORE_EXEC_ADDRESS_WAIT)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
 _read_cache_var(_clang_scan_deps CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)
@@ -157,7 +160,7 @@ foreach(_req _cxx_compiler _build_type _vcpkg_triplet _vcpkg_installed_dir)
 endforeach()
 
 set(_triplet_root "${_vcpkg_installed_dir}/${_vcpkg_triplet}")
-if(CPP_CORE_PRESET MATCHES "-(exec|mixed)-")
+if(CPP_CORE_PRESET MATCHES "-(exec|address|mixed)-")
   set(_component exec)
   set(_dependency stdexec)
 else()
@@ -410,6 +413,10 @@ set(
   -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=OFF
   -DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF
 )
+if(_component STREQUAL "exec")
+  # The installed suite compares this with what the moved archive can do.
+  list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_ADDRESS_WAIT=${_address_wait}")
+endif()
 if(NOT "${_c_compiler}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_C_COMPILER=${_c_compiler}")
 endif()

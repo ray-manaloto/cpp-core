@@ -1,6 +1,11 @@
 // Only the owner thread mutates a wait slot or invokes its receiver.
 export module com.rsm.exec;
 
+// Match std::uint64_t on each target without a standard header here.
+namespace com::rsm::exec::detail {
+using flag_word = __UINT64_TYPE__;
+}
+
 export namespace com::rsm::exec {
 
 enum class error {
@@ -240,7 +245,7 @@ class loop {
   // 24 bits of the flag identify its lifetime. Supply an increasing nonzero
   // 40-bit wait number in each stamp. The owner checks for changes after
   // publishing the stamp. A ring is a hint to check again.
-  [[nodiscard]] auto follow(void* page, unsigned long long& flag) noexcept
+  [[nodiscard]] auto follow(void* page, detail::flag_word& flag) noexcept
       -> subscription;
   [[nodiscard]] auto wait(follower key, unsigned long long stamp,
                           check changed) noexcept -> bell_source {
@@ -282,12 +287,13 @@ namespace bell {
 
 enum class delivery { sent, full, failed };
 
-// The caller owns the send end of a connected local stream socket.
+// The caller owns a connected local stream writer and keeps its flags stable
+// through each call. On macOS a writer without O_NONBLOCK returns failed.
 // A full socket already holds a wake. Only interruptions are retried.
 [[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
 
 struct target {
-  unsigned long long* flag{};
+  detail::flag_word* flag{};
   unsigned life{};  // The high 24 bits of the flag, shifted down.
   int writer{-1};
 };
@@ -341,7 +347,9 @@ enum class wake_result { sent, idle, failed, unavailable };
 
 // After a first unsuccessful check, arm the word and check again. Supply
 // a positive relative timeout. Recheck the queue on ready (including
-// interruptions) or timeout. Do not block the loop owner in this call.
+// interruptions and transient macOS page faults) or timeout. Limit retries by
+// an overall deadline and stop if access is lost. Back off on failure,
+// including macOS kernel allocation failure. Do not block the loop owner.
 [[nodiscard]] auto wait(unsigned& word, void* context, loop::check changed,
                         long long timeout_ns) noexcept -> wait_result;
 

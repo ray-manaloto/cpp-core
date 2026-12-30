@@ -154,7 +154,8 @@ sanitizer flags.
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
-`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-address-debug` and
+`p2996-address-debug` workflows build it with `CPP_CORE_EXEC_ADDRESS_WAIT=ON`. The `gcc16-mixed-debug` and
 `p2996-mixed-debug` workflows build both. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
@@ -191,9 +192,10 @@ pending waits before returning.
 
 For a comparison, build a second copy with `CPP_CORE_EXEC_NATIVE=ON`. It uses
 `epoll` on Linux or `kqueue` on macOS with the same public module and tests.
-The Linux signal handler writes to a private, nonblocking `eventfd`. On
-macOS the kernel queue observes the dedicated signal directly. Keep the
-build directories separate so the default remains available.
+The signal handler wakes the loop for both process- and thread-directed
+signals. It writes to a private nonblocking `eventfd` on Linux and a
+nonblocking socket pair on macOS. Keep the build directories separate
+so the default remains available.
 
 ```sh
 cmake --preset gcc16-exec-debug -B out/native -DCPP_CORE_EXEC_NATIVE=ON
@@ -205,6 +207,13 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
   One read and one write can wait together. A cancelled operation retains its place
   until delivery. A pending socket error counts as readiness. The caller can still
   read buffered data and inspect the error. `gateway(fd)` reserves a spare place.
+- Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
+  On Linux, callers using `unsigned long long` may need to change the declaration
+  and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
+- On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
+  for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
+  despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
+  across duplicates. The loop sets this flag on its own pair.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it

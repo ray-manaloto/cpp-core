@@ -18,6 +18,14 @@ module;
 
 module com.rsm.exec;
 
+#if defined(CPP_CORE_EXEC_ADDRESS_WAIT) && defined(__APPLE__) && \
+    !defined(__clang__)
+extern "C" decltype(os_sync_wait_on_address_with_timeout)
+    os_sync_wait_on_address_with_timeout __attribute__((weak_import));
+extern "C" decltype(os_sync_wake_by_address_any) os_sync_wake_by_address_any
+    __attribute__((weak_import));
+#endif
+
 namespace com::rsm::exec::address {
 
 namespace {
@@ -35,11 +43,21 @@ auto park(unsigned& word, long long ns) noexcept -> wait_result {
       errno == EAGAIN)
     return wait_result::ready;
 #elif defined(CPP_CORE_EXEC_ADDRESS_WAIT) && defined(__APPLE__)
+#ifdef __clang__
   if (__builtin_available(macOS 14.4, *)) {
+#else
+  if (available()) {
+#endif
     if (::os_sync_wait_on_address_with_timeout(
             &word, armed, sizeof(word), OS_SYNC_WAIT_ON_ADDRESS_SHARED,
             OS_CLOCK_MACH_ABSOLUTE_TIME, ns) >= 0)
       return wait_result::ready;
+    // Darwin can fail to copy a valid word if its page is no longer resident.
+    // Touch it once and let the caller recheck within its original deadline.
+    if (errno == EFAULT) {
+      (void)std::atomic_ref(word).load(std::memory_order_relaxed);
+      return wait_result::ready;
+    }
   } else {
     return wait_result::unavailable;
   }
@@ -55,6 +73,8 @@ auto park(unsigned& word, long long ns) noexcept -> wait_result {
 auto available() noexcept -> bool {
 #ifndef CPP_CORE_EXEC_ADDRESS_WAIT
   return false;
+#elif defined(__APPLE__) && !defined(__clang__)
+  return os_sync_wait_on_address_with_timeout && os_sync_wake_by_address_any;
 #elif defined(__APPLE__)
   if (__builtin_available(macOS 14.4, *)) return true;
   return false;
@@ -92,7 +112,11 @@ auto wake(unsigned& word) noexcept -> wake_result {
   auto n = ::syscall(SYS_futex, &word, FUTEX_WAKE, 1, nullptr, nullptr, 0);
   if (n >= 0) return n ? wake_result::sent : wake_result::idle;
 #elif defined(CPP_CORE_EXEC_ADDRESS_WAIT) && defined(__APPLE__)
+#ifdef __clang__
   if (__builtin_available(macOS 14.4, *)) {
+#else
+  if (available()) {
+#endif
     if (::os_sync_wake_by_address_any(&word, sizeof(word),
                                       OS_SYNC_WAKE_BY_ADDRESS_SHARED) == 0)
       return wake_result::sent;

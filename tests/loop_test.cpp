@@ -520,6 +520,30 @@ suite loop_tests = [] {
     if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
   };
 
+  "a thread-directed signal wakes its owner exactly once"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGUSR1) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop reactor({.signal = SIGUSR1});
+    if (reactor.status() != error::none ||
+        ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr))
+      std::abort();
+    pending hint(reactor.signal()), guard(reactor.safety_after(1000));
+    heap_requests = 0;
+    count_allocations = true;
+    int sent = ::pthread_kill(::pthread_self(), SIGUSR1);
+    auto result = reactor.run_one();
+    count_allocations = false;
+    expect(!sent && result == error::none && hint.ended() && !guard.out.calls &&
+           !heap_requests);
+    pending next(reactor.signal());
+    expect(reactor.poll() == error::none && !next.out.calls);
+    reactor.close();
+    expect(next.ended(error::cancelled));
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+  };
+
   "a signal queued before cancellation reaches the next wait once"_test = [] {
     loop reactor({.signal = SIGUSR1});
     // Let the service dequeue the signal before it gets a receiver.
