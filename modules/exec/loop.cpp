@@ -422,8 +422,9 @@ struct loop::impl {
       restore_signal_ = had;
     }
     owned_fd input;
-    if (auto e = make_pair(input, output); e != error::none)
+    if (auto e = make_pair(input, output); e != error::none) {
       return e;
+    }
     interrupt.assign(input.fd);
     input.fd = -1;
     // Use the very same handlers at creation and in normal operation.
@@ -451,8 +452,9 @@ struct loop::impl {
     io.run();
     io.restart();
     interrupt.async_wait(descriptor::wait_read, bound(helper));
-    if (auto e = make_pair(input, send_end); e != error::none)
+    if (auto e = make_pair(input, send_end); e != error::none) {
       return e;
+    }
     bell().stream->assign(input.fd);
     input.fd = -1;
     listen();
@@ -780,26 +782,30 @@ auto loop::remove(handle key) noexcept -> error {
 }
 
 auto loop::follow(void *page, unsigned long long &flag) noexcept -> subscription {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return {e};
+  }
   return state_->followers.follow(page, flag);
 }
 auto loop::cancel(follower key) noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   return state_->followers.cancel(key, false);
 }
 auto loop::end(follower key) noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   return state_->followers.cancel(key, true);
 }
 auto loop::writer() const noexcept -> int {
   return ready() == error::none ? state_->send_end.fd : -1;
 }
 auto loop::replace_bell(int fd) noexcept -> error {
-  if (auto e = ready(); e != error::none)
+  if (auto e = ready(); e != error::none) {
     return e;
+  }
   return state_->install_bell(fd);
 }
 void loop::bell_source::start(completion &next) const noexcept {

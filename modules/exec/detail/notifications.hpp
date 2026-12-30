@@ -38,8 +38,9 @@ struct worker {
   auto start(loop::helper_source s, completion &next) noexcept -> error {
     if (!s.function)
       return error::bad_handle;
-    if (auto e = slot.arm(next); e != error::none)
+    if (auto e = slot.arm(next); e != error::none) {
       return e;
+    }
     function = s.function;
     context = s.context;
     state.store(submitted, std::memory_order_release);
@@ -122,8 +123,9 @@ struct follower_list {
     auto *item = get(s.who);
     if (!item || !(s.stamp & number) || !s.changed)
       return error::bad_handle;
-    if (auto e = item->slot.arm(op); e != error::none)
+    if (auto e = item->slot.arm(op); e != error::none) {
       return e;
+    }
     auto ticket = item->slot.ticket();
     auto expected = s.stamp & ~number;
     if (s.stamp <= item->stamp ||
