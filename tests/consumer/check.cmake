@@ -579,7 +579,13 @@ if(NOT _rc EQUAL 0)
 endif()
 set(_expected_tests "installed-${_component}")
 if(_component STREQUAL "exec")
-  list(APPEND _expected_tests installed-exec-module cpp-core-exec-tests cpp-core-loop-tests)
+  list(
+    APPEND _expected_tests
+    installed-exec-module
+    cpp-core-exec-tests
+    cpp-core-wake-tests
+    cpp-core-loop-tests
+  )
 endif()
 foreach(_test IN LISTS _expected_tests)
   _require_passed("${_test}" "${_out}")
