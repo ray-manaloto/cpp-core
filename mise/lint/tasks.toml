@@ -3,6 +3,9 @@
 [cpp_analyze]
 alias = "cpp:analyze"
 description = "Build and test p2996-mixed-debug, then analyze logging and exec with the shared clang-tidy profile"
+env.VCPKG_ROOT = "{{ get_env(name='VCPKG_ROOT', default='') }}"
+env.MISE_AUTO_INSTALL = "0"
+env.MISE_NOT_FOUND_AUTO_INSTALL = "0"
 run = "hk run cpp-analyze --all"
 
 [lint_cpp]
