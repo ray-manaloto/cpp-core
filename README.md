@@ -143,7 +143,8 @@ tracks the affected units and reproduction steps.
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
-`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
+`cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-address-debug` and
+`p2996-address-debug` workflows build it with `CPP_CORE_EXEC_ADDRESS_WAIT=ON`. The `gcc16-mixed-debug` and
 `p2996-mixed-debug` workflows build both. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each

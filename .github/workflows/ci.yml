@@ -151,6 +151,7 @@ jobs:
         run: |
           python3 -I -B mise/ci/debug.py --preset "$PRESET"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
       - name: Check the logging and exec header ceilings for this compiler
         run: python3 -I -B scripts/measure.py --header-ceilings
