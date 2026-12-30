@@ -7,6 +7,10 @@
   "dependencies": ["ut"],
   "default-features": ["logging"],
   "features": {
+    "threads": {
+      "description": "Thread startup configuration",
+      "dependencies": ["glaze"]
+    },
     "logging": {
       "description": "Logging and the string catalog",
       "dependencies": ["intel-cib", "quill"]

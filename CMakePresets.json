@@ -20,12 +20,12 @@
     {
       "name": "gcc16-mixed-debug",
       "inherits": "gcc16-debug",
-      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec" }
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
     },
     {
       "name": "p2996-mixed-debug",
       "inherits": "p2996-debug",
-      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec" }
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
     }
   ],
   "buildPresets": [

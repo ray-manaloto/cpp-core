@@ -1,6 +1,18 @@
 # The tests. They use ut (https://github.com/stephenberry/ut), the same way glaze does.
 find_package(ut CONFIG REQUIRED)
 
+if(TARGET cpp-core::threads)
+  add_executable(cpp-core-threads-tests threads_test.cpp)
+  target_compile_options(cpp-core-threads-tests PRIVATE -fno-exceptions)
+  target_link_libraries(cpp-core-threads-tests PRIVATE cpp-core::threads ut::ut)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(_fn pthread_getname_np pthread_setname_np sched_getaffinity sched_setaffinity)
+      target_link_options(cpp-core-threads-tests PRIVATE "LINKER:--wrap=${_fn}")
+    endforeach()
+  endif()
+  add_test(NAME cpp-core-threads-tests COMMAND cpp-core-threads-tests)
+endif()
+
 if(TARGET cpp-core::exec)
   add_executable(cpp-core-exec-tests exec_test.cpp)
   target_link_libraries(cpp-core-exec-tests PRIVATE cpp-core::exec ut::ut)

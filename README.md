@@ -65,6 +65,7 @@ and it is deliberately conservative about what enters the module interface.
 |------|------------|
 | `modules/logging/` | The `com.rsm.logging` module: the logging library's public interface. |
 | `modules/exec/` | The `com.rsm.exec` module and its stdexec sender adapter. |
+| `modules/threads/` | The `com.rsm.threads` module for configuring the calling thread. |
 | `include/cpp-core/logging/` | The headers that the module's implementation and the cib path share. |
 | `src/` | The application: the CIB demo (`app.cpp`), the reflection demo (`reflection_demo.cpp`) and the quill logger (`logging/quill_logger.cpp`). |
 | `tests/` | The tests, written with [ut](https://github.com/stephenberry/ut). |
@@ -102,7 +103,7 @@ See [Architecture Bundle → Dependency Graph](./okf-bundles/architecture/04-dep
 
 ### Static analysis
 
-Run `mise run cpp:analyze` to build and test logging and exec with `p2996-mixed-debug`.
+Run `mise run cpp:analyze` to build and test all components with `p2996-mixed-debug`.
 The driver verifies the compilation database against the CMake File API, then runs
 the shared hk-config profile with the fork's `clang-tidy`. It checks each project
 translation unit, including the assembled logging module and generated catalog.
@@ -111,11 +112,32 @@ units before failing the command. The compiler-free `hk check` stays separate.
 The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
 tracks the affected units and reproduction steps.
 
+### Thread startup
+
+Select `-DCPP_CORE_COMPONENTS=threads` or use a mixed preset. After installation, request
+`find_package(cpp-core CONFIG REQUIRED COMPONENTS threads)`, link `cpp-core::threads`
+and `import com.rsm.threads;`. Glaze is private to the implementation.
+
+Call `com::rsm::threads::configuration::load` once with a path to a JSON array such as
+`[{"name":"reader"},{"name":"writer","core":2}]`. It checks every profile. A failed
+load leaves the configuration empty. Before launching workers, call `check(name)`
+for each required name. Each worker calls `apply(name)` before logging. Check
+`.failure` against `error::none` on both load and apply. Keep the configuration alive
+and unchanged until the workers finish.
+
+Names must be unique, nonempty and free of NUL bytes. Linux allows 15 bytes, macOS 63.
+On Linux, `core` is a logical CPU in the calling thread's allowed mask, checked at
+load and again at apply. Omitting it preserves affinity. macOS returns
+`error::unsupported` for any fixed core. Call `com::rsm::threads::current()` on the
+worker to read its OS name and single allowed CPU (`-1` when unpinned or unsupported).
+A nonzero `native` indicates a read error. If an OS change fails, check the returned
+native error. `error::restore_failed` means rollback itself failed.
+
 ### Execution
 
 The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-debug` or
 `cmake --workflow --preset p2996-exec-debug` for `exec` alone. The `gcc16-mixed-debug` and
-`p2996-mixed-debug` workflows build both. Run `mise run audit:package gcc16-mixed-debug` or
+`p2996-mixed-debug` workflows build all three. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
 component in its own build directory. Each compiler checks the separate header ceilings
