@@ -20,6 +20,10 @@ void notify_signal(int number) noexcept {
   }
   errno = saved;
 }
+#elif defined(__APPLE__)
+// kqueue delivers the notification. Ignoring SIGCHLD would also discard
+// the exit status before the caller can wait for its child.
+void notify_signal([[maybe_unused]] int number) noexcept {}
 #endif
 
 // Dispatch one kernel event at a time. User code can detach a handle, close
@@ -109,11 +113,9 @@ struct kernel {
     if (signal_source.fd < 0 || !set(signal_source.fd, index, 0, read))
       return io_error();
     signal_targets[value].store({::getpid(), signal_source.fd});
+#endif
     action.sa_handler = notify_signal;
     action.sa_flags = SA_RESTART;
-#elif defined(__APPLE__)
-    action.sa_handler = SIG_IGN;
-#endif
     if (::sigaction(value, &action, nullptr)) return error::bad_handle;
 #ifdef __APPLE__
     struct kevent change{};

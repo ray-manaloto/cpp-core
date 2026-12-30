@@ -552,6 +552,29 @@ suite loop_tests = [] {
     reactor.close();
   };
 
+  "watching SIGCHLD preserves the child status for waitpid"_test = [] {
+    sigset_t mask{}, prior{};
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGCHLD) ||
+        ::pthread_sigmask(SIG_BLOCK, &mask, &prior))
+      std::abort();
+    loop reactor({.signal = SIGCHLD});
+    if (reactor.status() != error::none ||
+        ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr))
+      std::abort();
+    pending hint(reactor.signal());
+    auto child = spawn();
+    if (!child) _exit(23);
+    int status{};
+    pid_t result;
+    do {
+      result = ::waitpid(child, &status, 0);
+    } while (result < 0 && errno == EINTR);
+    expect(result == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
+    expect(reactor.poll() == error::none && hint.ended());
+    reactor.close();
+    if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
+  };
+
   "a child that exited before registration stays available to waitpid"_test =
       [] {
         auto child = spawn();
