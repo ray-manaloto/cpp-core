@@ -318,7 +318,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "debug": "logging",
         "exec-debug": "exec",
         "address-debug": "exec",
-        "mixed-debug": "logging;exec",
+        "mixed-debug": "logging;exec;threads",
     }
     if family not in {"gcc16", "p2996"} or variant not in components:
         raise ValueError(f"unsupported debug preset {preset}")

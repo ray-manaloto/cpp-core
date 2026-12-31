@@ -1,6 +1,18 @@
 # The tests. They use ut (https://github.com/stephenberry/ut), the same way glaze does.
 find_package(ut CONFIG REQUIRED)
 
+if(TARGET cpp-core::threads)
+  add_executable(cpp-core-threads-tests threads_test.cpp)
+  target_compile_options(cpp-core-threads-tests PRIVATE -fno-exceptions)
+  target_link_libraries(cpp-core-threads-tests PRIVATE cpp-core::threads ut::ut)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(_fn pthread_getname_np pthread_setname_np sched_getaffinity sched_setaffinity)
+      target_link_options(cpp-core-threads-tests PRIVATE "LINKER:--wrap=${_fn}")
+    endforeach()
+  endif()
+  add_test(NAME cpp-core-threads-tests COMMAND cpp-core-threads-tests)
+endif()
+
 if(TARGET cpp-core::exec)
   add_executable(cpp-core-exec-tests exec_test.cpp)
   target_link_libraries(cpp-core-exec-tests PRIVATE cpp-core::exec ut::ut)
@@ -46,8 +58,60 @@ if(TARGET cpp-core::exec)
     endforeach()
   endif()
 
+  # exec/wakes.hpp alone and first. Without a wake some of the other loop cases hang, and their time
+  # limit would hide which wake was lost. The count also fails if a name here matches no case.
+  set(
+    _wakes
+    "a job that ends while the owner sleeps in close releases it"
+    "a job that ends while the owner sleeps in the loop wakes it"
+    "a job wakes the sleeping helper"
+    "a stop from another thread wakes the sleeping owner"
+    "a publisher's bell wakes the sleeping owner"
+    "a signal wakes the sleeping owner"
+    "a child that exits wakes the sleeping owner"
+  )
+  list(LENGTH _wakes _count)
+  list(JOIN _wakes "," _wakes)
+  add_test(NAME cpp-core-wake-tests COMMAND cpp-core-loop-tests)
+  set_tests_properties(
+    cpp-core-wake-tests
+    PROPERTIES
+      ENVIRONMENT "UT_RUN=[${_wakes}]"
+      PASS_REGULAR_EXPRESSION "tests: ${_count} [(]${_count} passed, 0 failed"
+      TIMEOUT 40
+  )
+
   add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
   set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
+
+  # The two files with a notification fence, compiled again with a header that reports each fence.
+  # The linker then has no need for the library's own copies. An installed package has no sources.
+  if(TARGET cpp-core-exec)
+    set(
+      _fenced
+      ${PROJECT_SOURCE_DIR}/modules/exec/bell.cpp
+      ${PROJECT_SOURCE_DIR}/modules/exec/loop.cpp
+    )
+    add_executable(cpp-core-fence-tests fence_test.cpp ${_fenced})
+    target_link_libraries(cpp-core-fence-tests PRIVATE cpp-core::exec ut::ut)
+    target_include_directories(cpp-core-fence-tests BEFORE PRIVATE exec/fences)
+    foreach(_source IN LISTS _fenced)
+      get_source_file_property(
+        _definitions
+        ${_source}
+        TARGET_DIRECTORY cpp-core-exec
+        COMPILE_DEFINITIONS
+      )
+      if(_definitions)
+        set_source_files_properties(${_source} PROPERTIES COMPILE_DEFINITIONS "${_definitions}")
+      endif()
+    endforeach()
+    if(NOT CPP_CORE_EXEC_NATIVE)
+      find_package(boost_asio CONFIG REQUIRED)
+      target_link_libraries(cpp-core-fence-tests PRIVATE Boost::asio)
+    endif()
+    add_test(NAME cpp-core-fence-tests COMMAND cpp-core-fence-tests)
+  endif()
 endif()
 
 if(NOT TARGET cpp-core-logging)

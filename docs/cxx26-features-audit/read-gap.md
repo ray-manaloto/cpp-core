@@ -385,13 +385,13 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/loop_test.cpp:999-1122` | Kernel failure cases | A drained hint leaves the wait pending. A change after the read reaches the next wait and a hard read failure ends it. Refused registration leaves the pool reusable. A wake after each read tests the callback bound across eight rearming timers. A single wake can return without calling a receiver and a ready socket still gets service. Interrupted probes and wakes retry. |
 | `tests/loop_test.cpp:1123-1144` | Early event | Readiness survives a change between the probe and registration with a large capture. |
 | `tests/loop_test.cpp:1145-1181` | Directory burst | Eighty create and delete pairs exercise multiple reads. Removal at the end of the batch takes precedence. Rearming after a surviving burst waits for a fresh change. |
-| `tests/loop_test.cpp:1182-1230` | Watch loss and unsupported descriptors | Losing the watched directory reports an error. A worker requests stop while the owner dispatches. A pollable descriptor can still fail registration. |
-| `tests/loop_test.cpp:1231-1295` | Allocation limits | Eight reads and eight timers start in a handler. A thousand registrations turn over. Each undersized place fails at startup. |
-| `tests/loop_test.cpp:1296-1390` | Descriptor lifetime | The child uses the ninth free descriptor to set its soft limit. It checks failure with eight free places and success with nine, without closing inherited descriptors. The Linux tests inject access failures and resource exhaustion partway through the reserve. Late stops cannot reach a recycled descriptor, and closing preserves borrowed handles. |
-| `tests/loop_test.cpp:1391-1461` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
-| `tests/loop_test.cpp:1462-1513` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
-| `tests/loop_test.cpp:1514-1559` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
-| `tests/loop_test.cpp:1560-1710` | Held-directory removal, signal restoration, and fail-closed paths | A held directory reports removal before the safety timer. Close and failed startup restore a custom signal action and allow another owner. Linux covers failure to launch the helper. Closing cancels the wait without raising the signal again. The root directory remains valid. Invalid resolved paths fail closed. |
+| `tests/loop_test.cpp:1182-1218` | Watch loss and unsupported descriptors | Losing the watched directory reports an error. A pollable descriptor can still fail registration. |
+| `tests/loop_test.cpp:1219-1283` | Allocation limits | Eight reads and eight timers start in a handler. A thousand registrations turn over. Each undersized place fails at startup. |
+| `tests/loop_test.cpp:1284-1378` | Descriptor lifetime | The child uses the ninth free descriptor to set its soft limit. It checks failure with eight free places and success with nine, without closing inherited descriptors. The Linux tests inject access failures and resource exhaustion partway through the reserve. Late stops cannot reach a recycled descriptor, and closing preserves borrowed handles. |
+| `tests/loop_test.cpp:1379-1449` | Exhaustion and cancellation | Tests exercise a zero file limit, a very long delay, closed descriptors and cancellation with a concurrent write. |
+| `tests/loop_test.cpp:1450-1501` | Replacement and deadlines | Tests reuse a descriptor number, switch gateways while a wait retires and advance a test clock through a deadline. |
+| `tests/loop_test.cpp:1502-1548` | Real watches | The test creates and removes a directory entry, then observes the exit of a child that waits for a message. |
+| `tests/loop_test.cpp:1549-1700` | Held-directory removal, signal restoration, and fail-closed paths | A held directory reports removal before the safety timer. Close and failed startup restore a custom signal action and allow another owner. Linux covers failure to launch the helper. Closing cancels the wait without raising the signal again. The root directory remains valid. Invalid resolved paths fail closed. |
 | `tests/exec/notifications.hpp:1-59` | Shared fixtures and cancellation | The page stores a `std::uint64_t` flag. A stopped receiver in the first sweep satisfies a blocking dispatch without consuming an unrelated timer. |
 | `tests/exec/notifications.hpp:60-142` | Draining and lifetime | A queued batch wakes a receiver once. An unconnected socket cannot replace the bell. Stale stamps and old keys leave later registrations intact. |
 | `tests/exec/notifications.hpp:143-217` | Shutdown and setup faults | A callback can close with pending work. The helper keeps its context until return. Failing to create the second socket pair or launch the helper releases the descriptors. |
@@ -407,9 +407,13 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/exec/protocol.hpp:245-317` | Lifetime and independent progress | A stale page fails the pass. A second source needs only two counters. With the default broken-pipe action a publisher survives a closed peer and wakes the next one. |
 | `tests/exec/address.hpp:1-82` | Cross-process wake | A shared mapping keeps the wait word, a neighbor and a lifetime apart. A publisher changes the value and pauses or exits. The other process must wake a parked child before the timeout. |
 | `tests/exec/address.hpp:83-136` | Selection and release | On macOS the test looks up both API symbols independently. An unavailable implementation leaves the callback and word untouched. The enabled path checks before parking, bounds the sleep, rejects invalid inputs and makes no heap request. |
-| `tests/exec/address.hpp:137-156` | Registration race | The reader rejects a second waiter and handles a wake before the kernel comparison. |
-| `tests/exec/address.hpp:157-183` | Transient page fault | A child removes and restores access after arming. A recheck or timeout leaves the word ready for a second timed wait. |
-| `tests/exec/address.hpp:184-191` | Writer loss | The reader wakes after the first publisher pauses or exits. |
+| `tests/exec/address.hpp:137-160` | Registration race | The reader rejects a second waiter and handles a wake before the kernel comparison. The word stays taken after that wake until the reader resets it. |
+| `tests/exec/address.hpp:161-187` | Transient page fault | A child removes and restores access after arming. A recheck or timeout leaves the word ready for a second timed wait. |
+| `tests/exec/address.hpp:188-195` | Writer loss | The reader wakes after the first publisher pauses or exits. |
+| `tests/exec/wakes.hpp:1-105` | Sleeping reader | The notice waits until the kernel shows the reader blocked. Linux names the call. macOS compares processor time between samples. Each case runs in a child with an alarm, so a lost wake fails the check without a hang. |
+| `tests/exec/wakes.hpp:106-239` | Wakes of a sleeping owner | A finished job, a stop, a bell, a signal and a child exit each wake the owner in the loop. A finished job also releases `close()`, and a new job wakes the helper. |
+| `tests/exec/fences/atomic:1-8` | Fence report | One test target finds this header before the standard one. Each fence reports its order and still runs. |
+| `tests/fence_test.cpp:1-81` | Position of both fences | The library's own files are compiled again. A full fence must see the armed flag before the second look, and must precede the publisher's first lookup. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 
@@ -420,6 +424,24 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/realtime.cpp:15-23` | The second nonblocking function allocates a byte and frees it. | The volatile pointer keeps the allocation observable. The separate control requires a RealtimeSanitizer diagnostic naming `malloc`. |
 | `tests/realtime.cpp:24-29` | The control argument selects the allocation path before normal setup. | An uninstrumented binary returning 1 produces no matching diagnostic and fails the CTest control. |
 | `tests/realtime.cpp:30-37` | The ut case sets up the backend, selects the warning level and checks the value returned. | The comparison and test harness run outside the nonblocking function. The value check also catches a stale level. |
+
+### 11.5 Thread startup
+
+| Lines | What they say | What the reading found |
+|---|---|---|
+| `modules/threads/threads.cppm:1-31` | Status and observed state | The interface uses built-in types. A native error distinguishes a failed read from an unconstrained CPU. |
+| `modules/threads/threads.cppm:32-49` | Configuration lifetime | One noncopyable owner outlives the workers. Checking and applying a profile only read the table. |
+| `modules/threads/threads.cpp:1-46` | Private Glaze reader | Typed fields distinguish omissions from nulls and reject duplicates. The reader checks UTF-8 and trailing input. |
+| `modules/threads/threads.cpp:47-67` | Platform limits | Linux checks the index before reading a mask bit. Darwin rejects fixed cores. |
+| `modules/threads/threads.cpp:68-104` | Load and preflight | A failed reload clears the old entries. The table owns each validated name after the file closes. |
+| `modules/threads/threads.cpp:105-136` | Apply a profile | The caller rechecks its own mask. If pinning fails, it attempts to restore its previous name and reports a failed restoration. |
+| `modules/threads/threads.cpp:137-151` | Read back state | A Linux mask identifies a core only if exactly one bit is set. Both platforms read the native name. |
+| `tests/threads_test.cpp:1-52` | System call controls | The Linux linker wrappers inject a failure only on the worker that selects it. |
+| `tests/threads_test.cpp:53-90` | File lifetime and invalid profiles | Temporary input is gone before workers start. Malformed files cannot activate even a valid first row. |
+| `tests/threads_test.cpp:91-124` | Independent callers | Two workers share a configuration and separately check their names. Reloading malformed input invalidates the table. |
+| `tests/threads_test.cpp:125-148` | Linux affinity | The worker checks its actual mask and attempts to select a different CPU from within that mask. |
+| `tests/threads_test.cpp:149-171` | Linux errors | Reads, writes and rollback fail independently, including permission denial. |
+| `tests/threads_test.cpp:172-181` | Darwin affinity | The test expects an explicit unsupported result for a fixed CPU. |
 
 ## 12. What the pass changed in the other parts
 
