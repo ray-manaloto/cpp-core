@@ -296,11 +296,12 @@ enum class delivery { sent, full, failed, not_known };
 [[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
 
 // Ring the datagram socket bound to path. One unconnected local datagram
-// sender serves any number of readers, from one thread at a time.
-// full comes from this reader, which then holds a wake. not_known means that
-// the sender's own buffer is full of rings nobody has read, and says nothing
-// about this reader. One reader that hangs can cause that for all of them, for
-// as long as it hangs. Ring again through a new socket.
+// sender serves any number of readers, from one thread at a time. A socket of
+// another kind can ring its own peer instead and still return sent.
+// full comes from this reader, which then holds a wake. not_known says nothing
+// about this reader: the sender's own buffer is full of rings nobody has read,
+// or its size could not be read. One reader that hangs can cause that for all
+// of them, for as long as it hangs. Ring again through a new socket.
 // A removed path fails even while its reader lives.
 [[nodiscard]] auto ring_path(int sender, char const* path,
                              unsigned retries = 3) noexcept -> delivery;

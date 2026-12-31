@@ -1,6 +1,7 @@
 #pragma once
 
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/un.h>
 
 #ifdef CPP_CORE_WRAP_CALLS
@@ -25,7 +26,8 @@ int __wrap_getsockopt(int fd, int level, int name, void* value,
 int __wrap_ioctl(int fd, unsigned long request, ...) {  // NOLINT(runtime/int)
   va_list args;
   va_start(args, request);
-  void* const value = va_arg(args, void*);
+  // Every call in this program passes a pointer to int.
+  int* const value = va_arg(args, int*);
   va_end(args);
   if (refuse_unread && request == TIOCOUTQ) {
     errno = ENOMEM;
@@ -123,6 +125,22 @@ suite rings_by_path = [] {
     expect(a.unread() == 1 && b.unread() == 1);
   };
 
+  "a ring by path needs no free handle"_test = [] {
+    folder where;
+    named_reader reader(where, "reader");
+    datagram sender;
+    rlimit old{};
+    expect(!::getrlimit(RLIMIT_NOFILE, &old));
+    rlimit none = old;
+    none.rlim_cur = 0;
+    expect(!::setrlimit(RLIMIT_NOFILE, &none));
+    int const extra = ::dup(sender.fd);
+    auto const got = bell::ring_path(sender.fd, reader.path);
+    expect(!::setrlimit(RLIMIT_NOFILE, &old));
+    expect(extra == -1 && got == bell::delivery::sent);
+    expect(reader.unread() == 1);
+  };
+
   "a full named reader already holds a wake"_test = [] {
     folder where;
     named_reader hung(where, "hung"), live(where, "live");
@@ -141,15 +159,17 @@ suite rings_by_path = [] {
   };
 
   "a full connected datagram reader already holds a wake"_test = [] {
-    int fd[2];
+    int fd[2], other[2];
     expect(!::socketpair(AF_UNIX, SOCK_DGRAM, 0, fd));
+    expect(!::socketpair(AF_UNIX, SOCK_DGRAM, 0, other));
     expect(!::fcntl(fd[1], F_SETFL, O_NONBLOCK));
+    expect(!::fcntl(other[1], F_SETFL, O_NONBLOCK));
     auto got = bell::delivery::sent;
     for (unsigned i = 0; i < 65536 && got == bell::delivery::sent; ++i)
       got = bell::ring(fd[1]);
     expect(got == bell::delivery::full);
-    ::close(fd[0]);
-    ::close(fd[1]);
+    expect(bell::ring(other[1]) == bell::delivery::sent);
+    for (int const end : {fd[0], fd[1], other[0], other[1]}) ::close(end);
   };
 
 #ifdef __linux__
@@ -240,12 +260,13 @@ suite rings_by_path = [] {
   };
 
   "a blocking sender never waits for a reader"_test = [] {
+    // The parent owns the name, so a child that hangs leaves nothing behind.
+    folder where;
+    named_reader hung(where, "hung");
     auto child = spawn();
     if (!child) {
       if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(1);
       ::alarm(3);
-      folder where;
-      named_reader hung(where, "hung");
       if (!fill_reader(hung.path)) _exit(2);
       datagram sender;
       int const flags = ::fcntl(sender.fd, F_GETFL);
@@ -256,9 +277,6 @@ suite rings_by_path = [] {
 #else
       bool const ok = got == bell::delivery::full;
 #endif
-      hung.shut();
-      ::unlink(hung.path);
-      ::rmdir(where.name);
       _exit(ok ? 0 : 4);
     }
     int status{};
