@@ -99,6 +99,9 @@ is never called.
 
 ### The audit's own coverage, at two depths
 
+**This section describes how it was until 31 December 2026.** The script no longer counts what has been
+read, the floor is gone, and nothing reports a new file that nobody has read.
+
 The library is **1,415 source lines**.
 
 | | lines | share |
