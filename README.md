@@ -181,9 +181,8 @@ The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-d
 `p2996-mixed-debug` workflows build all three components. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
-component in its own build directory. Each compiler checks the separate header ceilings
-in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
-identify which library supplied the new headers and which feature uses them.
+component in its own build directory. CI prints how many third-party headers
+each build reaches with each compiler. The count is information and has no limit.
 
 After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
 `cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.
@@ -247,8 +246,10 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
   A successful read then calls for a rescan. If identity cannot be confirmed,
   the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
-  timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
-  `poll()` after advancing it. If cancellation wins after the loop dequeues a
+  timer. Both count only the time that the computer is awake, on Linux and macOS.
+  Setting the system clock does not move them. Set `capacity::clock_ms` to a
+  monotonic millisecond clock for tests and call `poll()` after advancing it.
+  If cancellation wins after the loop dequeues a
   signal or directory change, the next wait receives that notification.
 - Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
   disables signal waits. A second loop requesting the same signal reports
