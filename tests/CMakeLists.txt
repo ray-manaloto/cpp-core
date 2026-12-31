@@ -6,7 +6,16 @@ if(TARGET cpp-core::threads)
   target_compile_options(cpp-core-threads-tests PRIVATE -fno-exceptions)
   target_link_libraries(cpp-core-threads-tests PRIVATE cpp-core::threads ut::ut)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    foreach(_fn pthread_getname_np pthread_setname_np sched_getaffinity sched_setaffinity)
+    foreach(
+      _fn
+      pthread_getname_np
+      pthread_setname_np
+      pthread_setschedparam
+      sched_getaffinity
+      sched_getparam
+      sched_getscheduler
+      sched_setaffinity
+    )
       target_link_options(cpp-core-threads-tests PRIVATE "LINKER:--wrap=${_fn}")
     endforeach()
   endif()

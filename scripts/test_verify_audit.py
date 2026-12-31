@@ -852,7 +852,11 @@ def check_measure_invariants() -> list[str]:
                     )
                 )
             (tree / "unit.ddi.d").write_text(
-                " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(count))
+                " ".join(
+                    # lib/0.h and lib/0.hpp are two headers.
+                    f"vcpkg_installed/t/include/lib/{i // 2}{'.hpp' if i % 2 else '.h'}"
+                    for i in range(count)
+                )
             )
         for component, counts in (("logging", [2, 2]), ("exec", [3, 4, 6])):
             trees = measure.reached_headers(component)
