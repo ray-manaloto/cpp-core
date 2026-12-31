@@ -146,9 +146,16 @@ auto undo(settings const&, previous const& was) -> int {
   int first{};
   if (was.scheduled)
     first = ::pthread_setschedparam(::pthread_self(), was.policy, &was.param);
-  if (was.moved && ::sched_setaffinity(0, sizeof was.mask, &was.mask) != 0 &&
-      !first)
-    first = errno;
+  if (was.moved) {
+    cpu_set_t now{};
+    int rc{};
+    if (::sched_setaffinity(0, sizeof was.mask, &was.mask) != 0 ||
+        ::sched_getaffinity(0, sizeof now, &now) != 0)
+      rc = errno;
+    else if (!CPU_EQUAL(&was.mask, &now))
+      rc = EINVAL;  // The kernel leaves out cores that are no longer allowed.
+    if (!first) first = rc;
+  }
   return first;
 }
 #elif defined(__APPLE__)
@@ -278,7 +285,9 @@ auto undo(settings const& s, previous const& was) -> int {
         reinterpret_cast<thread_policy_t>(&mode), THREAD_EXTENDED_POLICY_COUNT);
   }
   // A budget takes the QoS class away for good, and this then says so.
-  if (!was.time.computation && was.quality != QOS_CLASS_UNSPECIFIED) {
+  // Nor can a thread go back to having no class (EINVAL).
+  if (!was.time.computation && (was.quality != QOS_CLASS_UNSPECIFIED ||
+                                s.quality != QOS_CLASS_UNSPECIFIED)) {
     auto const rc = ::pthread_set_qos_class_self_np(was.quality, was.relative);
     if (!first) first = rc;
   }
