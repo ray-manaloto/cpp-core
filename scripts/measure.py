@@ -121,18 +121,21 @@ def unit_test_files() -> list[Path]:
 
 
 EXPORTED_FUNCTION = re.compile(r"(?:\[\[nodiscard\]\] )?auto (\w+)\(")
-NOT_A_FUNCTION = re.compile(r"(?:enum|class|struct|template) [^()]*$|\};?$")
-# In a type: a line that declares a member function or opens a nested type.
-# consteval members run in the compiler, so no test can call them.
-MEMBER = re.compile(r"  (?!consteval )\S.*(?:\(|\{$)")
+NOT_A_FUNCTION = re.compile(
+    r"(?:enum class \w+ : [\w ]+|class \w+|struct \w+) \{$|template <[^()]*$|\};?$"
+)
+# In a type: data, enum values and a consteval constructor, which has no name to look for.
+NOT_A_MEMBER_FUNCTION = re.compile(
+    r"  (?:[\w:*<> ]+ \w+(?: = \w+)?;|\w+ = \w+,|\})$|  (?:consteval \w+\(|template <[^()]*$)"
+)
 
 
 def exported_functions(text: str) -> list[str]:
     """The functions in the exported namespace of the module interface.
 
     clang-format puts each declaration at the start of a line and indents the rest of it.
-    A line start that is neither a type nor `auto name(` is an error, and so is a member
-    function, so that neither goes unnoticed. Extend the patterns when one is needed.
+    Only the forms in the patterns above are accepted. Every other line start, also in an
+    exported type, is an error. Extend a pattern when another form is needed.
     """
     lines = [
         line for line in text.splitlines() if re.match(r"\s*(?:[^\s/]|/[^/])", line)
@@ -143,7 +146,8 @@ def exported_functions(text: str) -> list[str]:
     names, in_type = set(), False
     for line in lines[exports[0] + 1 :]:
         if line[0].isspace():
-            if in_type and MEMBER.match(line):
+            member = in_type and re.match(r"  \S", line)
+            if member and not NOT_A_MEMBER_FUNCTION.match(line):
                 raise SystemExit(
                     f"cannot tell whether a test calls this member: {line}"
                 )

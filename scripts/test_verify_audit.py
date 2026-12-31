@@ -950,6 +950,10 @@ def check_measure_invariants() -> list[str]:
                 "struct other {\n  friend void probe(other);\n};",
                 "struct other {\n  static auto probe() -> int;\n};",
                 "struct other {\n  struct inner {\n    auto probe() -> int;\n  };\n};",
+                "struct other {\n  struct inner {  // text\n    auto probe() -> int;\n  };\n};",
+                "struct other {\n  using detail::base::probe;\n};",
+                "struct other {\n  consteval auto probe() -> int { return 1; }\n};",
+                "struct other : detail::base {\n};",
             )
         ),
     ):
