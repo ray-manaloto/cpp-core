@@ -2,6 +2,7 @@ module;
 #include <pthread.h>
 
 #include <cerrno>
+#include <functional>
 #include <glaze/core/custom.hpp>
 #include <glaze/json/read.hpp>
 #include <map>

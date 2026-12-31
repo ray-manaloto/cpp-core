@@ -1,6 +1,8 @@
 #pragma once
 
 #ifdef CPP_CORE_WRAP_CALLS
+#include <atomic>
+
 namespace {
 thread_local unsigned interrupt_sends{}, send_calls{};
 thread_local std::uint64_t* rearm_during_send{};

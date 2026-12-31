@@ -36,8 +36,8 @@
 
 #include <cpp-core/logging/quill_logger.hpp>
 #include <cstdint>
-#include <log/log.hpp>
-#include <log/module.hpp>
+#include <log/log.hpp>     // IWYU pragma: export
+#include <log/module.hpp>  // IWYU pragma: export
 #include <log_binary/catalog/catalog.hpp>
 #include <stdx/ct_string.hpp>
 #include <stdx/type_traits.hpp>

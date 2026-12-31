@@ -5,6 +5,8 @@
 #include <dlfcn.h>
 #endif
 
+#include <atomic>
+
 namespace {
 namespace address = io::address;
 using address::wait_result;

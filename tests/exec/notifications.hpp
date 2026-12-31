@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 // These cases use the loop suite's receivers, fault injection and allocation
 // monitor.
 namespace {
