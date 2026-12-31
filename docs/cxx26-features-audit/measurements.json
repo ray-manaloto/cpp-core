@@ -40,10 +40,10 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 7940,
+    "library_lines_cited_specifically": 7978,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 7940,
-    "library_source_lines": 7940,
+    "library_lines_seen": 7978,
+    "library_source_lines": 7978,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
@@ -187,7 +187,7 @@
       },
       "ports/README.md": {
         "cited_lines": 0,
-        "source_lines": 44,
+        "source_lines": 52,
         "whole_file_cited": true
       },
       "ports/intel-cib/portfile.cmake": {
@@ -237,7 +237,7 @@
       },
       "tests/CMakeLists.txt": {
         "cited_lines": 1,
-        "source_lines": 180,
+        "source_lines": 184,
         "whole_file_cited": true
       },
       "tests/consumer/installed_exec.cpp": {
@@ -296,8 +296,8 @@
         "whole_file_cited": true
       },
       "tests/loop_test.cpp": {
-        "cited_lines": 1700,
-        "source_lines": 1700,
+        "cited_lines": 1738,
+        "source_lines": 1738,
         "whole_file_cited": false
       },
       "tests/realtime.cpp": {
@@ -529,9 +529,9 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 3633,
-    "all_test_to_production_ratio": 1.153,
-    "code_lines": 6681,
+    "all_test_lines": 3666,
+    "all_test_to_production_ratio": 1.164,
+    "code_lines": 6714,
     "consumer_test_files": 2,
     "consumer_test_lines": 102,
     "consumer_test_per_file": {
@@ -571,14 +571,14 @@
       "tests/exec_test.cpp": 151,
       "tests/fence_test.cpp": 67,
       "tests/logging_test.cpp": 126,
-      "tests/loop_test.cpp": 1606,
+      "tests/loop_test.cpp": 1639,
       "tests/realtime.cpp": 26,
       "tests/threads_test.cpp": 168
     },
     "production_code_lines": 3150,
     "test_files": 12,
-    "test_lines": 3531,
-    "test_to_library_ratio": 0.529
+    "test_lines": 3564,
+    "test_to_library_ratio": 0.531
   },
   "macros": {
     "cib_call_site_list": [

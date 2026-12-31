@@ -1,0 +1,177 @@
+diff --git a/include/boost/asio/detail/impl/kqueue_reactor.ipp b/include/boost/asio/detail/impl/kqueue_reactor.ipp
+--- a/include/boost/asio/detail/impl/kqueue_reactor.ipp
++++ b/include/boost/asio/detail/impl/kqueue_reactor.ipp
+@@ -32,7 +32,11 @@
+
+ #include <boost/asio/detail/push_options.hpp>
+
+-#if defined(__NetBSD__) && __NetBSD_Version__ < 999001500
++#if defined(__APPLE__)
++# define BOOST_ASIO_KQUEUE_EV_SET(ev, ident, filt, flags, fflags, data, udata) \
++    EV_SET64(ev, ident, filt, flags, fflags, data, \
++        reinterpret_cast<uint64_t>(static_cast<void*>(udata)), 0, 0)
++#elif defined(__NetBSD__) && __NetBSD_Version__ < 999001500
+ # define BOOST_ASIO_KQUEUE_EV_SET(ev, ident, filt, flags, fflags, data, udata) \
+     EV_SET(ev, ident, filt, flags, fflags, data, \
+       reinterpret_cast<intptr_t>(static_cast<void*>(udata)))
+@@ -46,6 +50,29 @@ namespace asio {
+ BOOST_ASIO_INLINE_NAMESPACE_BEGIN
+ namespace detail {
+
++#if defined(__APPLE__)
++// With a zero timeout and nothing ready, kevent() puts the thread to sleep for
++// a moment. Only kevent64() takes the flag that avoids it. A kqueue accepts
++// only the kind of call that it was first used with.
++typedef struct ::kevent64_s kqueue_event;
++
++inline int kqueue_call(int fd, const kqueue_event* changes, int num_changes,
++    kqueue_event* events, int num_events, const timespec* timeout)
++{
++  const bool poll = timeout && timeout->tv_sec == 0 && timeout->tv_nsec == 0;
++  return ::kevent64(fd, changes, num_changes, events, num_events,
++      poll ? KEVENT_FLAG_IMMEDIATE : 0, timeout);
++}
++#else // defined(__APPLE__)
++typedef struct ::kevent kqueue_event;
++
++inline int kqueue_call(int fd, const kqueue_event* changes, int num_changes,
++    kqueue_event* events, int num_events, const timespec* timeout)
++{
++  return ::kevent(fd, changes, num_changes, events, num_events, timeout);
++}
++#endif // defined(__APPLE__)
++
+ kqueue_reactor::kqueue_reactor(boost::asio::execution_context& ctx)
+   : execution_context_service_base<kqueue_reactor>(ctx),
+     scheduler_(use_service<scheduler>(ctx)),
+@@ -62,10 +89,10 @@ kqueue_reactor::kqueue_reactor(boost::asio::execution_context& ctx)
+         config(ctx).get("reactor", "preallocated_io_objects", 0U),
+         io_locking_, io_locking_spin_count_)
+ {
+-  struct kevent events[1];
++  kqueue_event events[1];
+   BOOST_ASIO_KQUEUE_EV_SET(&events[0], interrupter_.read_descriptor(),
+       EVFILT_READ, EV_ADD, 0, 0, &interrupter_);
+-  if (::kevent(kqueue_fd_, events, 1, 0, 0, 0) == -1)
++  if (kqueue_call(kqueue_fd_, events, 1, 0, 0, 0) == -1)
+   {
+     boost::system::error_code error(errno,
+         boost::asio::error::get_system_category());
+@@ -110,10 +137,10 @@ void kqueue_reactor::notify_fork(
+
+     interrupter_.recreate();
+
+-    struct kevent events[2];
++    kqueue_event events[2];
+     BOOST_ASIO_KQUEUE_EV_SET(&events[0], interrupter_.read_descriptor(),
+         EVFILT_READ, EV_ADD, 0, 0, &interrupter_);
+-    if (::kevent(kqueue_fd_, events, 1, 0, 0, 0) == -1)
++    if (kqueue_call(kqueue_fd_, events, 1, 0, 0, 0) == -1)
+     {
+       boost::system::error_code ec(errno,
+           boost::asio::error::get_system_category());
+@@ -131,7 +158,7 @@ void kqueue_reactor::notify_fork(
+             EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, state);
+         BOOST_ASIO_KQUEUE_EV_SET(&events[1], state->descriptor_,
+             EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, state);
+-        if (::kevent(kqueue_fd_, events, state->num_kevents_, 0, 0, 0) == -1)
++        if (kqueue_call(kqueue_fd_, events, state->num_kevents_, 0, 0, 0) == -1)
+         {
+           boost::system::error_code ec(errno,
+               boost::asio::error::get_system_category());
+@@ -182,10 +209,10 @@ int kqueue_reactor::register_internal_descriptor(
+   descriptor_data->shutdown_ = false;
+   descriptor_data->op_queue_[op_type].push(op);
+
+-  struct kevent events[1];
++  kqueue_event events[1];
+   BOOST_ASIO_KQUEUE_EV_SET(&events[0], descriptor, EVFILT_READ,
+       EV_ADD | EV_CLEAR, 0, 0, descriptor_data);
+-  if (::kevent(kqueue_fd_, events, 1, 0, 0, 0) == -1)
++  if (kqueue_call(kqueue_fd_, events, 1, 0, 0, 0) == -1)
+     return errno;
+
+   return 0;
+@@ -244,12 +271,12 @@ void kqueue_reactor::start_op(int op_type, socket_type descriptor,
+
+       if (descriptor_data->num_kevents_ < num_kevents[op_type])
+       {
+-        struct kevent events[2];
++        kqueue_event events[2];
+         BOOST_ASIO_KQUEUE_EV_SET(&events[0], descriptor, EVFILT_READ,
+             EV_ADD | EV_CLEAR, 0, 0, descriptor_data);
+         BOOST_ASIO_KQUEUE_EV_SET(&events[1], descriptor, EVFILT_WRITE,
+             EV_ADD | EV_CLEAR, 0, 0, descriptor_data);
+-        if (::kevent(kqueue_fd_, events, num_kevents[op_type], 0, 0, 0) != -1)
++        if (kqueue_call(kqueue_fd_, events, num_kevents[op_type], 0, 0, 0) != -1)
+         {
+           descriptor_data->num_kevents_ = num_kevents[op_type];
+         }
+@@ -267,12 +294,12 @@ void kqueue_reactor::start_op(int op_type, socket_type descriptor,
+       if (descriptor_data->num_kevents_ < num_kevents[op_type])
+         descriptor_data->num_kevents_ = num_kevents[op_type];
+
+-      struct kevent events[2];
++      kqueue_event events[2];
+       BOOST_ASIO_KQUEUE_EV_SET(&events[0], descriptor, EVFILT_READ,
+           EV_ADD | EV_CLEAR, 0, 0, descriptor_data);
+       BOOST_ASIO_KQUEUE_EV_SET(&events[1], descriptor, EVFILT_WRITE,
+           EV_ADD | EV_CLEAR, 0, 0, descriptor_data);
+-      ::kevent(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
++      kqueue_call(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
+     }
+   }
+
+@@ -350,12 +377,12 @@ void kqueue_reactor::deregister_descriptor(socket_type descriptor,
+     }
+     else
+     {
+-      struct kevent events[2];
++      kqueue_event events[2];
+       BOOST_ASIO_KQUEUE_EV_SET(&events[0], descriptor,
+           EVFILT_READ, EV_DELETE, 0, 0, 0);
+       BOOST_ASIO_KQUEUE_EV_SET(&events[1], descriptor,
+           EVFILT_WRITE, EV_DELETE, 0, 0, 0);
+-      ::kevent(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
++      kqueue_call(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
+     }
+
+     op_queue<operation> ops;
+@@ -401,12 +428,12 @@ void kqueue_reactor::deregister_internal_descriptor(socket_type descriptor,
+
+   if (!descriptor_data->shutdown_)
+   {
+-    struct kevent events[2];
++    kqueue_event events[2];
+     BOOST_ASIO_KQUEUE_EV_SET(&events[0], descriptor,
+         EVFILT_READ, EV_DELETE, 0, 0, 0);
+     BOOST_ASIO_KQUEUE_EV_SET(&events[1], descriptor,
+         EVFILT_WRITE, EV_DELETE, 0, 0, 0);
+-    ::kevent(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
++    kqueue_call(kqueue_fd_, events, descriptor_data->num_kevents_, 0, 0, 0);
+
+     op_queue<operation> ops;
+     for (int i = 0; i < max_ops; ++i)
+@@ -453,8 +480,8 @@ void kqueue_reactor::run(long usec, op_queue<operation>& ops)
+   lock.unlock();
+
+   // Block on the kqueue descriptor.
+-  struct kevent events[128];
+-  int num_events = kevent(kqueue_fd_, 0, 0, events, 128, timeout);
++  kqueue_event events[128];
++  int num_events = kqueue_call(kqueue_fd_, 0, 0, events, 128, timeout);
+
+   if (num_events > 0)
+     (void)ref_count_read_acquire(allocation_counter_);
+@@ -505,9 +532,9 @@ void kqueue_reactor::run(long usec, op_queue<operation>& ops)
+         // EV_CLEAR with EVFILT_WRITE. Since we have no pending write
+         // operations we'll remove the EVFILT_WRITE registration here so that
+         // we don't end up in a tight spin.
+-        struct kevent delete_events[1];
++        kqueue_event delete_events[1];
+         BOOST_ASIO_KQUEUE_EV_SET(&delete_events[0],
+             descriptor_data->descriptor_, EVFILT_WRITE, EV_DELETE, 0, 0, 0);
+-        ::kevent(kqueue_fd_, delete_events, 1, 0, 0, 0);
++        kqueue_call(kqueue_fd_, delete_events, 1, 0, 0, 0);
+         descriptor_data->num_kevents_ = 1;
+       }
