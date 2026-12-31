@@ -95,7 +95,7 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 
 The presets in the table build `logging`. `gcc16-mixed-asan`, `p2996-mixed-asan` and
 `p2996-mixed-tsan` build and test `logging`, `exec` and `threads` with the same sanitizers.
-Every `asan` preset includes UndefinedBehaviorSanitizer.
+Every `asan` preset includes UndefinedBehaviorSanitizer. Only those of clang-p2996 check for leaks.
 
 Run `cmake --workflow --preset p2996-rtsan` with the fork's RealtimeSanitizer runtime.
 It instruments project code and reuses the regular p2996 dependency triplet. The test
@@ -150,6 +150,7 @@ tracks the affected units and reproduction steps.
 After building a debug, release, asan or tsan preset, run `mise run audit:package <preset>`.
 It installs the build, moves the installation and builds an outside project against it.
 CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
+The command does not take the mixed asan and tsan presets.
 
 Use the compiler family and the C++ library that built the package: GCC with libstdc++, or
 Clang with libc++. If Clang uses libstdc++ by default, put `-stdlib=libc++` in `CMAKE_CXX_FLAGS`.
