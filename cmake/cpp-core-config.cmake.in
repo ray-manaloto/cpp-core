@@ -10,6 +10,16 @@ function(_cpp_core_check_compiler out)
     set(${out} "Enable the CXX language before find_package(cpp-core)." PARENT_SCOPE)
     return()
   endif()
+  # The targets need C++26. The probe asks for it too, and without it try_compile would stop the
+  # caller's configure.
+  if(NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+    set(
+      ${out}
+      "cpp-core was built with ${_compiler} and ${_library} and needs C++26. This project's compiler does not offer it: '${CMAKE_CXX_COMPILER_ID}' ${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER})"
+      PARENT_SCOPE
+    )
+    return()
+  endif()
   _cpp_core_find_library(_used)
   if(CMAKE_CXX_COMPILER_ID STREQUAL _compiler AND _used STREQUAL _library)
     set(${out} "" PARENT_SCOPE)

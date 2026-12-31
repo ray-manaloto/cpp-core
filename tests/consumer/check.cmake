@@ -749,8 +749,8 @@ foreach(_part IN ITEMS compiler library)
 endforeach()
 
 # 10. The probe for the C++ library must accept flags that need C++26 before the project chooses a
-# standard, and an optional lookup must not stop a project whose compiler is too old for C++26. The
-# wrapper changes only the version that the compiler reports.
+# standard. An optional lookup with a compiler too old for C++26 must refuse the package and go on.
+# The wrapper changes only the version that the compiler reports.
 file(
   WRITE "${_scratch_real}/flags-src/CMakeLists.txt"
   [=[
@@ -791,7 +791,7 @@ if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
   message(FATAL_ERROR "The wrapper still offers C++26")
 endif()
 find_package(cpp-core CONFIG QUIET PATHS "${CPP_CORE_STAGE}" NO_DEFAULT_PATH)
-message(STATUS "optional lookup returned")
+message(STATUS "optional lookup: found=[${cpp-core_FOUND}] ${cpp-core_NOT_FOUND_MESSAGE}")
 ]=]
 )
 execute_process(
@@ -802,8 +802,11 @@ execute_process(
   OUTPUT_VARIABLE _out
   ERROR_VARIABLE _err
 )
-if(NOT _rc EQUAL 0 OR NOT _out MATCHES "optional lookup returned")
-  _fail("Optional lookup with a compiler without C++26 stopped the project (rc=${_rc}):\n${_out}\n${_err}")
+if(
+  NOT _rc EQUAL 0
+  OR NOT _out MATCHES "found=\\[(0|FALSE)\\] cpp-core was built with .* needs C[+][+]26"
+)
+  _fail("Optional lookup with a compiler without C++26 was not refused (rc=${_rc}):\n${_out}\n${_err}")
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional lookup without C++26 PASS")
 
