@@ -23,16 +23,16 @@ audit had been carrying, one of them badly wrong.
 `scripts/measure.py` is the harness. It has three properties that make its output worth having:
 
 - **It is reproducible.** The same command gives the same numbers.
-- **It has a committed baseline.** `measurements.json` is checked in, so a change is visible as a
-  delta rather than as an opinion - and `mise run audit:verify` fails when the baseline goes
+- **It had a committed baseline until 31 December 2026.** `measurements.json` was checked in, so a change was visible as a
+  delta rather than as an opinion - and `mise run audit:verify` failed when the baseline went
   stale, exactly as it does for the item registry.
 - **It says what it cannot do.** The output names the five measurements that need the build lane
   and the command that would produce each. A measurement that cannot be taken is not reported as
   a zero; it is reported as a gap.
 
-`mise run audit:measure` prints the current state and the delta. `mise run audit:measure -- --write`
-regenerates the baseline. `mise run audit:measure -- --check` asserts the source-derived sections
-are current; it does not assert on the dependency section, because that one is read from build
+`mise run audit:measure` prints the current state. Until 31 December 2026 it also printed the delta, `mise run audit:measure -- --write`
+regenerated the baseline, and `mise run audit:measure -- --check` asserted that the source-derived sections
+were current; it did not assert on the dependency section, because that one is read from build
 artifacts and a machine that has never built cannot answer it. A check that fails where it cannot
 answer is worse than no check.
 

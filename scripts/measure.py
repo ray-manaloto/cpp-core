@@ -261,7 +261,7 @@ def tested_api(api: list[str]) -> dict:
 # translation unit; it is the ground truth for the include closure, and it is an artifact of a
 # build that already happened - reading it does not build anything.
 DEPFILE_GLOB = "*.ddi.d"
-HEADER_TOKEN = re.compile(r"[^\s:\\]+\.(?:h|hpp|hxx|hh|ipp|tpp|inl)")
+HEADER_TOKEN = re.compile(r"[^\s:\\]+\.(?:hpp|hxx|hh|h|ipp|tpp|inl)")
 
 
 def build_trees(component: str) -> dict[Path, list[Path]]:
