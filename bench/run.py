@@ -16,6 +16,9 @@ def check_engine(binary: Path, engine: str) -> None:
     names = subprocess.run(
         ["nm", binary], capture_output=True, text=True, check=True
     ).stdout
+    # A stripped program has no names and proves nothing.
+    if "W3comW3rsmW4exec" not in names:
+        raise ValueError(f"{binary} has no symbols, so its engine is unknown")
     if ("5boost4asio" in names) != (engine == "asio"):
         raise ValueError(f"{binary} does not contain the {engine} engine")
 

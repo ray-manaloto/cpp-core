@@ -475,7 +475,7 @@
           "ut": 1
         },
         "reached_headers": 347,
-        "translation_units": 11,
+        "translation_units": 14,
         "tree": "gcc16-exec-debug"
       },
       {
@@ -492,7 +492,7 @@
           "ut": 1
         },
         "reached_headers": 352,
-        "translation_units": 8,
+        "translation_units": 11,
         "tree": "p2996-exec-debug"
       }
     ],

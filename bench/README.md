@@ -57,5 +57,6 @@ the hardware counters, and at -1 for the system calls.
   second thread too.
 - **Heap requests.** `heap` counts the whole process. macOS sees `operator new` only.
 - **Self-checks.** The program stops if a case takes more than 30 seconds, for example because a wake is
-  missing, or if a receiver runs a wrong number of times. It leaves out a counter that misses known work,
-  and names it in the report as `rejected_counters`.
+  missing, or if a receiver runs a wrong number of times. It leaves out a counter for instructions,
+  cycles or `syscalls` that misses known work, and names it in the report as `rejected_counters`.
+  `switches` and `syscalls_mach` have no such check.

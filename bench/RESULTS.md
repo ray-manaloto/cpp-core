@@ -23,8 +23,8 @@ program, and then make the native loop the default on both systems.**
 
 | | Linux | macOS |
 |---|---|---|
-| For native | Timers and reads that are already possible take 29 to 79% less time, some wakes 7 to 18% less. | A stop from another thread wakes the owner in 3.8 µs instead of 16.6 µs. A cancelled timer takes half the time. |
-| Against native | `poll()` over 64 quiet reads takes 36% (GCC) and 92% (clang-p2996) longer. | A timer that is due takes 12.0 µs instead of 0.9 µs. With 64 reads that are already possible, each takes 13.3 µs instead of 1.6 µs. |
+| For native | Timers and reads that are already possible take 29 to 79% less time, and the gain is clear in every run. Some wakes took 7 to 18% less in the quietest run, but not in every run. | A stop from another thread wakes the owner in 3.8 µs instead of 16.6 µs. A cancelled timer takes half the time. |
+| Against native | `poll()` over 64 quiet reads takes 36% (GCC) and 92% (clang-p2996) longer. Three smaller cases are slower with one compiler: a stop while the owner polls (+10%, GCC), a later read with 64 sockets (+10%, clang-p2996) and `poll()` over one quiet read (+7%, clang-p2996). | A timer that is due takes 12.0 µs instead of 0.9 µs. With 64 reads that are already possible, each takes 13.3 µs instead of 1.6 µs. |
 | Default today | native would be the better one | Asio is the safer one |
 
 (macOS times in this table are from clang-p2996.) Neither engine requests heap memory in any case. The
@@ -49,7 +49,8 @@ The flag `KEVENT_FLAG_IMMEDIATE` of `kevent64` should avoid the sleep. That is r
 not yet measured.
 
 **On both systems, the native loop looks at every slot in each pass** (`impl::sweep()` in the same
-file), even if nothing happened. That costs about 31 user instructions for each slot (Linux, GCC) and
+file), even if nothing happened. Each look costs about 31 user instructions (Linux, GCC). A
+socket has two slots and `poll()` makes two passes, so that is about 126 for each quiet socket. It
 shows with 64 quiet reads. A mark for slots that need a visit would avoid it. The change is probably
 small, 10 to 20 lines, but nothing is built or tested. A mark that is forgotten somewhere would lose a
 wake, so it needs tests of its own.
@@ -83,8 +84,10 @@ with both engines, one of them before the measured time begins.
 | `poll()` over 1 quiet read | 1.2 → 1.1 (-6%) | 1.2 → 1.3 (+7%) | 12.0 → 12.0 (same) | 11.9 → 11.9 (≈) |
 | `poll()` over 64 quiet reads | 2.0 → 2.7 (+36%) | 1.9 → 3.7 (+92%) | 12.0 → 13.0 (+8%) | 12.0 → 12.8 (+6%) |
 
-Two earlier runs on Linux and one on macOS had more load. They show the same large differences, with
-one exception: `poll()` over 64 quiet reads with GCC on Linux was within the spread in the first run.
+Two earlier runs on Linux and one on macOS had more load. The large
+differences for timers, for reads that are already possible and for a stop on macOS repeat in all of
+them. Two results on Linux do not: `poll()` over 64 quiet reads with GCC was within the spread in the
+first run, and the gains for wakes were within the spread in the second run and mostly in the first.
 During the macOS run, other programs ran for a few seconds each. Small differences in time from that
 single run mean little. The large ones also show in the thread switches and instructions.
 
@@ -93,8 +96,9 @@ single run mean little. The large ones also show in the thread switches and inst
 GCC 16.2 uses the wall clock there, in steps of 1 µs
 ([#125](https://github.com/ray-manaloto/cpp-core/issues/125)). Median and 99th percentile of single
 operations are only that exact, and statements about single wakes on macOS rest on clang-p2996. A change
-of the clock during the run would distort a sample. There is no sign of one: no mean is negative, and
-the largest outliers are not larger than with clang-p2996, which uses a monotonic clock.
+of the clock during the run would distort a sample. There is no sign of a large one. No mean is
+negative, and a case took at most 101 ms longer in one round than usual, with clang-p2996 and its
+monotonic clock 169 ms. The program does not save single samples, so a small step could go unnoticed.
 
 ## A shared address or a bell?
 
