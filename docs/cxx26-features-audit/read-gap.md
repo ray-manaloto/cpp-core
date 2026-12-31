@@ -429,19 +429,28 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 
 | Lines | What they say | What the reading found |
 |---|---|---|
-| `modules/threads/threads.cppm:1-31` | Status and observed state | The interface uses built-in types. A native error distinguishes a failed read from an unconstrained CPU. |
-| `modules/threads/threads.cppm:32-49` | Configuration lifetime | One noncopyable owner outlives the workers. Checking and applying a profile only read the table. |
-| `modules/threads/threads.cpp:1-46` | Private Glaze reader | Typed fields distinguish omissions from nulls and reject duplicates. The reader checks UTF-8 and trailing input. |
-| `modules/threads/threads.cpp:47-67` | Platform limits | Linux checks the index before reading a mask bit. Darwin rejects fixed cores. |
-| `modules/threads/threads.cpp:68-104` | Load and preflight | A failed reload clears the old entries. The table owns each validated name after the file closes. |
-| `modules/threads/threads.cpp:105-136` | Apply a profile | The caller rechecks its own mask. If pinning fails, it attempts to restore its previous name and reports a failed restoration. |
-| `modules/threads/threads.cpp:137-151` | Read back state | A Linux mask identifies a core only if exactly one bit is set. Both platforms read the native name. |
-| `tests/threads_test.cpp:1-52` | System call controls | The Linux linker wrappers inject a failure only on the worker that selects it. |
-| `tests/threads_test.cpp:53-90` | File lifetime and invalid profiles | Temporary input is gone before workers start. Malformed files cannot activate even a valid first row. |
-| `tests/threads_test.cpp:91-124` | Independent callers | Two workers share a configuration and separately check their names. Reloading malformed input invalidates the table. |
-| `tests/threads_test.cpp:125-148` | Linux affinity | The worker checks its actual mask and attempts to select a different CPU from within that mask. |
-| `tests/threads_test.cpp:149-171` | Linux errors | Reads, writes and rollback fail independently, including permission denial. |
-| `tests/threads_test.cpp:172-181` | Darwin affinity | The test expects an explicit unsupported result for a fixed CPU. |
+| `modules/threads/threads.cppm:1-40` | Status and observed state | The interface uses built-in types. A status keeps the cause of a failure next to the error of a failed undo. A native error distinguishes a failed read from an unconstrained CPU or an absent budget. |
+| `modules/threads/threads.cppm:41-59` | Configuration lifetime | One noncopyable owner outlives the workers. Checking and applying a profile only read the table. |
+| `modules/threads/threads.cpp:1-64` | Private Glaze reader | Typed fields distinguish omissions from nulls and reject duplicates, also inside a time budget. The reader checks UTF-8 and trailing input. |
+| `modules/threads/threads.cpp:65-118` | Linux checks before a change | The loader checks the FIFO range and the mask. The worker checks its own mask again and reads its old schedule from the kernel, because glibc can answer from its own record. |
+| `modules/threads/threads.cpp:119-152` | Linux change and undo | Each setting is read back after it was set. The reset-on-fork flag stays, because only a privileged thread may clear it. The undo runs in reverse order, continues after an error and reports the first one. |
+| `modules/threads/threads.cpp:153-202` | Darwin calls | Mach error numbers overlap with errno and have a mapping of their own. A default answer means that the thread has no budget. |
+| `modules/threads/threads.cpp:203-247` | Darwin checks before a change | Fixed cores and FIFO are unsupported, QoS and a budget exclude each other. The loader converts nanoseconds to clock ticks and rejects an overflow. |
+| `modules/threads/threads.cpp:248-287` | Darwin change and undo | The kernel may raise the computation, so the readback accepts a larger one. The undo returns to the old budget or scheduling mode. A budget ends the QoS class for good, and the undo reports that. |
+| `modules/threads/threads.cpp:288-324` | Load and preflight | A failed reload clears the old entries. The table owns each validated name and its prepared settings after the file closes. |
+| `modules/threads/threads.cpp:325-349` | Apply a profile | Everything that an undo needs is read before the first change. A failure keeps its cause and adds the error of a failed undo. |
+| `modules/threads/threads.cpp:350-380` | Read back state | A Linux mask identifies a core only if exactly one bit is set. Policy and priority come from the kernel. Darwin reports a budget or a QoS class. |
+| `tests/threads_test.cpp:1-61` | Selected failures | A worker can break one numbered call, make it pretend success, and break the call after it. The selection is local to its thread. |
+| `tests/threads_test.cpp:62-153` | System call controls | Linux uses linker wrappers. On Darwin the definitions of the program win over those of the system libraries. |
+| `tests/threads_test.cpp:154-205` | File lifetime and invalid profiles | Temporary input is gone before workers start. Malformed files cannot activate even a valid first row. |
+| `tests/threads_test.cpp:206-239` | Independent callers | Two workers share a configuration and separately check their names. Reloading malformed input invalidates the table. |
+| `tests/threads_test.cpp:240-287` | Linux affinity | The worker checks its actual mask. A mask that shrinks after loading is found before any change. |
+| `tests/threads_test.cpp:288-342` | Linux priority | A live request is either granted and compared with the kernel and glibc, or denied and compared with the state before. |
+| `tests/threads_test.cpp:343-402` | Every failing step | Each system call fails once, including the readbacks, and the name, mask and schedule are as before. |
+| `tests/threads_test.cpp:403-441` | Failed undo and omitted settings | The cause and the error of the undo are reported together. A profile without a core or a priority makes no such call. |
+| `tests/threads_test.cpp:442-473` | Darwin checks at load | Settings of the other system, two policies at once and malformed budgets are refused. |
+| `tests/threads_test.cpp:474-509` | Darwin QoS | The class is set, pretended, denied to a thread outside the QoS system, and undone. |
+| `tests/threads_test.cpp:510-620` | Darwin time budget | A second Mach read checks the values in force. A value below the kernel's limit is refused, and an undo reports the lost QoS class. |
 
 ## 12. What the pass changed in the other parts
 
