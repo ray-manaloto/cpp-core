@@ -53,15 +53,14 @@ $ mise run audit:summary -- --prefix MOD
 `mise run audit:verify` runs every check that does not need a compiler: the counts, duplicate and
 dangling IDs, the decisions sheet against the open list, the counts this prose claims, table
 shape, fence balance, relative links, the parts tables, the privacy scan, the vendored
-upstream copies, and the measurement baseline.
+upstream copies, the cited lines and the acceptance limits.
 
 `mise run audit:measure` measures the project: its shape, its interface discipline, its API
-surface, how much of it the audit has actually read, and its dependency closure. The numbers are
-in [measurements.md](measurements.md); the baseline is committed, so a change is visible as a
-delta.
+surface, and the headers each build reached. Every number is read from the tree when it runs.
+[measurements.md](measurements.md) explains them, with the values of 12 November.
 
 **And there is a bar the measurements are held to.** `acceptance.json` states what the project
-must not lose, what it is heading towards, and what cannot be measured yet. It is **authored,
+must not lose and what needs a build to measure. It is **authored,
 not derived** - a standard, not a snapshot - so the harness reads it and never edits it.
 `mise run audit:acceptance` checks the tree against it, and `mise run audit:verify` fails when
 it is violated.

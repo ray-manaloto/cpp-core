@@ -352,7 +352,7 @@ Not questions - work items. The gate is not 100% today, and these are what close
 
 | # | What is not reached | Where |
 |---|---|---|
-| COV-1 | `trace`, `debug` and `critical` - none of the three is called by any test | `logging.cppm:94-174` |
+| COV-1 | `trace`, `debug` and `critical` - called by a test since [#135](https://github.com/ray-manaloto/cpp-core/issues/135). The coverage run still has to confirm it | `logging.cppm:94-174` |
 | COV-2 | The level-filtering branches, and the assertion that a message below the threshold is suppressed - **this is DEF-1's test** | `quill_logger.cpp:113-128` |
 | COV-3 | Almost every format specification: alignment and fill, sign, `#`, zero padding, precision, `x`/`X`/`o`/`b`, uppercase digits, `^` centring | `format.hpp` |
 | COV-4 | The 2,048-byte buffer truncation | `format.hpp:207-260` |

@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import measure as project
 import test_verify_audit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -203,81 +204,10 @@ def main() -> int:
     )
 
     print("\nTHE MEASUREMENTS - what the project is, in numbers")
-    measurements = REPO_ROOT / "docs" / "cxx26-features-audit" / "measurements.json"
-    if measurements.exists():
-        import json
-
-        data = json.loads(measurements.read_text())
-        library = data["library"]
-        coverage = data["audit_coverage"]
-        dependencies = data["dependencies"]
-        print(
-            f"  the library: {library['files']} files, {library['code_lines']} lines of code"
-        )
-        print(
-            f"  the hand-rolled formatter: {library['hand_rolled_formatter_lines']} lines"
-            f" ({library['hand_rolled_formatter_share']:.0%} of the library)"
-        )
-        print(
-            f"  standard-library includes in the module interface: "
-            f"{data['interface']['standard_library_includes']} (the rule is 0)"
-        )
-        print(
-            f"  exported functions the test file never calls: "
-            f"{len(data['api']['not_tested_at_source_level'])}"
-            f" of {data['api']['public_functions']}"
-        )
-        print(
-            f"  the audit's own coverage: {coverage['specific_share']:.0%} read"
-            f" / {coverage['seen_share']:.0%} looked at"
-        )
-        if dependencies.get("available"):
-            print(
-                f"  logging reaches {dependencies['reached_headers']} headers,"
-                f" cross-checked by {dependencies.get('trees_measured', 0)} build trees"
-                f" ({'all agree' if dependencies.get('trees_agreeing') else 'DISAGREE'})"
-            )
-        exec_deps = data.get("exec_dependencies", {})
-        if exec_deps.get("per_tree"):
-            print(
-                f"  exec reaches at most {exec_deps['reached_headers']} headers"
-                f" across {exec_deps['trees_measured']} build trees"
-            )
-        print(
-            "  the baseline is committed, so a change is visible as a delta:"
-            " `mise run audit:measure`"
-        )
-    else:
-        print("  not measured: no baseline")
-
-    print(
-        "\nTHE ACCEPTANCE BAR - what the project must not lose, and where it is headed"
-    )
-    acceptance = REPO_ROOT / "docs" / "cxx26-features-audit" / "acceptance.json"
-    if acceptance.exists():
-        import json
-
-        bar = json.loads(acceptance.read_text())
-        constraints = len(bar.get("constraints", []))
-        targets = len(bar.get("targets", []))
-        deferred = len(bar.get("deferred", []))
-        result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts" / "measure.py"), "--acceptance"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        verdict = "every constraint holds" if result.returncode == 0 else "VIOLATED"
-        print(
-            f"  {constraints} constraints, {targets} targets, {deferred} deferred"
-            f" - {verdict}"
-        )
-        print(
-            "  the bar is authored, not derived: the harness reads it and never edits it"
-        )
-    else:
-        print("  no bar")
+    current = project.measure()
+    project.print_summary(current)
+    print()
+    project.print_acceptance(current)
 
     print("\nTHE RULES - are they where a subagent will actually see them")
     agents = sorted((REPO_ROOT / ".opencode" / "agents" / "sdlc").glob("*.md"))

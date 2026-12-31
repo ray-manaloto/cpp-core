@@ -45,7 +45,7 @@ and it is deliberately conservative about what enters the module interface.
 
 - Run `mise run audit:test` before trusting the checker. Before every commit, `mise run audit:verify` must pass (hk `audit-verify` in check, fix, pre-commit and pre-push).
 
-- Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. `.shipkit.toml` requires the aggregate `ci` check for READY even though the main ruleset does not.
+- Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. The main ruleset and `.shipkit.toml` (for READY) both require the aggregate `ci` check.
 
 - Every change goes through a pull request. Use the **cpp-core-ship** skill before starting work in a new clone or worktree, committing, shipping or merging. Check the merging account's `users.noreply.github.com` address before the first commit or merge in a new clone. Agents use `shipkit worktree new <slug>` and `wt/*`, report the local gate in the PR and ship with the sanctioned `pr:ship` command. At READY, record the `post-task-learn` review and stop. Only the lead runs `pr:finish` (dotfiles-v2 D103, D167 and D205). Never push to `main`. The owner decides repository deletion, rewriting or force-pushing `main`, changing visibility and removing a protection.
 
@@ -147,8 +147,7 @@ research-only park of 2026-11-12 ([the ruling](./okf-bundles/audit/decisions.md#
 Read [audit instructions](docs/cxx26-features-audit/AGENTS.md) before changing audit parts, IDs,
 baselines or citations. Load **cpp-core-audit** to add research, query or regenerate the registry,
 or refresh measurements and anchors. Read [script instructions](scripts/AGENTS.md) for checker
-changes and the script index. Only the owner moves acceptance thresholds. Keep library reading
-coverage at 1.0 (Part 20), updating the audit for new lines and files.
+changes and the script index. Only the owner moves acceptance thresholds.
 
 ### Agent Skills
 

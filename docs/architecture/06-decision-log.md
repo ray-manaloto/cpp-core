@@ -45,7 +45,6 @@
 **Reasoning**:
 
 - The hand-rolled formatter is **492 of 967 lines (51%)** of the library
-- Acceptance bar target: that share goes **down**
 - Two paths already disagree today: `{:>06}` → `000042` (module) vs `42` (catalog)
 - `info("{:s}", 42)` compiles and is silently ignored where `std::format`/fmt reject it (DEF-5)
 - **Constraint from Part 18**: (b) only coherent if module's *renderer* comes from same library as validator. A check that's present and wrong is worse than no check.
@@ -271,7 +270,7 @@
 
 **Answer**: **Keep + document** — add README explaining it's abandoned and why
 
-**Reasoning**: All 9 build trees agree on 106-header closure; this is one of them. Cross-check is 8 trees without it — still exceeds acceptance floor of 2. The coverage run was broken; the **include record** it left behind corroborates the other eight.
+**Reasoning**: All 9 build trees agree on 106-header closure; this is one of them. Cross-check is 8 trees without it. The coverage run was broken; the **include record** it left behind corroborates the other eight.
 
 ---
 

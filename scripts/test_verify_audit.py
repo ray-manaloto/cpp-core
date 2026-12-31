@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import io
 import os
-import re
 import secrets
 import shlex
 import shutil
@@ -49,15 +48,13 @@ DECISIONS_REL = Path("docs/cxx26-features-audit/decisions.md")
 OPEN_ITEMS_REL = Path("docs/cxx26-features-audit/open-items.md")
 AUDIT_README_REL = Path("docs/cxx26-features-audit/README.md")
 VENDORED_REL = Path("docs/cxx26-features-audit/upstream/fmt/base.h")
-MEASUREMENTS_REL = Path("docs/cxx26-features-audit/measurements.json")
 ACCEPTANCE_REL = Path("docs/cxx26-features-audit/acceptance.json")
 CITATIONS_REL = Path("docs/cxx26-features-audit/citations.json")
-TEST_CITATIONS_REL = CITATIONS_REL.with_name("test-citations.json")
 INTERNAL_HPP_REL = Path("include/cpp-core/logging/internal.hpp")
 FORMAT_HPP_REL = Path("modules/logging/format.hpp")
+MODULE_REL = Path("modules/logging/logging.cppm")
 PROBE_REL = Path("scripts/_privacy_probe.tmp")
 MODULE_PROBE_REL = Path("modules/exec/_audit_probe.cpp")
-TEST_HEADER_PROBE_REL = Path("tests/_audit_probe.hpp")
 
 MUTABLE_RELS = (
     PARKED_REL,
@@ -65,14 +62,12 @@ MUTABLE_RELS = (
     OPEN_ITEMS_REL,
     AUDIT_README_REL,
     VENDORED_REL,
-    MEASUREMENTS_REL,
     ACCEPTANCE_REL,
     CITATIONS_REL,
-    TEST_CITATIONS_REL,
     INTERNAL_HPP_REL,
     FORMAT_HPP_REL,
+    MODULE_REL,
     MODULE_PROBE_REL,
-    TEST_HEADER_PROBE_REL,
 )
 
 
@@ -175,43 +170,25 @@ def mutate_contradiction(root: Path) -> None:
     )
 
 
-def mutate_measurements(root: Path) -> None:
-    # The baseline is a derived artifact. A number in it that no longer matches the tree is
-    # exactly what the staleness check exists to catch.
-    measurements = root / MEASUREMENTS_REL
-    text = measurements.read_text(encoding="utf-8")
-    match = re.search(r'"code_lines": (\d+),', text)
-    if not match:
-        raise SystemExit(f"no code_lines entry in {measurements.name}")
-    current = int(match.group(1))
-    replace(
-        measurements,
-        f'"code_lines": {current},',
-        f'"code_lines": {current + 1},',
-    )
-
-
-def mutate_acceptance(root: Path) -> None:
-    # The bar is a standard, and a standard can be tightened. Pretending it demands zero
-    # untested exported functions must fail against a tree that has four.
+def mutate_unmeasured_limit(root: Path) -> None:
+    # A limit nothing measures must fail. It would otherwise look like one that holds.
     replace(
         root / ACCEPTANCE_REL,
-        '"metric": "api.exported_functions_untested",\n'
-        '      "kind": "ceiling",\n'
-        '      "threshold": 4,',
-        '"metric": "api.exported_functions_untested",\n'
-        '      "kind": "ceiling",\n'
-        '      "threshold": 0,',
+        '"metric": "macros.defined_by_the_project"',
+        '"metric": "macros.defined"',
     )
 
 
-def mutate_unread_module(root: Path) -> None:
-    # One uncited line must lower reading coverage even in a large library.
-    (root / MODULE_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
+def mutate_untested_function(root: Path) -> None:
+    replace(
+        root / MODULE_REL,
+        "auto setup() -> void {",
+        "auto untested_probe() -> void {}\nauto setup() -> void {",
+    )
 
 
-def mutate_unread_test_header(root: Path) -> None:
-    (root / TEST_HEADER_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
+def mutate_project_macro(root: Path) -> None:
+    (root / MODULE_PROBE_REL).write_text("#define AUDIT_PROBE 1\n", encoding="utf-8")
 
 
 def mutate_citation_anchor(root: Path) -> None:
@@ -230,14 +207,8 @@ def mutate_citation_anchor(root: Path) -> None:
     raise SystemExit("no hash in citations.json")
 
 
-def mutate_test_anchors(root: Path) -> None:
-    # An empty test index must not let the source-only checks pass.
-    (root / TEST_CITATIONS_REL).write_text("{}\n", encoding="utf-8")
-
-
 def mutate_internal_header_include(root: Path) -> None:
-    # Replacing line 1 preserves the physical line count so read_coverage_share stays 1.0 and
-    # the acceptance failure comes specifically from interface.standard_library_includes > 0.
+    # Replacing line 1 moves no other line, so only the interface limit breaks.
     replace(
         root / INTERNAL_HPP_REL,
         "// cpp-core: the interface between the logging module and its implementation.",
@@ -884,68 +855,25 @@ def check_measure_invariants() -> list[str]:
                 " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(count))
             )
         for component, counts in (("logging", [2, 2]), ("exec", [3, 4, 6])):
-            deps = measure.include_closure(component)
-            if [t["reached_headers"] for t in deps["per_tree"]] != counts or deps[
-                "reached_headers"
-            ] != max(counts):
-                problems.append(f"incorrect {component} header counts: {deps}")
+            trees = measure.reached_headers(component)
+            if [t["headers"] for t in trees] != counts:
+                problems.append(f"incorrect {component} header counts: {trees}")
 
-    dep_106 = {
-        "available": True,
-        "per_tree": [{"tree": "gcc16-debug"}],
-        "reached_headers": 106,
-    }
-    dep_107 = {
-        "available": True,
-        "per_tree": [{"tree": "gcc16-debug"}],
-        "reached_headers": 107,
-    }
-    fallback_77 = {"available": True, "per_tree": [], "reached_headers": 77}
-    unavailable = {"available": False}
-
-    stale_fallback, _ = measure.dependency_staleness(dep_106, fallback_77)
-    if stale_fallback:
-        problems.append(
-            f"depfile vs configure-only fallback falsely flagged stale: {stale_fallback}"
-        )
-
-    stale_clean, _ = measure.dependency_staleness(dep_106, unavailable)
-    if stale_clean:
-        problems.append(f"depfile vs clean tree falsely flagged stale: {stale_clean}")
-
-    stale_match, _ = measure.dependency_staleness(dep_106, dep_106)
-    if stale_match:
-        problems.append(f"matching depfile counts falsely flagged stale: {stale_match}")
-
-    stale_drift, _ = measure.dependency_staleness(dep_106, dep_107)
-    if stale_drift != ["dependencies.reached_headers: 106 -> 107"]:
-        problems.append(f"depfile drift was not caught: {stale_drift!r}")
-
-    # Configure-only fallback must not crash acceptance_metrics() with missing depfile keys.
-    snapshot_now = measure.measure()
-    snapshot_now["dependencies"] = fallback_77
-    metrics = measure.acceptance_metrics(snapshot_now)
-    if "dependencies.build_trees_measured" in metrics:
-        problems.append(
-            "configure-only fallback unexpectedly populated depfile acceptance metrics"
-        )
     # A compiler job prints both counts and accepts any size. It fails if a component
-    # was not measured, even when a configure-only fallback offers a number.
-    huge = {
-        "per_tree": [
-            {"tree": "gcc16-address-debug", "reached_headers": 3},
-            {"tree": "gcc16-exec-debug", "reached_headers": 100_000},
-        ],
-    }
-    small = {"per_tree": [{"tree": "gcc16-debug", "reached_headers": 1}]}
+    # was not measured.
+    huge = [
+        {"tree": "gcc16-address-debug", "headers": 3},
+        {"tree": "gcc16-exec-debug", "headers": 100_000},
+    ]
+    small = [{"tree": "gcc16-debug", "headers": 1}]
     for logging, execution, expected, line in (
         (small, huge, 0, "exec: 100000 in gcc16-exec-debug"),
         (huge, small, 0, "logging: 100000 in gcc16-exec-debug"),
-        (fallback_77, huge, 1, "logging: not measured"),
-        (small, unavailable, 1, "exec: not measured"),
+        ([], huge, 1, "logging: not measured"),
+        (small, [], 1, "exec: not measured"),
     ):
         shown = io.StringIO()
-        current = {"dependencies": logging, "exec_dependencies": execution}
+        current = {"headers": {"logging": logging, "exec": execution}}
         with (
             patch.object(measure, "measure", return_value=current),
             redirect_stdout(shown),
@@ -986,20 +914,13 @@ def check_measure_invariants() -> list[str]:
     if measure.is_project_header("format.hpp", tracked_headers=frozenset()):
         problems.append("untracked header on disk was misclassified as project-owned")
 
-    # Standalone consumer tests must stay out of library.per_file while remaining in
-    # audit_coverage and consumer_test_per_file.
-    if "tests/consumer/installed_logging.cpp" in snapshot_now["library"]["per_file"]:
+    # Standalone consumer tests must stay out of library.per_file.
+    library = measure.measure()["library"]
+    consumer = "tests/consumer/installed_logging.cpp"
+    if consumer in library["per_file"]:
         problems.append("consumer test leaked into library.per_file")
-    if (
-        "tests/consumer/installed_logging.cpp"
-        not in snapshot_now["library"]["consumer_test_per_file"]
-    ):
+    if consumer not in library["consumer_test_per_file"]:
         problems.append("consumer test missing from library.consumer_test_per_file")
-    if (
-        "tests/consumer/installed_logging.cpp"
-        not in snapshot_now["audit_coverage"]["per_file"]
-    ):
-        problems.append("consumer test missing from audit_coverage.per_file")
 
     # Verify scratch_worktree() mirrors uncommitted edits (including partial renames,
     # force-added ignored files, intent-to-add files, absolute external symlinks, and a symlinked
@@ -1264,32 +1185,34 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
     ("relative links resolve", mutate_link, None),
     ("no private name, path or host is in a tracked file", mutate_privacy, None),
     ("the committed registry is up to date", mutate_registry, None),
-    ("the committed measurement baseline is up to date", mutate_measurements, None),
-    ("the acceptance bar holds", mutate_acceptance, None),
-    ("the acceptance bar holds", mutate_unread_module, "audit.read_coverage_share:"),
     (
         "the acceptance bar holds",
-        mutate_unread_test_header,
-        "audit.read_coverage_share:",
+        mutate_unmeasured_limit,
+        "macros.defined: nothing measures this",
+    ),
+    (
+        "the acceptance bar holds",
+        mutate_untested_function,
+        "api.exported_functions_untested: 1 is above the maximum of 0",
+    ),
+    (
+        "the acceptance bar holds",
+        mutate_project_macro,
+        "macros.defined_by_the_project: 1 is above the maximum of 0",
     ),
     (
         "the acceptance bar holds",
         mutate_internal_header_include,
-        "interface.standard_library_includes: 1 is above the ceiling of 0",
+        "interface.standard_library_includes: 1 is above the maximum of 0",
     ),
     (
         "the acceptance bar holds",
         mutate_format_header_include,
-        "interface.standard_library_includes: 1 is above the ceiling of 0",
+        "interface.standard_library_includes: 1 is above the maximum of 0",
     ),
     (
         "the audit's citations still point at the code they name",
         mutate_citation_anchor,
-        None,
-    ),
-    (
-        "the audit's citations still point at the code they name",
-        mutate_test_anchors,
         None,
     ),
     ("the parts tables agree", mutate_parts, None),

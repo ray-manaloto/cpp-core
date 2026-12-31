@@ -273,6 +273,16 @@ This ruling is about the repository, not an audit item, so it carries no item ID
 
 ---
 
+### Owner ruling 2026-12-31: only the limits that protect something
+
+This ruling is about the repository, not an audit item, so it carries no item ID. It is recorded from [issue #135](https://github.com/ray-manaloto/cpp-core/issues/135).
+
+- **Selected option:** "Remove all of these (Recommended)". The lead wrote the label and the owner selected it. Gone are the full reading coverage, the equal header counts across builds, the minimum of two compared builds, the maximum of 11 unused packages, the goals for the formatter share and the test ratio, and the rule that a first measurement becomes a limit.
+- **What stays:** 100% coverage, clean sanitizers, no standard-library include in the module interface, no project macro, and no exported function without a test. The last limit was 4 until the last four functions had a test. `scripts/measure.py --acceptance` checks the last three without a build.
+- **The two header limits** went one day earlier, see [issue #126](https://github.com/ray-manaloto/cpp-core/issues/126).
+
+---
+
 ### Decision Matrix
 
 ```mermaid
