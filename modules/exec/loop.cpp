@@ -287,7 +287,7 @@ auto make_pair(owned_fd& input, owned_fd& output) noexcept -> error {
 
 // Read one message of a bell. macOS opens every handle in it for this process,
 // even if the reader leaves no room and never learns their numbers. Take all
-// of them and close them. `handles` tells that the message brought some.
+// of them and close them. `handles` tells that the message had a list of them.
 auto read_ring(int fd, char* bytes, std::size_t size,
                [[maybe_unused]] bool& handles) noexcept -> ssize_t {
   ssize_t n;
@@ -296,7 +296,6 @@ auto read_ring(int fd, char* bytes, std::size_t size,
   alignas(cmsghdr) unsigned char room[sizeof(cmsghdr) + 254 * sizeof(int)];
   iovec data{bytes, size};
   msghdr message{};
-  bool again;
   do {
     message = {};
     message.msg_iov = &data;
@@ -304,16 +303,16 @@ auto read_ring(int fd, char* bytes, std::size_t size,
     message.msg_control = room;
     message.msg_controllen = sizeof(room);
     n = ::recvmsg(fd, &message, MSG_DONTWAIT);
-    again = n < 0 && errno == EINTR;
+  } while (n < 0 && errno == EINTR);
+  if (n < 0) {
     // Without enough free places here the kernel closes all handles of the
     // message, reports an error and keeps the bytes for the next read.
-    if (n < 0 && !handles &&
-        (errno == EMFILE || errno == EMSGSIZE || errno == ENOMEM))
-      handles = again = true;
-  } while (again);
-  if (n < 0) return n;
+    handles = errno == EMFILE || errno == EMSGSIZE || errno == ENOMEM;
+    return handles ? 0 : n;
+  }
   for (auto* c = CMSG_FIRSTHDR(&message); c; c = CMSG_NXTHDR(&message, c)) {
     if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+    handles = true;
     // After a cut the length still counts the handles that did not fit.
     auto const* next = CMSG_DATA(c);
     auto const* const end =
@@ -323,7 +322,6 @@ auto read_ring(int fd, char* bytes, std::size_t size,
     for (int handle; end - next >= step; next += step) {
       std::memcpy(&handle, next, sizeof(handle));
       ::close(handle);
-      handles = true;
     }
   }
 #else

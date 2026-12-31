@@ -38,7 +38,7 @@ struct workload {
 // Ring with several copies of one handle in the message.
 auto ring_with(int writer, int handle, unsigned handles, std::size_t bytes = 1)
     -> ssize_t {
-  std::vector<int> const list(handles, handle);
+  std::vector<int> const list(handles + 1, handle);
   std::vector<cmsghdr> room(
       CMSG_SPACE(handles * sizeof(int)) / sizeof(cmsghdr) + 1);
   char byte = 'w';
@@ -71,7 +71,8 @@ int crowded_bell(bool lower_limit) {
   auto const f = reactor.follow(&p, p.flag).key;
   rlimit limit{};
   if (::getrlimit(RLIMIT_NOFILE, &limit)) return 2;
-  limit.rlim_cur = 128;
+  // At least 64 of the numbers below this limit are free.
+  limit.rlim_cur = static_cast<rlim_t>(open_handles()) + 64;
   if (::setrlimit(RLIMIT_NOFILE, &limit)) return 3;
   std::vector<int> spare;
   for (int fd; (fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0;)
@@ -93,7 +94,8 @@ int crowded_bell(bool lower_limit) {
   if (open_handles() != before) return 9;
   auto second = ex::connect(waiting(reactor, f, 2), receiver{out});
   ex::start(second);
-  if (ring_with(reactor.writer(), spare.front(), 5, 0) != 0) return 10;
+  for (int i = 0; i < 3; ++i)
+    if (ring_with(reactor.writer(), spare.front(), 5, 0) != 0) return 10;
   if (::write(reactor.writer(), "x", 1) != 1) return 11;
   for (int i = 0; i < 4 && out.calls == 1; ++i)
     if (reactor.poll() != error::none) return 12;
@@ -149,7 +151,9 @@ suite shared_tests = [] {
     result out;
     auto op = ex::connect(waiting(reactor, f), receiver{out});
     ex::start(op);
-    expect(ring_with(reactor.writer(), null, 1, 0) == 0);
+    // An empty list of handles counts too.
+    for (unsigned count : {1u, 0u, 2u})
+      expect(ring_with(reactor.writer(), null, count, 0) == 0) << count;
     expect(::write(reactor.writer(), "x", 1) == 1);
     for (int i = 0; i < 4 && !out.calls; ++i)
       expect(reactor.poll() == error::none);
