@@ -27,6 +27,7 @@ extend-ignore-re = ["`[0-9a-f]{7,40}`"]
 "cpp26" = "cpp26"
 "cmake-format" = "cmake-format"
 "mise" = "mise"
+"numer" = "numer"
 "hk" = "hk"
 "lychee" = "lychee"
 "typos" = "typos"
