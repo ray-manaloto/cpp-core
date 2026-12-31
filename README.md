@@ -138,8 +138,9 @@ the shared hk-config profile with the fork's `clang-tidy`. It checks each projec
 translation unit, including the assembled logging module and generated catalog.
 If a unit reports an error or the analyzer crashes, the driver checks the remaining
 units before failing the command. The compiler-free `hk check` stays separate.
-CI runs the same driver with `.github/ci/include-check.yaml`, which only checks that
-each file includes what it uses. To repeat that locally:
+CI runs the same driver with `.github/ci/include-check.yaml`, which only checks the
+includes of these units: nothing unneeded, nothing missing. The file names what it
+does not cover, such as our own headers. To repeat that locally:
 `CPP_CORE_TIDY_CONFIG="$(cat .github/ci/include-check.yaml)" python3 -I -B mise/ci/debug.py --analyze`.
 The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
 tracks the affected units and reproduction steps.

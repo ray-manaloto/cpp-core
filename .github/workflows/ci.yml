@@ -153,7 +153,7 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
-      - name: Check that every project file includes what it uses
+      - name: Check the includes of the source files in the mixed build
         if: matrix.preset == 'p2996-debug'
         run: |
           CPP_CORE_TIDY_CONFIG=$(cat .github/ci/include-check.yaml)
