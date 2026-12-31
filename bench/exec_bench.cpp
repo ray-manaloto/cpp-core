@@ -41,7 +41,8 @@ void require(bool ok, char const* what) {
 }
 
 auto now_ns() noexcept -> long long {
-  // CLOCK_MONOTONIC on Linux and the Mach clock on macOS. Every process sees
+  // CLOCK_MONOTONIC on Linux. On macOS the Mach clock with clang-p2996, but
+  // the wall clock in steps of 1 us with GCC 16.2 (#125). Every process sees
   // the same origin, so a time from the waker is comparable here.
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
              std::chrono::steady_clock::now().time_since_epoch())

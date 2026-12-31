@@ -2,7 +2,8 @@
 
 Compares the two engines of `com.rsm.exec`: Boost.Asio, the default, and the native loop on epoll or
 kqueue (`CPP_CORE_EXEC_NATIVE`). Both binaries come from the same source, `exec_bench.cpp`, and use
-only the public interface.
+only the public interface. [RESULTS.md](RESULTS.md) has the numbers from Linux and macOS and the
+recommendation.
 
 Nothing here is built unless a preset asks for it. The four presets are `gcc16-bench`,
 `gcc16-bench-native`, `p2996-bench` and `p2996-bench-native`. They build in `out/`, because the
@@ -47,7 +48,8 @@ the hardware counters, and at -1 for the system calls.
   instructions for each call, which would otherwise be charged to the engine that makes more calls.
 - **Asleep.** The waker waits 150 µs before each wake. A wake counts only if the owner had used far less
   processor time than had passed by then. `slept` is the share of such wakes, and a case with
-  less than 90% fails. `switches` counts how often the owner gave up its processor.
+  less than 90% fails. `switches` counts how often the owner gave up its processor. On macOS it
+  counts for the whole process.
 - **Busy.** The owner calls `poll()` without a pause. It has no counters, because they would only show how
   long it spun. `polls` is the number of calls for each wake.
 - **Counted code.** On Linux the counters cover the owner's thread, with the kernel apart. On macOS they
