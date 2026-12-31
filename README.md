@@ -170,9 +170,8 @@ The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-d
 `p2996-mixed-debug` workflows build all three components. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
-component in its own build directory. Each compiler checks the separate header ceilings
-in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
-identify which library supplied the new headers and which feature uses them.
+component in its own build directory. CI prints how many third-party headers
+each build reaches with each compiler. The count is information and has no limit.
 
 After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
 `cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.

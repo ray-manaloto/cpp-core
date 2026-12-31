@@ -7,7 +7,7 @@ recommendation.
 
 Nothing here is built unless a preset asks for it. The four presets are `gcc16-bench`,
 `gcc16-bench-native`, `p2996-bench` and `p2996-bench-native`. They build in `out/`, because the
-header ceilings are measured over `build/`.
+header counts are measured over `build/`.
 
 ## Run it
 

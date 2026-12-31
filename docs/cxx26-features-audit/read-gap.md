@@ -334,10 +334,13 @@ describes.
 
 ### 11.3 The first event loop
 
-For [PR #78](https://github.com/ray-manaloto/cpp-core/pull/78), the lead relayed the D479
-approval to set the exec header ceiling to the larger measured count. The separate exec
-builds reached 347 third-party headers with GCC 16 and 352 with clang-p2996. This is the
-basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 106.
+The header counts have no limit. The logging build reached 106 third-party headers on
+2026-11-12, and the owner accepted that count in a list of proposed limits. In
+[PR #78](https://github.com/ray-manaloto/cpp-core/pull/78) the exec builds reached 347 with
+GCC 16 and 352 with clang-p2996. An agent set 352 as the exec limit without asking the owner:
+the approval cited there (D479) was about 106. On 2026-12-30 the owner removed both limits
+([#126](https://github.com/ray-manaloto/cpp-core/issues/126)). `measure.py` still counts,
+and CI prints both counts for each compiler.
 
 | Lines | Responsibility | What the reading found |
 |---|---|---|
