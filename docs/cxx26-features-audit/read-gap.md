@@ -450,7 +450,7 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/threads_test.cpp:206-239` | Independent callers | Two workers share a configuration and separately check their names. Reloading malformed input invalidates the table. |
 | `tests/threads_test.cpp:240-287` | Linux affinity | The worker checks its actual mask. A mask that shrinks after loading is found before any change. |
 | `tests/threads_test.cpp:288-342` | Linux priority | A live request is either granted and compared with the kernel and glibc, or denied and compared with the state before. |
-| `tests/threads_test.cpp:343-402` | Every failing step | Each system call fails once, including the readbacks, and the name, mask and schedule are as before. |
+| `tests/threads_test.cpp:343-402` | Every failing step | Each system call fails once, including the readbacks. The name, mask and schedule are compared with the state before, except after a failed readback of the schedule, where only the error is checked. |
 | `tests/threads_test.cpp:403-441` | Failed undo and omitted settings | The cause and the error of the undo are reported together. A profile without a core or a priority makes no such call. |
 | `tests/threads_test.cpp:442-473` | Darwin checks at load | Settings of the other system, two policies at once and malformed budgets are refused. |
 | `tests/threads_test.cpp:474-509` | Darwin QoS | The class is set, pretended, denied to a thread outside the QoS system, and undone. |

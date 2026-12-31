@@ -165,6 +165,9 @@ scheduling. A nonzero `native` indicates a read error.
 undoes the steps before it. `.failure` and `.native` name the cause. A nonzero `.restore`
 is the native error of a failed undo, and the thread then keeps some of the changes.
 `error::not_confirmed` means that the system accepted a setting but reports another value.
+On macOS, `.native` and `.restore` hold either an `errno` value or a Mach error. The two number
+ranges overlap, so `strerror` can name the wrong cause. With `error::bad_priority` from `apply`,
+`.native` is a Mach error.
 
 #### Priority
 

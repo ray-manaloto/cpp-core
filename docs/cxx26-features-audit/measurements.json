@@ -466,7 +466,7 @@
       "ut"
     ],
     "packages": {
-      "boost": 242,
+      "boost": 241,
       "stdexec": 109,
       "ut": 1
     },
@@ -480,12 +480,12 @@
           "ut"
         ],
         "packages": {
-          "boost": 241,
+          "boost": 240,
           "stdexec": 105,
           "ut": 1
         },
-        "reached_headers": 347,
-        "translation_units": 14,
+        "reached_headers": 346,
+        "translation_units": 17,
         "tree": "gcc16-exec-debug"
       },
       {
@@ -497,16 +497,16 @@
           "ut"
         ],
         "packages": {
-          "boost": 242,
+          "boost": 241,
           "stdexec": 109,
           "ut": 1
         },
-        "reached_headers": 352,
-        "translation_units": 11,
+        "reached_headers": 351,
+        "translation_units": 14,
         "tree": "p2996-exec-debug"
       }
     ],
-    "reached_headers": 352,
+    "reached_headers": 351,
     "resolved_fallback": null,
     "source": "the depfiles the last build wrote",
     "trees_agreeing": false,
