@@ -26,8 +26,8 @@ audit had been carrying, one of them badly wrong.
 - **It had a committed baseline until 31 December 2026.** `measurements.json` was checked in, so a change was visible as a
   delta rather than as an opinion - and `mise run audit:verify` failed when the baseline went
   stale, exactly as it does for the item registry.
-- **It says what it cannot do.** The output names the five measurements that need the build lane
-  and the command that would produce each. A measurement that cannot be taken is not reported as
+- **It says what it cannot do.** `scripts/measure.py --acceptance` lists the requirements that need a build. Until
+  31 December 2026 the output also named five measurements and the command that would produce each. A measurement that cannot be taken is not reported as
   a zero; it is reported as a gap.
 
 `mise run audit:measure` prints the current state. Until 31 December 2026 it also printed the delta, `mise run audit:measure -- --write`
@@ -44,7 +44,7 @@ is easy to write:
   both sides - code, comment and blank - so the share is bounded by 100% by construction.
 - **A whole-file citation is not a line citation.** A file cited as a path (`format.hpp`) has been
   *looked at*; a file cited with line numbers (`format.hpp:274-336`) has been *read*. The harness
-  reports the two depths separately. Conflating them turned a 63% figure into a 100% one.
+  reported the two depths separately until 31 December 2026. Conflating them turned a 63% figure into a 100% one.
 
 ---
 
@@ -180,7 +180,7 @@ Boost.MP11 is the one package in the closure that is not trimmable: it is struct
 
 ## What this part does not measure
 
-Five things need the build lane, and they are named in the harness output with the command that
+Five things need a build. Until 31 December 2026 the harness output named them too, with the command that
 would produce each:
 
 | what | how |

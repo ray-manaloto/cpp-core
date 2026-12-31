@@ -278,8 +278,8 @@ This ruling is about the repository, not an audit item, so it carries no item ID
 This ruling is about the repository, not an audit item, so it carries no item ID. It is recorded from [issue #135](https://github.com/ray-manaloto/cpp-core/issues/135).
 
 - **Selected option:** "Remove all of these (Recommended)". The lead wrote the label and the owner selected it. Gone are the full reading coverage, the equal header counts across builds, the minimum of two compared builds, the maximum of 11 unused packages, the goals for the formatter share and the test ratio, and the rule that a first measurement becomes a limit.
-- **What stays by the same choice:** 100% coverage, clean sanitizers, no standard-library include in the module interface, and no project macro.
-- **Also kept, but not part of the owner's choice:** no exported function without a test. The owner was not asked about this limit. It was already in the file at 4, and its reason there said that it drops to zero once the tests exist. The lead kept it because gcovr does not list a template that nobody calls.
+- **What stays:** 100% coverage, clean sanitizers, no standard-library include in the module interface, and no project macro. The question named these four and said that they stay either way.
+- **Also kept, but not part of the question:** no exported function without a test. The owner was not asked about this limit. It was already in the file at 4, and its reason there said that it drops to zero once the tests exist. They exist now, so it is 0. The lead kept it because a coverage report does not list a template that nobody calls.
 - **Checked without a build:** `scripts/measure.py --acceptance` checks the includes, the macros and the untested functions.
 - **The two header limits** went one day earlier, see [issue #126](https://github.com/ray-manaloto/cpp-core/issues/126).
 
