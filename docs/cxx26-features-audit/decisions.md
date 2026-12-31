@@ -353,8 +353,7 @@ unusable - clang v10 against `llvm-profdata` 23.1.5's v11.
 **What this means.** The directory stays in the build tree (not tracked). Add a README in
 `build/coverage-clang/` explaining: raw-profile version mismatch (clang v10 vs llvm-profdata
 23.1.5 v11), experiment abandoned, kept as corroborating data point. All 9 build trees agree on
-106-header closure; this is one of them. The cross-check is 8 trees without it — still exceeds
-acceptance bar floor of 2.
+106-header closure; this is one of them. The cross-check is 8 trees without it.
 
 **What the measurements added.** The abandoned tree is **one of the nine build trees** the closure
 measurement reads, and all nine independently agree on the same 106-header closure. Keeping it

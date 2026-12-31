@@ -4,6 +4,7 @@ module;
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <functional>
 #include <glaze/core/custom.hpp>
 #include <glaze/json/read.hpp>
 #include <map>

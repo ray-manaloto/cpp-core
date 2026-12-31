@@ -144,6 +144,14 @@ class Evidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "fresh build tree"):
                     debug.check_cache(root, {}, compiler)
 
+    def test_refuse_presets_without_a_supported_package(self):
+        for preset in ("gcc16-tsan", "p2996-rtsan", "clang23-debug", "p2996"):
+            with (
+                self.subTest(preset),
+                self.assertRaisesRegex(ValueError, f"unsupported preset {preset}"),
+            ):
+                debug.run_preset(preset)
+
     def test_require_all_registered_tests_even_if_ctest_exits_zero(self):
         tests = [{"name": "one"}, {"name": "two"}]
         debug.check_tests(tests, ["two", "one"])

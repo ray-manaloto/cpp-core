@@ -15,13 +15,12 @@ if(CPP_CORE_EXEC_NATIVE)
 else()
   find_package(boost_asio CONFIG REQUIRED)
   # Isolate the patched reactor from a consumer's own inline definitions.
-  # Standalone Asio avoids optional Boost headers. Without Boost.Config it
-  # misses compiler thread-local storage on macOS with GCC and clang-p2996.
+  # Asio stores the header path of each error. Keep the build directory out of it.
   set_source_files_properties(
     loop.cpp
     PROPERTIES
-      COMPILE_DEFINITIONS
-        "BOOST_ASIO_VERSION_NAMESPACE=cpp_core_exec_v1;BOOST_ASIO_STANDALONE;BOOST_ASIO_HAS_THREAD_KEYWORD_EXTENSION=1"
+      COMPILE_DEFINITIONS BOOST_ASIO_VERSION_NAMESPACE=cpp_core_exec_v1
+      COMPILE_OPTIONS "-fmacro-prefix-map=${CMAKE_BINARY_DIR}/="
   )
   target_link_libraries(cpp-core-exec PRIVATE "$<BUILD_LOCAL_INTERFACE:Boost::asio>")
 endif()

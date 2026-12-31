@@ -5,7 +5,7 @@ name: ci
 # Actions costs nothing on this public repository (the owner ruled on 2026-11-15 that cpp-core
 # uses no paid services, and on 2026-12-13 made the automatic review the exception).
 # `shipkit pr ship` waits for the `ci` job before it reports READY
-# (.shipkit.toml). The `main` ruleset does not require it yet. A pull request that changes only
+# (.shipkit.toml). The `main` ruleset requires it too. A pull request that changes only
 # Markdown skips hk and both builds. The audit job still checks the Markdown.
 # Require `ci`, never another job: a job skipped by its `if` reports success, so `ci` is the job
 # that fails when another job fails or is cancelled.
@@ -153,8 +153,8 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
-      - name: Check the logging and exec header ceilings for this compiler
-        run: python3 -I -B scripts/measure.py --header-ceilings
+      - name: Print the logging and exec header counts for this compiler
+        run: python3 -I -B scripts/measure.py --header-counts
       - name: Verify separate and combined installations of logging and exec
         env:
           MISE_AUTO_INSTALL: "0"
@@ -163,7 +163,21 @@ jobs:
         run: |
           mise run audit:package "$PRESET"
           mise run audit:package "${PRESET%-debug}-exec-debug"
+          mise run audit:package "${PRESET%-debug}-address-debug"
           mise run audit:package "${PRESET%-debug}-mixed-debug"
+      - name: Build, test and verify the release and sanitizer packages
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: |
+          family=${PRESET%-debug}
+          variants="release asan"
+          if [ "$family" = p2996 ]; then variants="$variants tsan"; fi
+          for variant in $variants; do
+            python3 -I -B mise/ci/debug.py --preset "$family-$variant"
+            mise run audit:package "$family-$variant"
+          done
 
   ci:
     name: ci

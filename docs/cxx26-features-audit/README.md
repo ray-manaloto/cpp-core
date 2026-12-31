@@ -53,15 +53,14 @@ $ mise run audit:summary -- --prefix MOD
 `mise run audit:verify` runs every check that does not need a compiler: the counts, duplicate and
 dangling IDs, the decisions sheet against the open list, the counts this prose claims, table
 shape, fence balance, relative links, the parts tables, the privacy scan, the vendored
-upstream copies, and the measurement baseline.
+upstream copies, the cited lines and the acceptance limits.
 
 `mise run audit:measure` measures the project: its shape, its interface discipline, its API
-surface, how much of it the audit has actually read, and its dependency closure. The numbers are
-in [measurements.md](measurements.md); the baseline is committed, so a change is visible as a
-delta.
+surface, and the headers each build reached. Every number is read from the tree when it runs.
+[measurements.md](measurements.md) explains them, with the values of 12 November.
 
 **And there is a bar the measurements are held to.** `acceptance.json` states what the project
-must not lose, what it is heading towards, and what cannot be measured yet. It is **authored,
+must not lose and what needs a build to measure. It is **authored,
 not derived** - a standard, not a snapshot - so the harness reads it and never edits it.
 `mise run audit:acceptance` checks the tree against it, and `mise run audit:verify` fails when
 it is violated.
@@ -264,13 +263,14 @@ executed at least once by the test suite**, with a small, reviewed exclusion lis
 compile-time only. It is *not* branch coverage, not the dependencies, not the test code itself.
 
 The baseline today is not 100%. The tests exercise `info`, `warning`, `error`, `log_raw`, the
-level get/set, `setup` and `flush`. They do **not** exercise `trace`, `debug` or `critical`, the
-level filtering, almost any format specification, the 2048-byte buffer truncation, the
+level get/set, `setup` and `flush`, and since
+[#135](https://github.com/ray-manaloto/cpp-core/issues/135) also `log`, `trace`, `debug` and
+`critical`. They do **not** exercise the level filtering, almost any format specification, the 2048-byte buffer truncation, the
 `self_formatting` path, the cib/catalog path, or the internals of `quill_logger.cpp`. The gate is
 therefore a to-do list as much as a tool: extend the tests until the measured uncovered list is
 empty.
 
-**And part 20 made the baseline worse than it looked.** The suite has eight tests, and **four of
+**And part 20 made the baseline worse than it looked.** The suite had eight tests, and **four of
 them assert `expect(true)`** - three of them explicitly ("the logger should not have thrown"). The
 suite proves the library **does not throw** and that the source location is **right**. It proves
 nothing about what any message says: six of the eight tests would pass against a logger that

@@ -10,10 +10,15 @@ set(
   _allowed_presets
   gcc16-debug
   gcc16-release
+  gcc16-asan
   p2996-debug
   p2996-release
+  p2996-asan
+  p2996-tsan
   gcc16-exec-debug
   p2996-exec-debug
+  gcc16-address-debug
+  p2996-address-debug
   gcc16-mixed-debug
   p2996-mixed-debug
 )
@@ -36,6 +41,35 @@ if(NOT EXISTS "${_cache_file}")
     "Build directory '${_build_dir}' is missing CMakeCache.txt; run "
     "'cmake --workflow --preset ${CPP_CORE_PRESET}' first."
   )
+endif()
+
+# Run the consumers with the sanitizer options of the preset's own tests.
+file(READ "${_repo_root}/cmake/presets/cpp-core.json" _presets)
+string(JSON _count LENGTH "${_presets}" testPresets)
+math(EXPR _last "${_count} - 1")
+foreach(_i RANGE ${_last})
+  string(JSON _name GET "${_presets}" testPresets ${_i} name)
+  if(NOT _name STREQUAL CPP_CORE_PRESET)
+    continue()
+  endif()
+  string(JSON _count ERROR_VARIABLE _none LENGTH "${_presets}" testPresets ${_i} environment)
+  if(_none)
+    break()
+  endif()
+  math(EXPR _last "${_count} - 1")
+  foreach(_j RANGE ${_last})
+    string(JSON _key MEMBER "${_presets}" testPresets ${_i} environment ${_j})
+    string(JSON _value GET "${_presets}" testPresets ${_i} environment "${_key}")
+    string(REPLACE "\${sourceDir}" "${_repo_root}" _value "${_value}")
+    set(ENV{${_key}} "${_value}")
+  endforeach()
+  break()
+endforeach()
+if(CPP_CORE_PRESET MATCHES "-([at]san)$")
+  string(TOUPPER "${CMAKE_MATCH_1}_OPTIONS" _key)
+  if("$ENV{${_key}}" STREQUAL "")
+    message(FATAL_ERROR "No ${_key} in the test preset ${CPP_CORE_PRESET}")
+  endif()
 endif()
 
 # Read the authoritative project version from CMakeLists.txt.
@@ -69,6 +103,7 @@ _read_cache_var(_cxx_flags CMAKE_CXX_FLAGS)
 _read_cache_var(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
 _read_cache_var(_build_type CMAKE_BUILD_TYPE)
 _read_cache_var(_configured_components CPP_CORE_COMPONENTS)
+_read_cache_var(_address_wait CPP_CORE_EXEC_ADDRESS_WAIT)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
 _read_cache_var(_clang_scan_deps CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)
@@ -125,7 +160,7 @@ foreach(_req _cxx_compiler _build_type _vcpkg_triplet _vcpkg_installed_dir)
 endforeach()
 
 set(_triplet_root "${_vcpkg_installed_dir}/${_vcpkg_triplet}")
-if(CPP_CORE_PRESET MATCHES "-(exec|mixed)-")
+if(CPP_CORE_PRESET MATCHES "-(exec|address|mixed)-")
   set(_component exec)
   set(_dependency stdexec)
 else()
@@ -340,7 +375,11 @@ foreach(_part IN LISTS _expected_components)
   file(COPY "${_triplet_root}/include/${_dep}" DESTINATION "${_deps_dir}/include")
   file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_${_part}.cpp" DESTINATION "${_consumer_src}")
 endforeach()
+if(CPP_CORE_PRESET MATCHES "-mixed-")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_both.cpp" DESTINATION "${_consumer_src}")
+endif()
 if(_component STREQUAL "exec")
+  file(COPY "${CMAKE_CURRENT_LIST_DIR}/installed_exec_module.cpp" DESTINATION "${_consumer_src}")
   # Build the same tests from a fresh source tree against the moved package.
   file(COPY "${_triplet_root}/share/ut" DESTINATION "${_deps_dir}/share")
   file(COPY "${_triplet_root}/include/ut" DESTINATION "${_deps_dir}/include")
@@ -380,6 +419,10 @@ set(
   -DCMAKE_FIND_USE_PACKAGE_ROOT_PATH=OFF
   -DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF
 )
+if(_component STREQUAL "exec")
+  # The installed suite compares this with what the moved archive can do.
+  list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_ADDRESS_WAIT=${_address_wait}")
+endif()
 if(NOT "${_c_compiler}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_C_COMPILER=${_c_compiler}")
 endif()
@@ -437,7 +480,7 @@ if("$ENV{CMAKE_BUILD_PARALLEL_LEVEL}" MATCHES "^[12]$")
   set(_selection_jobs "${_jobs}")
 endif()
 
-# A combined installation must let a consumer use either component alone.
+# A combined installation must let a consumer use either component alone, or both in one program.
 function(_check_selection required other dependency)
   foreach(_mode IN ITEMS unrequested unavailable available)
     set(_args "")
@@ -464,28 +507,34 @@ function(_check_selection required other dependency)
     if(NOT _rc EQUAL 0)
       _fail("Required ${required} with ${other} ${_mode} failed:\n${_log}")
     endif()
+    set(_target "")
     if(_mode STREQUAL "unavailable")
+      set(_target "installed-${required}")
+    elseif(_mode STREQUAL "available" AND required STREQUAL "exec")
+      set(_target installed-both)
+    endif()
+    if(_target)
       execute_process(
         COMMAND
-          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "installed-${required}"
-          --parallel "${_selection_jobs}"
+          ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "${_target}" --parallel
+          "${_selection_jobs}"
         RESULT_VARIABLE _rc
       )
       if(NOT _rc EQUAL 0)
-        _fail("Could not build ${required} without ${dependency}")
+        _fail("Could not build ${_target} with ${other} ${_mode}")
       endif()
       execute_process(
         COMMAND
           ${_clean_env} "${CMAKE_CTEST_COMMAND}" --test-dir "${_dir}" --no-tests=error
-          --output-on-failure -R "^installed-${required}$"
+          --output-on-failure -R "^${_target}$"
         RESULT_VARIABLE _rc
         OUTPUT_VARIABLE _out
         ERROR_VARIABLE _err
       )
       if(NOT _rc EQUAL 0)
-        _fail("Could not run ${required} without ${dependency}:\n${_out}\n${_err}")
+        _fail("Could not run ${_target} with ${other} ${_mode}:\n${_out}\n${_err}")
       endif()
-      _require_passed("installed-${required}" "${_out}")
+      _require_passed("${_target}" "${_out}")
     endif()
     message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${required} with ${other} ${_mode} PASS")
   endforeach()
@@ -550,7 +599,13 @@ if(NOT _rc EQUAL 0)
 endif()
 set(_expected_tests "installed-${_component}")
 if(_component STREQUAL "exec")
-  list(APPEND _expected_tests cpp-core-exec-tests cpp-core-loop-tests)
+  list(
+    APPEND _expected_tests
+    installed-exec-module
+    cpp-core-exec-tests
+    cpp-core-wake-tests
+    cpp-core-loop-tests
+  )
 endif()
 if("threads" IN_LIST _expected_components)
   list(APPEND _expected_tests cpp-core-threads-tests)
@@ -651,7 +706,111 @@ if(NOT _rc EQUAL 0)
 endif()
 message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional component without ${_dependency} PASS")
 
-# 9. Negative control 5: hide installed module source in a disposable copy of the moved prefix.
+# 9. Negative control 5: the package comes from another compiler or uses another C++ library. Change
+# the recorded one in a copy, because a CI job installs only its own compiler.
+file(READ "${_expected_config}" _recorded)
+if(_recorded MATCHES "set\\(_library \"libc[+][+]\"\\)")
+  set(_other_library "libstdc++")
+else()
+  set(_other_library "libc++")
+endif()
+set(_other_compiler OtherCompiler)
+foreach(_part IN ITEMS compiler library)
+  set(_stage_foreign "${_scratch_real}/stage-other-${_part}")
+  file(COPY "${_stage_moved}/" DESTINATION "${_stage_foreign}")
+  string(REPLACE "${_stage_moved}" "${_stage_foreign}" _foreign_config "${_expected_config}")
+  string(
+    REGEX REPLACE "set\\(_${_part} \"[^\"]+\"\\)"
+    "set(_${_part} \"${_other_${_part}}\")"
+    _changed
+    "${_recorded}"
+  )
+  if(_changed STREQUAL _recorded)
+    _fail("The installed package does not record its ${_part}: ${_expected_config}")
+  endif()
+  file(WRITE "${_foreign_config}" "${_changed}")
+  _run_consumer_configure(
+    "${_scratch_real}/build-neg-${_part}"
+    _rc
+    _log
+    "-DCPP_CORE_STAGE=${_stage_foreign}"
+    "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
+  )
+  string(REGEX REPLACE "[ \n]+" " " _log_line "${_log}")
+  string(FIND "${_log_line}" "${_other_${_part}}" _named)
+  if(
+    _rc EQUAL 0
+    OR _named EQUAL -1
+    OR NOT _log_line MATCHES "cpp-core was built with .* compiler does not match"
+  )
+    _fail("Negative control (other ${_part}) failed to fail with expected diagnostic (rc=${_rc}):\n${_log}")
+  endif()
+  message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other ${_part}) PASS")
+endforeach()
+
+# 10. The probe for the C++ library must accept flags that need C++26 before the project chooses a
+# standard. An optional lookup with a compiler too old for C++26 must refuse the package and go on.
+# The wrapper changes only the version that the compiler reports.
+file(
+  WRITE "${_scratch_real}/flags-src/CMakeLists.txt"
+  [=[
+cmake_minimum_required(VERSION 3.31)
+project(cpp-core-global-flags LANGUAGES CXX)
+string(APPEND CMAKE_CXX_FLAGS " -freflection")
+include("${CPP_CORE_PROBE}")
+_cpp_core_find_library(_library)
+message(STATUS "probe result: [${_library}] ${_library_log}")
+]=]
+)
+cmake_path(REPLACE_FILENAME _expected_config cpp-core-library.cmake OUTPUT_VARIABLE _probe)
+execute_process(
+  COMMAND
+    ${_clean_env} "${CMAKE_COMMAND}" -S "${_scratch_real}/flags-src" -B
+    "${_scratch_real}/build-flags" ${_base_cmake_args} "-DCPP_CORE_PROBE=${_probe}"
+  RESULT_VARIABLE _rc
+  OUTPUT_VARIABLE _out
+  ERROR_VARIABLE _err
+)
+if(NOT _rc EQUAL 0 OR NOT _out MATCHES "probe result: \\[lib(std)?c[+][+]\\]")
+  _fail("The library probe failed with -freflection (rc=${_rc}):\n${_out}\n${_err}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] library probe with -freflection PASS")
+
+set(_old_cxx "${_scratch_real}/old-cxx")
+file(
+  WRITE "${_old_cxx}"
+  "#!/bin/sh\nexec \"${_cxx_compiler}\" -w -U__GNUC__ -D__GNUC__=10 -U__clang_major__ -D__clang_major__=10 \"$@\"\n"
+)
+file(CHMOD "${_old_cxx}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+file(
+  WRITE "${_scratch_real}/old-src/CMakeLists.txt"
+  [=[
+cmake_minimum_required(VERSION 3.31)
+project(cpp-core-old-compiler LANGUAGES CXX)
+if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  message(FATAL_ERROR "The wrapper still offers C++26")
+endif()
+find_package(cpp-core CONFIG QUIET PATHS "${CPP_CORE_STAGE}" NO_DEFAULT_PATH)
+message(STATUS "optional lookup: found=[${cpp-core_FOUND}] ${cpp-core_NOT_FOUND_MESSAGE}")
+]=]
+)
+execute_process(
+  COMMAND
+    ${_clean_env} "${CMAKE_COMMAND}" -S "${_scratch_real}/old-src" -B "${_scratch_real}/build-old"
+    ${_base_cmake_args} "-DCMAKE_CXX_COMPILER=${_old_cxx}" "-DCPP_CORE_STAGE=${_stage_moved}"
+  RESULT_VARIABLE _rc
+  OUTPUT_VARIABLE _out
+  ERROR_VARIABLE _err
+)
+if(
+  NOT _rc EQUAL 0
+  OR NOT _out MATCHES "found=\\[(0|FALSE)\\] cpp-core was built with .* needs C[+][+]26"
+)
+  _fail("Optional lookup with a compiler without C++26 was not refused (rc=${_rc}):\n${_out}\n${_err}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional lookup without C++26 PASS")
+
+# 11. Negative control 6: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")
 file(COPY "${_stage_moved}/" DESTINATION "${_stage_broken}")
 file(REMOVE "${_stage_broken}/share/cpp-core/modules/${_component}.cppm")

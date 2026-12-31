@@ -141,6 +141,17 @@ units before failing the command. The compiler-free `hk check` stays separate.
 The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
 tracks the affected units and reproduction steps.
 
+### Installed package
+
+After building a debug, release, asan or tsan preset, run `mise run audit:package <preset>`.
+It installs the build, moves the installation and builds an outside project against it.
+CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
+
+Use the compiler family and the C++ library that built the package: GCC with libstdc++, or
+Clang with libc++. If Clang uses libstdc++ by default, put `-stdlib=libc++` in `CMAKE_CXX_FLAGS`.
+On a mismatch, `find_package(cpp-core)` stops and names both sides. A project that uses an asan or tsan package needs the same
+sanitizer flags.
+
 ### Thread startup
 
 Select `-DCPP_CORE_COMPONENTS=threads` or use a mixed preset. After installation, request
@@ -214,9 +225,8 @@ The default build selects `logging`. Use `cmake --workflow --preset gcc16-exec-d
 `p2996-mixed-debug` workflows build all three components. Run `mise run audit:package gcc16-mixed-debug` or
 `mise run audit:package p2996-mixed-debug` to check how a relocated installation handles
 missing dependencies of unrequested and optional components. The audit measures each
-component in its own build directory. Each compiler checks the separate header ceilings
-in [the acceptance file](docs/cxx26-features-audit/acceptance.json). If the count grows,
-identify which library supplied the new headers and which feature uses them.
+component in its own build directory. CI prints how many third-party headers
+each build reaches with each compiler. The count is information and has no limit.
 
 After installation, use `find_package(cpp-core CONFIG REQUIRED COMPONENTS exec)` and link
 `cpp-core::exec`. Include `<cpp-core/exec.hpp>` for the module and its sender adapter.

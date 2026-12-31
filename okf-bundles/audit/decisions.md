@@ -268,8 +268,18 @@ This ruling is about the repository, not an audit item, so it carries no item ID
 
 - **Owner's words (typed, verbatim):** "all active projects should have a uninform pr workflow".
 - **Review, selected option:** "Uniform: cpp-core gets the automatic review too". The lead wrote the label and the owner selected it. It replaces the 2026-11-15 ruling that cpp-core uses no paid review service. cpp-core will call the shared reusable workflow from shipkit once it is published.
-- **Interim gate, selected option:** "Yes, CI plus lead review in the interim". The lead wrote the label and the owner selected it. Until that workflow exists, the ship-path pull request and the one-line C++26 test merge on required CI plus the lead's reading of the diff. The `main` ruleset does not require `ci` yet, so the lead checks it before merging.
+- **Interim gate, selected option:** "Yes, CI plus lead review in the interim". The lead wrote the label and the owner selected it. Until that workflow exists, the ship-path pull request and the one-line C++26 test merge on required CI plus the lead's reading of the diff. On that day the `main` ruleset did not require `ci`, so the lead checked it before merging. It requires `ci` now ([#122](https://github.com/ray-manaloto/cpp-core/issues/122)).
 - **Who merges:** task agents stop at READY and the lead merges, as in dotfiles-v2.
+
+---
+
+### Owner ruling 2026-12-31: only the limits that protect something
+
+This ruling is about the repository, not an audit item, so it carries no item ID. It is recorded from [issue #135](https://github.com/ray-manaloto/cpp-core/issues/135).
+
+- **Selected option:** "Remove all of these (Recommended)". The lead wrote the label and the owner selected it. Gone are the full reading coverage, the equal header counts across builds, the minimum of two compared builds, the maximum of 11 unused packages, the goals for the formatter share and the test ratio, and the rule that a first measurement becomes a limit.
+- **What stays:** 100% coverage, clean sanitizers, no standard-library include in the module interface, no project macro, and no exported function without a test. The last limit was 4 until the last four functions had a test. `scripts/measure.py --acceptance` checks the last three without a build.
+- **The two header limits** went one day earlier, see [issue #126](https://github.com/ray-manaloto/cpp-core/issues/126).
 
 ---
 

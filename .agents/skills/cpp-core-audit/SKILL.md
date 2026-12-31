@@ -1,6 +1,6 @@
 ---
 name: cpp-core-audit
-description: Use when adding a cpp-core audit part, querying or changing an audit item, regenerating derived JSON, or updating source citations and coverage.
+description: Use when adding a cpp-core audit part, querying or changing an audit item, regenerating derived JSON, or updating source citations.
 ---
 
 # Maintain the C++26 audit
@@ -19,15 +19,12 @@ Read `docs/cxx26-features-audit/AGENTS.md` first. Run commands from the reposito
 - **The audit index is derived, never authored.** `scripts/audit_index.py` parses `open-items.md` into
   it. Edit the Markdown and run `mise run audit:index`; never edit the JSON by hand.
 
-## Baselines
+## Numbers and citations
 
-- Run `mise run audit:measure` to inspect the tree and `mise run audit:measure -- --write`
-  to regenerate `measurements.json`. The dependency sections include local build trees.
-  To reproduce the checked-in set, start in a clean worktree and run the `gcc16-debug`,
-  `p2996-debug`, `gcc16-exec-debug` and `p2996-exec-debug` workflows before writing the
-  baseline. Run optional workflows such as `p2996-rtsan` afterwards.
+- `mise run audit:measure` prints the project's numbers. Only the limits in `acceptance.json` can
+  fail, with `mise run audit:acceptance`.
 - Review changed source ranges and update the citations before running `mise run audit:anchor`.
-  `citations.json` records each range and the hashes of cited source lines. The hashes for
-  lines under `tests/` live in `test-citations.json`. Regenerate and stage both together.
-- `mise run audit:verify` catches stale measurements, changed or missing cited lines,
-  moved citations, acceptance failures and gaps in reading coverage (Part 20).
+  `citations.json` records each range and the hashes of cited source lines.
+- `read-gap.md` is a dated record. Its line numbers belong to the commit it names, so don't update
+  them.
+- `mise run audit:verify` catches changed or missing cited lines, moved citations and broken limits.

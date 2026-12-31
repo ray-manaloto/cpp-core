@@ -20,6 +20,9 @@ module;
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/posix/stream_descriptor.hpp>
 #include <boost/asio/signal_set.hpp>
+#include <optional>
+#include <string>
+#include <utility>
 #endif
 #include <cerrno>
 #include <chrono>
@@ -29,8 +32,7 @@ module;
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <optional>
-#include <string>
+#include <new>
 #include <thread>
 #ifdef __linux__
 #include <sys/inotify.h>

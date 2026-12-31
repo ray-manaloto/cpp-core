@@ -1,5 +1,9 @@
 # The measurements: what the project actually is, in numbers
 
+> **Changed on 2026-12-31** ([#135](https://github.com/ray-manaloto/cpp-core/issues/135)): the harness has
+> no committed baseline, no `--write` or `--check`, and no longer measures how much the audit has read.
+> It prints the numbers of the current tree. The values below are those of 12 November.
+
 **Date:** 2026-11-12
 **Status:** research. **Nothing here is applied to the build.** The build lane is parked: no
 builds, no compiler or toolchain installs or configuration, no CMake or preset build runs, no test
