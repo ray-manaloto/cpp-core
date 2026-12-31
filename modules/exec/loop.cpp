@@ -4,6 +4,7 @@ module;
 #include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -13,12 +14,12 @@ module;
 #include <sys/eventfd.h>
 #endif
 #else
+#include <boost/asio/basic_waitable_timer.hpp>
 #include <boost/asio/bind_allocator.hpp>
 #include <boost/asio/config.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/posix/stream_descriptor.hpp>
 #include <boost/asio/signal_set.hpp>
-#include <boost/asio/steady_timer.hpp>
 #endif
 #include <cerrno>
 #include <chrono>
@@ -52,6 +53,27 @@ using code = boost::system::error_code;
 using descriptor = net::posix::stream_descriptor;
 #endif
 using namespace std::chrono;
+
+// GCC 16.2 returns the wall clock from steady_clock on macOS. Read the clock
+// that also limits the kernel's waits: it is monotonic and counts only the time
+// awake, on both systems.
+struct awake_clock {
+  using duration = nanoseconds;
+  using rep = duration::rep;
+  using period = duration::period;
+  using time_point = std::chrono::time_point<awake_clock>;
+  static constexpr bool is_steady = true;
+  static auto now() noexcept -> time_point {
+#ifdef __APPLE__
+    constexpr auto id = CLOCK_UPTIME_RAW;
+#else
+    constexpr auto id = CLOCK_MONOTONIC;
+#endif
+    timespec t{};
+    ::clock_gettime(id, &t);
+    return time_point(seconds(t.tv_sec) + nanoseconds(t.tv_nsec));
+  }
+};
 
 struct owned_fd {
   int fd{-1};
@@ -338,7 +360,7 @@ struct loop::impl {
     }
   };
   struct alarm {
-    std::optional<net::steady_timer> timer;
+    std::optional<net::basic_waitable_timer<awake_clock> > timer;
     action wait;
     long long deadline{};
   };
@@ -572,10 +594,10 @@ struct loop::impl {
       item.deadline = t > LLONG_MAX - ms ? LLONG_MAX : t + ms;
       // Only a sweep can advance a caller-controlled clock. Keep the same
       // asynchronous cancellation and completion path as a real timer.
-      item.timer->expires_at(steady_clock::time_point::max());
+      item.timer->expires_at(awake_clock::time_point::max());
     } else {
       constexpr auto max_ms =
-          duration_cast<milliseconds>(steady_clock::duration::max()).count();
+          duration_cast<milliseconds>(awake_clock::duration::max()).count();
       // Bound conversion to the native tick size. The timer saturates the
       // resulting time point when it adds this duration to the current time.
       item.timer->expires_after(milliseconds(ms > max_ms ? max_ms : ms));

@@ -236,8 +236,10 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
   A successful read then calls for a rescan. If identity cannot be confirmed,
   the read reports `bad_handle`.
 - `after(ms)` takes one of `capacity::timers`. `safety_after(ms)` has one separate
-  timer. Set `capacity::clock_ms` to a monotonic millisecond clock for tests and call
-  `poll()` after advancing it. If cancellation wins after the loop dequeues a
+  timer. Both count only the time that the computer is awake, on Linux and macOS.
+  Setting the system clock does not move them. Set `capacity::clock_ms` to a
+  monotonic millisecond clock for tests and call `poll()` after advancing it.
+  If cancellation wins after the loop dequeues a
   signal or directory change, the next wait receives that notification.
 - Set `capacity::signal` to a dedicated signal number for `signal()`. Zero
   disables signal waits. A second loop requesting the same signal reports
