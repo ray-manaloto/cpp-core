@@ -748,7 +748,40 @@ foreach(_part IN ITEMS compiler library)
   message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other ${_part}) PASS")
 endforeach()
 
-# 10. Negative control 6: hide installed module source in a disposable copy of the moved prefix.
+# 10. An optional lookup must not stop a project whose compiler is too old for C++26. The wrapper
+# changes only the version that the compiler reports.
+set(_old_cxx "${_scratch_real}/old-cxx")
+file(
+  WRITE "${_old_cxx}"
+  "#!/bin/sh\nexec \"${_cxx_compiler}\" -w -U__GNUC__ -D__GNUC__=10 -U__clang_major__ -D__clang_major__=10 \"$@\"\n"
+)
+file(CHMOD "${_old_cxx}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+file(
+  WRITE "${_scratch_real}/old-src/CMakeLists.txt"
+  [=[
+cmake_minimum_required(VERSION 3.31)
+project(cpp-core-old-compiler LANGUAGES CXX)
+if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+  message(FATAL_ERROR "The wrapper still offers C++26")
+endif()
+find_package(cpp-core CONFIG QUIET PATHS "${CPP_CORE_STAGE}" NO_DEFAULT_PATH)
+message(STATUS "optional lookup returned")
+]=]
+)
+execute_process(
+  COMMAND
+    ${_clean_env} "${CMAKE_COMMAND}" -S "${_scratch_real}/old-src" -B "${_scratch_real}/build-old"
+    ${_base_cmake_args} "-DCMAKE_CXX_COMPILER=${_old_cxx}" "-DCPP_CORE_STAGE=${_stage_moved}"
+  RESULT_VARIABLE _rc
+  OUTPUT_VARIABLE _out
+  ERROR_VARIABLE _err
+)
+if(NOT _rc EQUAL 0 OR NOT _out MATCHES "optional lookup returned")
+  _fail("Optional lookup with a compiler without C++26 stopped the project (rc=${_rc}):\n${_out}\n${_err}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] optional lookup without C++26 PASS")
+
+# 11. Negative control 6: hide installed module source in a disposable copy of the moved prefix.
 set(_stage_broken "${_scratch_real}/stage-broken-module")
 file(COPY "${_stage_moved}/" DESTINATION "${_stage_broken}")
 file(REMOVE "${_stage_broken}/share/cpp-core/modules/${_component}.cppm")

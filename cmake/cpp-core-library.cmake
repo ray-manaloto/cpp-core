@@ -15,8 +15,6 @@ function(_cpp_core_find_library out)
         "#include <version>\n#ifndef ${_macro_${_library}}\n#error other C++ library\n#endif\n"
       NO_CACHE
       OUTPUT_VARIABLE _log
-      CXX_STANDARD 26
-      CXX_STANDARD_REQUIRED ON
     )
     if(_found)
       set(${out} "${_library}" PARENT_SCOPE)
