@@ -21,7 +21,9 @@ The three test files' worth of behaviour today is small. `tests/logging_test.cpp
 and exercises: `set_level` / `current_level`, the ordering of the levels, `setup`, `flush`,
 `info`, `warning`, `error`, `log_raw`, the integer / negative integer / boolean / character /
 double / string-literal argument kinds, the indexed field, the escaped braces, and the source
-location of a formatted and a raw call.
+location of a formatted and a raw call. A ninth test came with
+[#135](https://github.com/ray-manaloto/cpp-core/issues/135): `log`, `trace`, `debug` and `critical`, each
+with its level and its message.
 
 **What this part now says, and why it changed.** Part 20 read the test file line by line, and the
 finding changed the shape of the plan: **four of the eight tests assert `expect(true)`**. The

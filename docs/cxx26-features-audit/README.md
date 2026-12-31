@@ -263,13 +263,14 @@ executed at least once by the test suite**, with a small, reviewed exclusion lis
 compile-time only. It is *not* branch coverage, not the dependencies, not the test code itself.
 
 The baseline today is not 100%. The tests exercise `info`, `warning`, `error`, `log_raw`, the
-level get/set, `setup` and `flush`. They do **not** exercise `trace`, `debug` or `critical`, the
-level filtering, almost any format specification, the 2048-byte buffer truncation, the
+level get/set, `setup` and `flush`, and since
+[#135](https://github.com/ray-manaloto/cpp-core/issues/135) also `log`, `trace`, `debug` and
+`critical`. They do **not** exercise the level filtering, almost any format specification, the 2048-byte buffer truncation, the
 `self_formatting` path, the cib/catalog path, or the internals of `quill_logger.cpp`. The gate is
 therefore a to-do list as much as a tool: extend the tests until the measured uncovered list is
 empty.
 
-**And part 20 made the baseline worse than it looked.** The suite has eight tests, and **four of
+**And part 20 made the baseline worse than it looked.** The suite had eight tests, and **four of
 them assert `expect(true)`** - three of them explicitly ("the logger should not have thrown"). The
 suite proves the library **does not throw** and that the source location is **right**. It proves
 nothing about what any message says: six of the eight tests would pass against a logger that

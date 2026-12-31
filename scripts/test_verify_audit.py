@@ -914,6 +914,47 @@ def check_measure_invariants() -> list[str]:
     if measure.is_project_header("format.hpp", tracked_headers=frozenset()):
         problems.append("untracked header on disk was misclassified as project-owned")
 
+    # Each exported function is found. A line that could hide one is an error.
+    start, end = "export namespace a {\n", "}  // namespace a\n"
+    known = (
+        "// auto comment() -> void {}\nenum class level : int {\n  low = 0,\n};\n"
+        "template <typename T>\nclass type {\n  void member();\n};\n"
+        "auto plain(int i = (1),\n           int j = 2) -> void {\n  call(i);\n}\n"
+        "[[nodiscard]] auto marked() -> int;\n"
+    )
+    found = measure.exported_functions(
+        start + known + end + "auto after() -> void {}\n"
+    )
+    if found != ["marked", "plain"]:
+        problems.append(f"exported functions: {found}")
+    for text in (
+        "",
+        start + end,
+        start + known,
+        start + known + end + "export void second();\n",
+        *(
+            start + known + line + "\n" + end
+            for line in (
+                "constexpr auto probe() -> int { return 1; }",
+                "void probe();",
+                '[[deprecated("text")]] auto probe() -> void {}',
+                "decltype(call(1)) probe();",
+                "template <typename T> void probe(T) {}",
+                "inline constexpr auto probe = [](int i) { return i; };",
+                "struct type probe();",
+                "namespace inner {",
+                "/* text */ void probe();",
+                "PROBE(name)",
+                "using detail::probe;",
+            )
+        ),
+    ):
+        try:
+            found = measure.exported_functions(text)
+        except SystemExit:
+            continue
+        problems.append(f"no error for a module interface with {text[-60:]!r}: {found}")
+
     # Standalone consumer tests must stay out of library.per_file.
     library = measure.measure()["library"]
     consumer = "tests/consumer/installed_logging.cpp"

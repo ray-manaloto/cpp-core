@@ -5,7 +5,7 @@ name: ci
 # Actions costs nothing on this public repository (the owner ruled on 2026-11-15 that cpp-core
 # uses no paid services, and on 2026-12-13 made the automatic review the exception).
 # `shipkit pr ship` waits for the `ci` job before it reports READY
-# (.shipkit.toml). The `main` ruleset does not require it yet. A pull request that changes only
+# (.shipkit.toml). The `main` ruleset requires it too. A pull request that changes only
 # Markdown skips hk and both builds. The audit job still checks the Markdown.
 # Require `ci`, never another job: a job skipped by its `if` reports success, so `ci` is the job
 # that fails when another job fails or is cancelled.
