@@ -7,7 +7,7 @@
   },
   "packageRules": [
     {
-      "description": "The main ruleset requires no check, so every update waits for the local checks and a manual merge by the lead.",
+      "description": "Only the lead merges updates, so every update waits for the local checks and a manual merge.",
       "matchPackageNames": ["*"],
       "automerge": false
     },

@@ -18,12 +18,8 @@ description = "Re-anchor the audit's citations: hash every source line they name
 sources = [
   "scripts/anchor_citations.py",
   "docs/cxx26-features-audit/citations.json",
-  "docs/cxx26-features-audit/test-citations.json",
 ]
-outputs = [
-  "docs/cxx26-features-audit/citations.json",
-  "docs/cxx26-features-audit/test-citations.json",
-]
+outputs = ["docs/cxx26-features-audit/citations.json"]
 run = "python3 scripts/anchor_citations.py --write"
 
 [audit_summary]
@@ -47,13 +43,13 @@ run = "python3 scripts/audit_metrics.py"
 
 [audit_measure]
 alias = "audit:measure"
-description = "Measure the project: its shape, its discipline, its API, its audit coverage, its dependencies"
+description = "Print the project's numbers: its shape, its discipline, its API, the headers it reaches"
 raw_args = true
 run = "python3 scripts/measure.py"
 
 [audit_acceptance]
 alias = "audit:acceptance"
-description = "Check the project against the acceptance bar: what it must not lose, and where it is headed"
+description = "Check the project against the limits in acceptance.json"
 run = "python3 scripts/measure.py --acceptance"
 
 [audit_drift]

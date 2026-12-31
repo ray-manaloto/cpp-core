@@ -110,21 +110,6 @@ class Citation:
         return f"{self.document}:{self.line}"
 
 
-def physical_lines(text: str) -> int:
-    """The number of physical lines in a file's text.
-
-    `text.split("\\n")` counts a trailing empty element, so a file of N lines that ends with a
-    newline comes out as N + 1. The extra line does not exist, and crediting it inflates the
-    denominator of the read-coverage share by one line per file.
-    """
-    if not text:
-        return 0
-    count = text.count("\n")
-    if not text.endswith("\n"):
-        count += 1
-    return count
-
-
 def source_lines(path: Path) -> list[str]:
     """The file's lines, without the phantom empty element a trailing newline leaves behind."""
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -223,10 +208,9 @@ def _span_of(spans: list[tuple[int, int]], position: int) -> int | None:
     return None
 
 
-def scan_document(text: str, document: str) -> tuple[list[Citation], set[str]]:
-    """The citations a document makes, and the files it mentions without a range."""
+def scan_document(text: str, document: str) -> list[Citation]:
+    """The citations a document makes."""
     citations: list[Citation] = []
-    mentions: set[str] = set()
     context: str | None = None
     in_fence = False
 
@@ -259,8 +243,6 @@ def scan_document(text: str, document: str) -> tuple[list[Citation], set[str]]:
                 start = match.group("start")
                 if path is None or start is None:
                     # A mention of a file, not a citation of its lines.
-                    if path is not None:
-                        mentions.add(context or "")
                     previous_end = None
                     continue
                 first = int(start)
@@ -297,34 +279,20 @@ def scan_document(text: str, document: str) -> tuple[list[Citation], set[str]]:
                     continue
             previous_end = None
 
-    return citations, {name for name in mentions if name}
+    return citations
+
+
+# The record of one complete reading of the library. It names every line, so any change to the
+# code would move it. Its line numbers belong to the commit it names, not to the current tree.
+DATED_RECORDS = {"read-gap.md"}
 
 
 def all_citations() -> list[Citation]:
-    """Every citation the audit makes."""
+    """Every citation the audit makes into the current tree."""
     found: list[Citation] = []
     for document in sorted(AUDIT_DIR.glob("*.md")):
-        citations, _ = scan_document(
-            document.read_text(encoding="utf-8"), document.name
-        )
-        found.extend(citations)
+        if document.name not in DATED_RECORDS:
+            found.extend(
+                scan_document(document.read_text(encoding="utf-8"), document.name)
+            )
     return found
-
-
-def audit_citations() -> tuple[dict[str, set[int]], set[str]]:
-    """The source lines the audit has cited, and the files it cited only as a whole path.
-
-    A file cited only as a path has been *looked at*; a file cited with line numbers has been
-    *read*. The two are reported separately, because "the audit has seen every file" is a much
-    weaker statement than "the audit has read every file".
-    """
-    cited: dict[str, set[int]] = {}
-    whole_files: set[str] = set()
-    for document in sorted(AUDIT_DIR.glob("*.md")):
-        citations, mentions = scan_document(
-            document.read_text(encoding="utf-8"), document.name
-        )
-        for citation in citations:
-            cited.setdefault(citation.file, set()).update(citation.lines)
-        whole_files |= mentions
-    return cited, whole_files

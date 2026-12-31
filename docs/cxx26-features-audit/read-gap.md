@@ -1,5 +1,9 @@
 # The read gap, closed
 
+> **A dated record since 2026-12-31.** The rule that every library line has to be cited here is gone
+> ([#135](https://github.com/ray-manaloto/cpp-core/issues/135)). The line numbers belong to commit
+> `b7392b41c1392c5c62ee1ed5a291d200890420e9` and are not updated any more.
+
 **Date:** 2026-11-13
 **Status:** research. The reading is done. The build lane is still parked, so nothing here is
 applied to the code.

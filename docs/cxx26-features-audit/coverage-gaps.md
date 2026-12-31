@@ -21,7 +21,9 @@ The three test files' worth of behaviour today is small. `tests/logging_test.cpp
 and exercises: `set_level` / `current_level`, the ordering of the levels, `setup`, `flush`,
 `info`, `warning`, `error`, `log_raw`, the integer / negative integer / boolean / character /
 double / string-literal argument kinds, the indexed field, the escaped braces, and the source
-location of a formatted and a raw call.
+location of a formatted and a raw call. A ninth test came with
+[#135](https://github.com/ray-manaloto/cpp-core/issues/135): `log`, `trace`, `debug` and `critical`, each
+with its level and its message.
 
 **What this part now says, and why it changed.** Part 20 read the test file line by line, and the
 finding changed the shape of the plan: **four of the eight tests assert `expect(true)`**. The
@@ -165,14 +167,14 @@ If it does, the assertions are: the three catalog messages come out with their e
 | Area | Reachable by a test | Unreachable by construction | Out of scope by decision |
 |---|---|---|---|
 | `format.hpp` | the format specifications, the alignments, the truncations, the integer bases, the signs, the alternate forms, the zero padding, the `string_like` and `self_formatting` branches, the narrow integer types | the `consteval` scanner, the `volatile` type traits, the final `static_assert` | - |
-| `quill_logger.cpp` | the three untested levels, the float types, the explicit precisions | the `default` level cases, the zero capacity, the failing `snprintf` | - |
+| `quill_logger.cpp` | the float types, the explicit precisions | the `default` level cases, the zero capacity, the failing `snprintf` | - |
 | `cib_quill.hpp` | - | - | the whole path, unless the test suite links the application |
 | `src/app.cpp`, `src/reflection_demo.cpp` | - | - | the application, unless the test suite runs it |
 
 **The honest baseline is not close to 100%.** On the estimate above, roughly a third of the
 runtime branches of `format.hpp` and most of `quill_logger.cpp` are unexercised. The work to close
 the gap is mostly mechanical: a table-driven test that logs one value per format specification and
-compares the output, and three more tests for the untested levels.
+compares the output. The test for the three levels exists since #135.
 
 **And the four `expect(true)` tests are the cheapest of them all.** Turning them into assertions
 needs no new branch, no new type and no new fixture - only the expected text, which this part

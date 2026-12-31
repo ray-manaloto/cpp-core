@@ -131,7 +131,7 @@ Key dependencies:
 - Item IDs never renumbered (`DEF-n`, `FMT-n`, `QUIL-n`, `TOOL-n`, `MOD-n`, `REFL-n`, `MAC-n`, `COV-n`, `BUILD-n`, `VCPKG-n`, `ENV-n`)
 - JSON derived from Markdown (`scripts/audit_index.py`)
 - Citation anchoring (`scripts/anchor_citations.py`)
-- Full read coverage: `audit.read_coverage_share = 1.0`
+- Limits: `docs/cxx26-features-audit/acceptance.json`, checked by `mise run audit:acceptance`
 
 ### Related
 

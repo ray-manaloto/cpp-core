@@ -45,7 +45,6 @@
 **Reasoning**:
 
 - The hand-rolled formatter is **492 of 967 lines (51%)** of the library
-- Acceptance bar target: that share goes **down**
 - Two paths already disagree today: `{:>06}` → `000042` (module) vs `42` (catalog)
 - `info("{:s}", 42)` compiles and is silently ignored where `std::format`/fmt reject it (DEF-5)
 - **Constraint from Part 18**: (b) only coherent if module's *renderer* comes from same library as validator. A check that's present and wrong is worse than no check.
@@ -202,7 +201,7 @@
 
 **Reasoning**: **STRONG** — No remote = CI cannot run. A workflow with no remote rots. Gates are useful locally either way. Revisit when remote exists; design doesn't change, only where it runs.
 
-**Superseded in part (2026-11-15)**: the repository now has a public GitHub remote and a workflow, `.github/workflows/ci.yml`, for the compiler-free checks (`hk check --all`, the audit checker, the lock check). The owner ruled the same day that cpp-core uses no paid services, so the workflow is advisory, not a required check, and the gate stays local: `hk check --all` before each merge. The coverage gate and the clang-tidy check still need a compiler. The build lane reopened on 2026-12-04; they still have to be built (steps 8 and 9 of the [ordered plan](../../okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens)), and they run in the project's container guest (see the lane section of `AGENTS.md`). Superseded in part by the [2026-12-13 ruling](../../okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow).
+**Superseded in part (2026-11-15)**: the repository now has a public GitHub remote and a workflow, `.github/workflows/ci.yml`, for the compiler-free checks (`hk check --all`, the audit checker, the lock check). The owner ruled the same day that cpp-core uses no paid services, so the workflow was advisory and the gate stayed local: `hk check --all` before each merge. Since then `main` requires the check `ci` ([#122](https://github.com/ray-manaloto/cpp-core/issues/122)). The coverage gate and the clang-tidy check still need a compiler. The build lane reopened on 2026-12-04; they still have to be built (steps 8 and 9 of the [ordered plan](../../okf-bundles/audit/decisions.md#first-10-steps-when-lane-reopens)), and they run in the project's container guest (see the lane section of `AGENTS.md`). Superseded in part by the [2026-12-13 ruling](../../okf-bundles/audit/decisions.md#owner-ruling-2026-12-13-one-pull-request-workflow).
 
 ---
 
@@ -271,7 +270,7 @@
 
 **Answer**: **Keep + document** — add README explaining it's abandoned and why
 
-**Reasoning**: All 9 build trees agree on 106-header closure; this is one of them. Cross-check is 8 trees without it — still exceeds acceptance floor of 2. The coverage run was broken; the **include record** it left behind corroborates the other eight.
+**Reasoning**: All 9 build trees agree on 106-header closure; this is one of them. Cross-check is 8 trees without it. The coverage run was broken; the **include record** it left behind corroborates the other eight.
 
 ---
 

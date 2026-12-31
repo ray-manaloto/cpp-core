@@ -171,6 +171,37 @@ suite tests = [] {
     expect(output.find(expected) != std::string::npos)
         << "the source location is not in the log output: " << output;
   };
+
+  "every remaining level function logs at its own level"_test = [] {
+    namespace logging = com::rsm::logging;
+    logging::set_level(logging::level::trace);
+
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+
+    logging::trace("trace number {}", 1);
+    logging::debug("debug number {}", 2);
+    logging::critical("critical number {}", 3);
+    logging::log(logging::level::warning, "log number {}", 4);
+    logging::flush();
+    logging::set_level(logging::level::info);
+
+    auto const output = capture.contents();
+    // The level and the message are on the same line.
+    auto const logged = [&output](std::string const& level,
+                                  std::string const& message) {
+      auto const end = output.find(message);
+      if (end == std::string::npos) {
+        return false;
+      }
+      auto const start = output.rfind('\n', end) + 1;
+      return output.substr(start, end - start).find(level) != std::string::npos;
+    };
+    expect(logged("TRACE", "trace number 1")) << output;
+    expect(logged("DEBUG", "debug number 2")) << output;
+    expect(logged("CRITICAL", "critical number 3")) << output;
+    expect(logged("WARNING", "log number 4")) << output;
+  };
 };
 
 int main() {}
