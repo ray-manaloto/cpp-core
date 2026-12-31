@@ -7,6 +7,12 @@ function(_cpp_core_find_library out)
   set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
   set(_macro_libc++ _LIBCPP_VERSION)
   set(_macro_libstdc++ __GLIBCXX__)
+  # Flags such as -freflection need C++26. With a compiler that lacks it, asking for it would stop the
+  # caller's configure instead of failing the probe.
+  set(_standard "")
+  if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+    set(_standard CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON)
+  endif()
   foreach(_library IN ITEMS "libc++" "libstdc++")
     try_compile(
       _found
@@ -15,6 +21,7 @@ function(_cpp_core_find_library out)
         "#include <version>\n#ifndef ${_macro_${_library}}\n#error other C++ library\n#endif\n"
       NO_CACHE
       OUTPUT_VARIABLE _log
+      ${_standard}
     )
     if(_found)
       set(${out} "${_library}" PARENT_SCOPE)

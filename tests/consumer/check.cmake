@@ -748,8 +748,34 @@ foreach(_part IN ITEMS compiler library)
   message(STATUS "[audit:package:${CPP_CORE_PRESET}] negative control (other ${_part}) PASS")
 endforeach()
 
-# 10. An optional lookup must not stop a project whose compiler is too old for C++26. The wrapper
-# changes only the version that the compiler reports.
+# 10. The probe for the C++ library must accept flags that need C++26 before the project chooses a
+# standard, and an optional lookup must not stop a project whose compiler is too old for C++26. The
+# wrapper changes only the version that the compiler reports.
+file(
+  WRITE "${_scratch_real}/flags-src/CMakeLists.txt"
+  [=[
+cmake_minimum_required(VERSION 3.31)
+project(cpp-core-global-flags LANGUAGES CXX)
+string(APPEND CMAKE_CXX_FLAGS " -freflection")
+include("${CPP_CORE_PROBE}")
+_cpp_core_find_library(_library)
+message(STATUS "probe result: [${_library}] ${_library_log}")
+]=]
+)
+cmake_path(REPLACE_FILENAME _expected_config cpp-core-library.cmake OUTPUT_VARIABLE _probe)
+execute_process(
+  COMMAND
+    ${_clean_env} "${CMAKE_COMMAND}" -S "${_scratch_real}/flags-src" -B
+    "${_scratch_real}/build-flags" ${_base_cmake_args} "-DCPP_CORE_PROBE=${_probe}"
+  RESULT_VARIABLE _rc
+  OUTPUT_VARIABLE _out
+  ERROR_VARIABLE _err
+)
+if(NOT _rc EQUAL 0 OR NOT _out MATCHES "probe result: \\[lib(std)?c[+][+]\\]")
+  _fail("The library probe failed with -freflection (rc=${_rc}):\n${_out}\n${_err}")
+endif()
+message(STATUS "[audit:package:${CPP_CORE_PRESET}] library probe with -freflection PASS")
+
 set(_old_cxx "${_scratch_real}/old-cxx")
 file(
   WRITE "${_old_cxx}"
