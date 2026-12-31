@@ -40,8 +40,8 @@ Two of the metrics needed care, and both are worth stating because the wrong ver
 is easy to write:
 
 - **The numerator and the denominator have to be the same unit.** The first version divided
-  *code* lines cited by *source* lines, and reported 152%. It now counts physical source lines on
-  both sides - code, comment and blank - so the share is bounded by 100% by construction.
+  *code* lines cited by *source* lines, and reported 152%. From then until 31 December 2026 it counted physical source lines on
+  both sides - code, comment and blank - so the share was bounded by 100% by construction.
 - **A whole-file citation is not a line citation.** A file cited as a path (`format.hpp`) has been
   *looked at*; a file cited with line numbers (`format.hpp:274-336`) has been *read*. The harness
   reported the two depths separately until 31 December 2026. Conflating them turned a 63% figure into a 100% one.
@@ -99,8 +99,8 @@ is never called.
 
 ### The audit's own coverage, at two depths
 
-**This section describes how it was until 31 December 2026.** The script no longer counts what has been
-read, the floor is gone, and nothing reports a new file that nobody has read.
+**The figures in this section are from November 2026, and the count itself ended on 31 December 2026.** Since
+then the floor is gone, and nothing reports a new file that nobody has read.
 
 The library is **1,415 source lines**.
 
