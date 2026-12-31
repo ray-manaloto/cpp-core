@@ -516,7 +516,8 @@ void poll_quiet(benchmark::State& state) {
     reads.emplace_back(reactor.read(reactor.add(wire.fd[0]).key), out);
   require(reactor.poll() == error::none, "poll");
   measure(state, owner::alone, [&](bool timed) {
-    auto const s = local(timed, [&] { (void)reactor.poll(); });
+    auto const s =
+        local(timed, [&] { require(reactor.poll() == error::none, "poll"); });
     require(!out.calls, "a quiet wait ended");
     return s;
   });

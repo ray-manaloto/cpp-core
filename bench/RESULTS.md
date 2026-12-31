@@ -24,7 +24,7 @@ program, and then make the native loop the default on both systems.**
 | | Linux | macOS |
 |---|---|---|
 | For native | Timers and reads that are already possible take 29 to 79% less time, and the gain is clear in every run. Some wakes took 7 to 18% less in the quietest run, but not in every run. | A stop from another thread wakes the owner in 3.8 µs instead of 16.6 µs. A cancelled timer takes half the time. |
-| Against native | `poll()` over 64 quiet reads takes 36% (GCC) and 92% (clang-p2996) longer. Three smaller cases are slower with one compiler: a stop while the owner polls (+10%, GCC), a later read with 64 sockets (+10%, clang-p2996) and `poll()` over one quiet read (+7%, clang-p2996). | A timer that is due takes 12.0 µs instead of 0.9 µs. With 64 reads that are already possible, each takes 13.3 µs instead of 1.6 µs. |
+| Against native | `poll()` over 64 quiet reads takes 36% (GCC) and 92% (clang-p2996) longer. In the quietest run, but not in every run, three smaller cases were slower with one compiler: a stop while the owner polls (+10%, GCC), a later read with 64 sockets (+10%, clang-p2996) and `poll()` over one quiet read (+7%, clang-p2996). | A timer that is due takes 12.0 µs instead of 0.9 µs. With 64 reads that are already possible, each takes 13.3 µs instead of 1.6 µs. |
 | Default today | native would be the better one | Asio is the safer one |
 
 (macOS times in this table are from clang-p2996.) Neither engine requests heap memory in any case. The
@@ -86,8 +86,9 @@ with both engines, one of them before the measured time begins.
 
 Two earlier runs on Linux and one on macOS had more load. The large
 differences for timers, for reads that are already possible and for a stop on macOS repeat in all of
-them. Two results on Linux do not: `poll()` over 64 quiet reads with GCC was within the spread in the
-first run, and the gains for wakes were within the spread in the second run and mostly in the first.
+them. On Linux, `poll()` over 64 quiet reads with GCC was within the spread in the first run. The
+smaller differences on Linux, for wakes, for later reads and for `poll()` over one quiet read, were
+within the spread in at least one of the earlier runs.
 During the macOS run, other programs ran for a few seconds each. Small differences in time from that
 single run mean little. The large ones also show in the thread switches and instructions.
 
