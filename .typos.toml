@@ -43,6 +43,7 @@ extend-ignore-re = ["`[0-9a-f]{7,40}`"]
 "stdx" = "stdx"
 "ut" = "ut"
 "gcc" = "gcc"
+"controllen" = "controllen"
 "clang" = "clang"
 "libstdc++" = "libstdc++"
 "libc++" = "libc++"

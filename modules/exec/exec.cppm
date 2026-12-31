@@ -254,7 +254,8 @@ class loop {
   [[nodiscard]] auto cancel(follower key) noexcept -> error;
   [[nodiscard]] auto end(follower key) noexcept -> error;
   // Borrow the local send end until replacement or close. Only the loop
-  // drains the receive end. Supply a connected local stream socket.
+  // drains the receive end, and it closes handles that arrive with a ring.
+  // Supply a connected local stream socket.
   // Successful replacement takes ownership of it and wakes existing waits
   // once. The new sender belongs to the caller.
   [[nodiscard]] auto writer() const noexcept -> int;
