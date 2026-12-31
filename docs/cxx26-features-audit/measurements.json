@@ -40,14 +40,14 @@
     ]
   },
   "audit_coverage": {
-    "library_lines_cited_specifically": 7940,
+    "library_lines_cited_specifically": 8009,
     "library_lines_cited_whole_file": 1729,
-    "library_lines_seen": 7940,
-    "library_source_lines": 7940,
+    "library_lines_seen": 8009,
+    "library_source_lines": 8009,
     "per_file": {
       "CMakeLists.txt": {
         "cited_lines": 1,
-        "source_lines": 101,
+        "source_lines": 109,
         "whole_file_cited": true
       },
       "CMakePresets.json": {
@@ -240,9 +240,19 @@
         "source_lines": 180,
         "whole_file_cited": true
       },
+      "tests/consumer/installed_both.cpp": {
+        "cited_lines": 33,
+        "source_lines": 33,
+        "whole_file_cited": false
+      },
       "tests/consumer/installed_exec.cpp": {
         "cited_lines": 27,
         "source_lines": 27,
+        "whole_file_cited": false
+      },
+      "tests/consumer/installed_exec_module.cpp": {
+        "cited_lines": 36,
+        "source_lines": 36,
         "whole_file_cited": false
       },
       "tests/consumer/installed_logging.cpp": {
@@ -529,13 +539,15 @@
     "standard_library_includes": 0
   },
   "library": {
-    "all_test_lines": 3633,
-    "all_test_to_production_ratio": 1.153,
+    "all_test_lines": 3687,
+    "all_test_to_production_ratio": 1.17,
     "code_lines": 6681,
-    "consumer_test_files": 2,
-    "consumer_test_lines": 102,
+    "consumer_test_files": 4,
+    "consumer_test_lines": 156,
     "consumer_test_per_file": {
+      "tests/consumer/installed_both.cpp": 26,
       "tests/consumer/installed_exec.cpp": 23,
+      "tests/consumer/installed_exec_module.cpp": 28,
       "tests/consumer/installed_logging.cpp": 79
     },
     "files": 30,

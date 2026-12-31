@@ -163,7 +163,21 @@ jobs:
         run: |
           mise run audit:package "$PRESET"
           mise run audit:package "${PRESET%-debug}-exec-debug"
+          mise run audit:package "${PRESET%-debug}-address-debug"
           mise run audit:package "${PRESET%-debug}-mixed-debug"
+      - name: Build, test and verify the release and sanitizer packages
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: |
+          family=${PRESET%-debug}
+          variants="release asan"
+          if [ "$family" = p2996 ]; then variants="$variants tsan"; fi
+          for variant in $variants; do
+            python3 -I -B mise/ci/debug.py --preset "$family-$variant"
+            mise run audit:package "$family-$variant"
+          done
 
   ci:
     name: ci
