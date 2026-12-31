@@ -15,7 +15,7 @@ concurrency:
 jobs:
   retry:
     name: Retry unassigned jobs
-    uses: ray-manaloto/shipkit/.github/workflows/retry-unassigned.yml@8a186e9de321ece221f54912a6cd306a393df50c
+    uses: ray-manaloto/shipkit/.github/workflows/retry-unassigned.yml@71947bfb20d97de835cac4bc5f30409f2a2354fe
     permissions:
       actions: write # Restart unassigned jobs.
       checks: read # Check GitHub's acquisition annotation.

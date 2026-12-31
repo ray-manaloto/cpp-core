@@ -2,7 +2,7 @@
 
 > **A dated record since 2026-12-31.** The rule that every library line has to be cited here is gone
 > ([#135](https://github.com/ray-manaloto/cpp-core/issues/135)). The line numbers belong to commit
-> `87018d3213aa2eec6def2d87f61f02e2970dc3ed` and are not updated any more.
+> `b7392b41c1392c5c62ee1ed5a291d200890420e9` and are not updated any more.
 
 **Date:** 2026-11-13
 **Status:** research. The reading is done. The build lane is still parked, so nothing here is
@@ -335,6 +335,10 @@ describes.
 | `tests/exec_test.cpp:100-132` | Ownership and teardown | Another thread and a ticket from a different slot cannot finish the wait. A late stop after destruction produces no second call. |
 | `tests/exec_test.cpp:133-167` | Rearming and storage reuse | Destruction rejects an immediate rearm. A new lifetime in the same storage refuses an old ticket and reports exhaustion before the generation wraps. |
 | `tests/consumer/installed_exec.cpp:1-27` | Installed adapter and engine | The consumer includes only the installed header and checks one manual delivery and one real timer with exceptions disabled. |
+| `tests/consumer/installed_exec_module.cpp:1-22` | A completion without the adapter | The program imports only the module, with no header. It fills in the two callbacks of `completion` itself. |
+| `tests/consumer/installed_exec_module.cpp:23-36` | Manual and timed delivery | One manual wait and one real timer must each deliver exactly once without an error. |
+| `tests/consumer/installed_both.cpp:1-15` | Both components in one source file | One translation unit imports the logging module and includes the exec header. |
+| `tests/consumer/installed_both.cpp:16-33` | Both archives in one program | The log line appears only after the timer checks pass, and the test requires that line. |
 
 ### 11.3 The first event loop
 
