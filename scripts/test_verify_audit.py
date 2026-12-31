@@ -16,7 +16,6 @@ Stdlib only. No compiler, no CMake, no network.
 from __future__ import annotations
 
 import io
-import json
 import os
 import re
 import secrets
@@ -27,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -59,7 +58,6 @@ FORMAT_HPP_REL = Path("modules/logging/format.hpp")
 PROBE_REL = Path("scripts/_privacy_probe.tmp")
 MODULE_PROBE_REL = Path("modules/exec/_audit_probe.cpp")
 TEST_HEADER_PROBE_REL = Path("tests/_audit_probe.hpp")
-EXEC_PROBE = Path("build/exec-probe")
 
 MUTABLE_RELS = (
     PARKED_REL,
@@ -75,8 +73,6 @@ MUTABLE_RELS = (
     FORMAT_HPP_REL,
     MODULE_PROBE_REL,
     TEST_HEADER_PROBE_REL,
-    EXEC_PROBE / "CMakeCache.txt",
-    EXEC_PROBE / "exec.ddi.d",
 )
 
 
@@ -216,21 +212,6 @@ def mutate_unread_module(root: Path) -> None:
 
 def mutate_unread_test_header(root: Path) -> None:
     (root / TEST_HEADER_PROBE_REL).write_text("int unread;\n", encoding="utf-8")
-
-
-def mutate_exec_headers(root: Path) -> None:
-    bar = json.loads((root / ACCEPTANCE_REL).read_bytes())
-    ceiling = next(
-        rule["threshold"]
-        for rule in bar["constraints"]
-        if rule["metric"] == "exec_dependencies.reached_headers"
-    )
-    tree = root / EXEC_PROBE
-    tree.mkdir(parents=True)
-    (tree / "CMakeCache.txt").write_text("CPP_CORE_COMPONENTS:STRING=exec\n")
-    (tree / "exec.ddi.d").write_text(
-        " ".join(f"vcpkg_installed/t/include/lib/{i}.hpp" for i in range(ceiling + 1))
-    )
 
 
 def mutate_citation_anchor(root: Path) -> None:
@@ -943,24 +924,35 @@ def check_measure_invariants() -> list[str]:
     # Configure-only fallback must not crash acceptance_metrics() with missing depfile keys.
     snapshot_now = measure.measure()
     snapshot_now["dependencies"] = fallback_77
-    snapshot_now["exec_dependencies"] = dep_107
     metrics = measure.acceptance_metrics(snapshot_now)
-    if "dependencies.reached_headers" in metrics:
+    if "dependencies.build_trees_measured" in metrics:
         problems.append(
             "configure-only fallback unexpectedly populated depfile acceptance metrics"
         )
-    if metrics.get("exec_dependencies.reached_headers") != 107:
-        problems.append("exec acceptance depends on a logging build")
-    # An unbuilt checkout defers artifact checks. A compiler job must have
-    # both sets of depfiles, even when a configure-only fallback is available.
-    snapshot_now["exec_dependencies"] = unavailable
-    for required in (False, True):
-        report = measure.check_acceptance(snapshot_now, header_ceilings=required)
-        for component in ("dependencies", "exec_dependencies"):
-            key = f"{component}.reached_headers"
-            missing = f"{key}: missing build depfiles" in report["violations"]
-            if missing != required:
-                problems.append(f"wrong missing depfile policy for {key}")
+    # A compiler job prints both counts and accepts any size. It fails if a component
+    # was not measured, even when a configure-only fallback offers a number.
+    huge = {
+        "per_tree": [
+            {"tree": "gcc16-address-debug", "reached_headers": 3},
+            {"tree": "gcc16-exec-debug", "reached_headers": 100_000},
+        ],
+    }
+    small = {"per_tree": [{"tree": "gcc16-debug", "reached_headers": 1}]}
+    for logging, execution, expected, line in (
+        (small, huge, 0, "exec: 100000 in gcc16-exec-debug"),
+        (huge, small, 0, "logging: 100000 in gcc16-exec-debug"),
+        (fallback_77, huge, 1, "logging: not measured"),
+        (small, unavailable, 1, "exec: not measured"),
+    ):
+        shown = io.StringIO()
+        current = {"dependencies": logging, "exec_dependencies": execution}
+        with (
+            patch.object(measure, "measure", return_value=current),
+            redirect_stdout(shown),
+        ):
+            code = measure.main(["--header-counts"])
+        if code != expected or line not in shown.getvalue():
+            problems.append(f"wrong header count report: {code}, {shown.getvalue()!r}")
 
     # Foreign headers (including third-party .hpp headers, slash-containing .h headers,
     # non-header tracked files, and untracked files) must not be silently dropped or
@@ -1279,11 +1271,6 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
         "the acceptance bar holds",
         mutate_unread_test_header,
         "audit.read_coverage_share:",
-    ),
-    (
-        "the acceptance bar holds",
-        mutate_exec_headers,
-        "exec_dependencies.reached_headers:",
     ),
     (
         "the acceptance bar holds",

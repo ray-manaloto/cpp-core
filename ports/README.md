@@ -38,10 +38,6 @@ This overlay keeps the recipe's Asio, Taskflow and TBB patches and pins
 [stdexec from 26 November](https://github.com/NVIDIA/stdexec/commit/f362c38950fda877b0221a05bd7df1a8636a52e8).
 It includes [the fix for forward declarations of inline variables](https://github.com/NVIDIA/stdexec/pull/2473).
 
-The new sender implementation pulls in four more headers. Standalone Asio
-avoids four optional Boost headers. Only `loop.cpp` uses this mode and
-explicitly selects the compiler's thread-local storage on all targets.
-
 When mise updates `builtin-baseline`, check the registry's stdexec revision.
 The overlay still takes priority. Once the baseline includes the fix, remove
 `ports/stdexec` and run the exec and mixed presets and their installed consumers

@@ -1,5 +1,5 @@
 # Compares the two engines of the event loop (see README.md). Off by default. The presets that turn
-# it on build in out/ and not in build/, because the header ceilings are measured over build/.
+# it on build in out/ and not in build/, because the header counts are measured over build/.
 if(NOT TARGET cpp-core::exec)
   message(FATAL_ERROR "CPP_CORE_BENCHMARKS needs the exec component")
 endif()
