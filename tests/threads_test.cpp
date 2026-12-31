@@ -4,49 +4,149 @@ import com.rsm.threads;
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <thread>
 #include <ut/ut.hpp>
 #ifdef __linux__
 #include <sched.h>
+#elif defined(__APPLE__)
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <pthread/qos.h>
+#endif
 
-// Fail only the selected operation on this disposable worker.
-enum class fault {
-  none,
+namespace {
+// The system calls that a test can break on its own disposable worker.
+enum class call {
   read_name,
   write_name,
   read_mask,
   write_mask,
-  restore
+  read_policy,
+  read_priority,
+  write_schedule,
+  read_budget,
+  read_mode,
+  write_budget,
+  write_quality,
+  count
 };
-thread_local fault refuse{};
+struct fault {
+  int calls_left{};  // The call that fails: 1 is the next one, 0 is none.
+  int code{};        // Its error, or 0 to report success without the effect.
+  int next{};        // The error of the call after that one, or 0.
+};
+thread_local fault faults[static_cast<int>(call::count)]{};
+
+// Returns the error if this is the call to break.
+auto broken(call c) -> std::optional<int> {
+  auto& f = faults[static_cast<int>(c)];
+  if (!f.calls_left || --f.calls_left) return {};
+  auto const code = f.code;
+  if (f.next) f = {1, f.next};
+  return code;
+}
+void fail(call c, int code, int nth = 1, int next = 0) {
+  faults[static_cast<int>(c)] = {nth, code, next};
+}
+[[maybe_unused]] void heal() {
+  for (auto& f : faults) f = {};
+}
+}  // namespace
+
+#ifdef __linux__
 extern "C" {
 int __real_pthread_getname_np(pthread_t, char*, size_t);
 int __real_pthread_setname_np(pthread_t, char const*);
 int __real_sched_getaffinity(pid_t, size_t, cpu_set_t*);
 int __real_sched_setaffinity(pid_t, size_t, cpu_set_t const*);
+int __real_sched_getscheduler(pid_t);
+int __real_sched_getparam(pid_t, sched_param*);
+int __real_pthread_setschedparam(pthread_t, int, sched_param const*);
+
 int __wrap_pthread_getname_np(pthread_t id, char* s, size_t n) {
-  return refuse == fault::read_name ? EIO : __real_pthread_getname_np(id, s, n);
+  if (auto f = broken(call::read_name)) return *f;
+  return __real_pthread_getname_np(id, s, n);
 }
 int __wrap_pthread_setname_np(pthread_t id, char const* s) {
-  return refuse == fault::write_name ? EIO : __real_pthread_setname_np(id, s);
+  if (auto f = broken(call::write_name)) return *f;
+  return __real_pthread_setname_np(id, s);
 }
 int __wrap_sched_getaffinity(pid_t id, size_t n, cpu_set_t* mask) {
-  if (refuse == fault::read_mask) {
-    errno = EIO;
+  auto f = broken(call::read_mask);
+  if (f && *f) {
+    errno = *f;
     return -1;
   }
-  return __real_sched_getaffinity(id, n, mask);
+  int const result = __real_sched_getaffinity(id, n, mask);
+  if (f) CPU_ZERO_S(n, mask);
+  return result;
 }
 int __wrap_sched_setaffinity(pid_t id, size_t n, cpu_set_t const* mask) {
-  if (refuse == fault::write_mask || refuse == fault::restore) {
-    if (refuse == fault::restore) refuse = fault::write_name;
-    errno = EPERM;
+  if (auto f = broken(call::write_mask)) {
+    errno = *f;
     return -1;
   }
   return __real_sched_setaffinity(id, n, mask);
+}
+int __wrap_sched_getscheduler(pid_t id) {
+  if (auto f = broken(call::read_policy)) {
+    errno = *f;
+    return -1;
+  }
+  return __real_sched_getscheduler(id);
+}
+int __wrap_sched_getparam(pid_t id, sched_param* out) {
+  if (auto f = broken(call::read_priority)) {
+    errno = *f;
+    return -1;
+  }
+  return __real_sched_getparam(id, out);
+}
+int __wrap_pthread_setschedparam(pthread_t id, int policy,
+                                 sched_param const* param) {
+  // Code 0 pretends that the change worked.
+  if (auto f = broken(call::write_schedule)) return *f;
+  return __real_pthread_setschedparam(id, policy, param);
+}
+}
+#elif defined(__APPLE__)
+// The program's own definitions win over those of the system libraries.
+template <class F>
+auto system_call(F*, char const* name) -> F* {
+  return reinterpret_cast<F*>(::dlsym(RTLD_NEXT, name));
+}
+extern "C" {
+kern_return_t thread_policy_get(thread_inspect_t id,
+                                thread_policy_flavor_t kind,
+                                thread_policy_t out,
+                                mach_msg_type_number_t* count,
+                                boolean_t* defaults) {
+  static auto const real = system_call(&thread_policy_get, "thread_policy_get");
+  auto f = broken(kind == THREAD_EXTENDED_POLICY ? call::read_mode
+                                                 : call::read_budget);
+  if (f && *f) return *f;
+  auto const result = real(id, kind, out, count, defaults);
+  if (f) *defaults = true;
+  return result;
+}
+kern_return_t thread_policy_set(thread_act_t id, thread_policy_flavor_t kind,
+                                thread_policy_t in,
+                                mach_msg_type_number_t count) {
+  static auto const real = system_call(&thread_policy_set, "thread_policy_set");
+  if (auto f = broken(call::write_budget)) return *f;
+  return real(id, kind, in, count);
+}
+int pthread_set_qos_class_self_np(qos_class_t kind, int relative) {
+  static auto const real = system_call(&pthread_set_qos_class_self_np,
+                                       "pthread_set_qos_class_self_np");
+  if (auto f = broken(call::write_quality)) return *f;
+  return real(kind, relative);
 }
 }
 #endif
@@ -77,12 +177,27 @@ suite thread_tests = [] {
     expect(load(config, R"([{"name":"a"},{"name":"a"}])") ==
            error::duplicate_name);
     for (auto json :
-         {R"([{"name":"a","name":"b"}])", R"([{"name":"a","core":null}])", "",
-          "[]", "[{}]", R"([{"name":"a"},{}])", R"([{"name":"a\u0000b"}])",
-          R"([{"name":"a","typo":1}])", R"([{"name":"a"}]junk)",
-          R"([{"name":"a","core":-1}])", R"([{"name":"a","core":0.5}])",
-          R"([{"name":"a","core":4294967296}])", R"([{"name":""}])",
-          "[{\"name\":\"\xff\"}]"}) {
+         {R"([{"name":"a","name":"b"}])",
+          R"([{"name":"a","core":null}])",
+          "",
+          "[]",
+          "[{}]",
+          R"([{"name":"a"},{}])",
+          R"([{"name":"a\u0000b"}])",
+          R"([{"name":"a","typo":1}])",
+          R"([{"name":"a"}]junk)",
+          R"([{"name":"a","core":-1}])",
+          R"([{"name":"a","core":0.5}])",
+          R"([{"name":"a","core":4294967296}])",
+          R"([{"name":""}])",
+          "[{\"name\":\"\xff\"}]",
+          R"([{"name":"a","fifo":null}])",
+          R"([{"name":"a","fifo":-1}])",
+          R"([{"name":"a","fifo":1,"fifo":2}])",
+          R"([{"name":"a","qos":7}])",
+          R"([{"name":"a","realtime":null}])",
+          R"([{"name":"a","realtime":{"typo":1}}])",
+          R"([{"name":"a"},{"name":"b","fifo":100,"qos":"typo"}])"}) {
       expect(load(config, json) != error::none);
       expect(config.apply("a").failure == error::missing);
     }
@@ -146,33 +261,357 @@ suite thread_tests = [] {
     }).join();
   };
 
-  "a native error cannot silently leave a new name or affinity"_test = [] {
+  "a mask that shrinks after loading is caught before any change"_test = [] {
     threads::configuration config;
-    auto json =
-        R"([{"name":"pin","core":)" + std::to_string(::sched_getcpu()) + "}]";
-    expect(load(config, json) == error::none);
     std::thread([&] {
-      auto before = threads::current();
-      for (auto f : {fault::read_name, fault::write_name, fault::read_mask}) {
-        refuse = f;
-        auto result = config.apply("pin");
-        expect(result.failure == error::system && result.native == EIO);
-        if (f != fault::write_name) expect(threads::current().native == EIO);
+      cpu_set_t all{};
+      expect(::sched_getaffinity(0, sizeof all, &all) == 0);
+      int first = -1, second = -1;
+      for (int i = 0; i < CPU_SETSIZE; ++i)
+        if (CPU_ISSET(i, &all)) (first < 0 ? first : second) = i;
+      if (second < 0) {
+        std::puts("NOT RUN: this test needs two allowed CPUs");
+        return;
       }
-      refuse = fault::write_mask;
-      auto denied = config.apply("pin");
-      expect(denied.failure == error::permission_denied &&
-             denied.native == EPERM);
-      expect(std::strcmp(threads::current().name, before.name) == 0);
-      refuse = fault::restore;
-      expect(config.apply("pin").failure == error::restore_failed);
+      expect(load(config, R"([{"name":"pin","core":)" + std::to_string(first) +
+                              "}]") == error::none);
+      cpu_set_t other{};
+      CPU_SET(second, &other);
+      expect(::sched_setaffinity(0, sizeof other, &other) == 0);
+      auto before = threads::current();
+      expect(config.apply("pin").failure == error::core_not_allowed);
+      auto after = threads::current();
+      expect(after.core == second && !std::strcmp(after.name, before.name));
+    }).join();
+  };
+
+  "a FIFO priority is checked at load, other systems' settings are refused"_test =
+      [] {
+        threads::configuration config;
+        for (auto bad :
+             {R"([{"name":"a","fifo":0}])", R"([{"name":"a","fifo":100}])"})
+          expect(load(config, bad) == error::bad_priority);
+        for (auto good :
+             {R"([{"name":"a","fifo":1}])", R"([{"name":"a","fifo":99}])"})
+          expect(load(config, good) == error::none);
+        for (
+            auto foreign :
+            {R"([{"name":"a"},{"name":"b","qos":"utility"}])",
+             R"([{"name":"a","realtime":{"computation_ns":1,"constraint_ns":1}}])"})
+          expect(load(config, foreign) == error::unsupported);
+      };
+
+  "a live FIFO request is granted and confirmed, or denied and undone"_test =
+      [] {
+        threads::configuration config;
+        expect(load(config, R"([{"name":"rt","fifo":1}])") == error::none);
+        // Only a privileged thread may clear the flag. If apply() did not keep
+        // it, the second worker would be denied what the first one gets.
+        std::optional<error> first;
+        for (int flag : {0, SCHED_RESET_ON_FORK})
+          std::thread([&] {
+            sched_param param{};
+            expect(::sched_setscheduler(0, SCHED_OTHER | flag, &param) == 0);
+            auto before = threads::current();
+            auto result = config.apply("rt");
+            auto after = threads::current();
+            int const policy = ::sched_getscheduler(0);
+            expect(::sched_getparam(0, &param) == 0);
+            expect(!after.native && after.policy == policy &&
+                   after.priority == param.sched_priority);
+            if (!first) first = result.failure;
+            expect(result.failure == *first);
+            if (result.failure == error::permission_denied) {
+              std::puts("live FIFO: denied, checked the undo");
+              expect(result.native == EPERM && !result.restore);
+              expect(policy == before.policy &&
+                     !std::strcmp(after.name, before.name));
+            } else {
+              std::puts("live FIFO: granted");
+              expect(result.failure == error::none);
+              expect(policy == (SCHED_FIFO | flag) &&
+                     param.sched_priority == 1);
+              // glibc keeps its own record, which must agree.
+              int known{};
+              expect(::pthread_getschedparam(::pthread_self(), &known,
+                                             &param) == 0 &&
+                     known == policy && param.sched_priority == 1);
+            }
+          }).join();
+      };
+
+  "every failing step undoes the ones before it"_test = [] {
+    threads::configuration config;
+    // The scheduling calls are faked where a test needs no permission.
+    expect(load(config, R"([{"name":"rt","fifo":1,"core":)" +
+                            std::to_string(::sched_getcpu()) + "}]") ==
+           error::none);
+    std::thread([&] {
+      auto const before = threads::current();
+      cpu_set_t mask{};
+      expect(::sched_getaffinity(0, sizeof mask, &mask) == 0);
+      struct attempt {
+        call where;
+        int nth, code;
+        error expected;
+      };
+      for (auto a : {
+               attempt{call::read_mask, 1, EIO, error::system},
+               attempt{call::read_policy, 1, EIO, error::system},
+               attempt{call::read_priority, 1, EIO, error::system},
+               attempt{call::read_name, 1, EIO, error::system},
+               attempt{call::write_name, 1, EIO, error::system},
+               attempt{call::read_name, 2, EIO, error::system},
+               attempt{call::write_mask, 1, EPERM, error::permission_denied},
+               attempt{call::read_mask, 2, EIO, error::system},
+               attempt{call::read_mask, 2, 0, error::not_confirmed},
+               attempt{call::write_schedule, 1, EPERM,
+                       error::permission_denied},
+               attempt{call::write_schedule, 1, 0, error::not_confirmed},
+           }) {
+        heal();
+        fail(a.where, a.code, a.nth);
+        auto result = config.apply("rt");
+        heal();
+        expect(result.failure == a.expected && result.native == a.code &&
+               !result.restore)
+            << "call" << static_cast<int>(a.where) << "number" << a.nth;
+        auto after = threads::current();
+        cpu_set_t now{};
+        expect(::sched_getaffinity(0, sizeof now, &now) == 0);
+        expect(!after.native && !std::strcmp(after.name, before.name) &&
+               CPU_EQUAL(&mask, &now) && after.policy == before.policy &&
+               after.priority == before.priority)
+            << "left behind after call" << static_cast<int>(a.where);
+      }
+      // The readback of the scheduling itself, behind a change that pretends
+      // to have worked, so that this needs no permission.
+      for (auto where : {call::read_policy, call::read_priority}) {
+        fail(call::write_schedule, 0);
+        fail(where, EIO, 2);
+        auto result = config.apply("rt");
+        heal();
+        expect(result.failure == error::system && result.native == EIO);
+      }
+      for (auto where : {call::read_policy, call::read_priority}) {
+        fail(where, EIO);
+        expect(threads::current().native == EIO);
+      }
+    }).join();
+  };
+
+  "a failed undo is reported next to its cause"_test = [] {
+    threads::configuration config;
+    expect(load(config, R"([{"name":"rt","fifo":1,"core":)" +
+                            std::to_string(::sched_getcpu()) + "}]") ==
+           error::none);
+    struct undo {
+      call where;
+      int nth;
+    };
+    for (auto u : {undo{call::write_name, 2}, undo{call::write_mask, 2}})
+      std::thread([&] {
+        fail(call::write_schedule, EPERM);
+        fail(u.where, EIO, u.nth);
+        auto result = config.apply("rt");
+        expect(result.failure == error::permission_denied &&
+               result.native == EPERM && result.restore == EIO);
+      }).join();
+    std::thread([&] {
+      auto const before = threads::current();
+      fail(call::write_schedule, 0, 1, EIO);
+      auto result = config.apply("rt");
+      expect(result.failure == error::not_confirmed && result.restore == EIO);
+      // The other steps are undone all the same.
+      expect(!std::strcmp(threads::current().name, before.name) &&
+             threads::current().core == before.core);
+    }).join();
+  };
+
+  "settings that a profile leaves out are not even read"_test = [] {
+    threads::configuration config;
+    expect(load(config, R"([{"name":"plain"}])") == error::none);
+    std::thread([&] {
+      for (auto c : {call::read_mask, call::write_mask, call::read_policy,
+                     call::read_priority, call::write_schedule})
+        fail(c, EIO);
+      expect(config.apply("plain").failure == error::none);
     }).join();
   };
 
 #elif defined(__APPLE__)
-  "Darwin explicitly rejects a fixed core"_test = [] {
+  "Darwin refuses a fixed core and a FIFO priority"_test = [] {
     threads::configuration config;
     expect(load(config, R"([{"name":"a","core":0}])") == error::unsupported);
+    expect(load(config, R"([{"name":"a"},{"name":"b","fifo":1}])") ==
+           error::unsupported);
+  };
+
+  "a QoS class or a time budget is checked at load"_test = [] {
+    threads::configuration config;
+    for (
+        auto bad :
+        {R"([{"name":"a","qos":"urgent"}])",
+         R"([{"name":"a","qos":"utility","realtime":{"computation_ns":1000000,"constraint_ns":2000000}}])",
+         R"([{"name":"a","realtime":{}}])",
+         R"([{"name":"a","realtime":{"computation_ns":1000000}}])",
+         R"([{"name":"a","realtime":{"constraint_ns":2000000}}])",
+         R"([{"name":"a","realtime":{"computation_ns":3000000,"constraint_ns":2000000}}])",
+         R"([{"name":"a","realtime":{"period_ns":1000000,"computation_ns":1000000,"constraint_ns":2000000}}])"})
+      expect(load(config, bad) == error::bad_priority) << bad;
+    expect(
+        load(
+            config,
+            R"([{"name":"a","realtime":{"computation_ns":1,"computation_ns":1}}])") ==
+        error::bad_json);
+    for (auto good : {"background", "utility", "default", "user_initiated",
+                      "user_interactive"})
+      expect(load(config, R"([{"name":"a","qos":")" + std::string(good) +
+                              R"("}])") == error::none)
+          << good;
+  };
+
+  "a QoS class is set, confirmed and undone"_test = [] {
+    threads::configuration config;
+    expect(load(config, R"([{"name":"q","qos":"utility"}])") == error::none);
+    std::thread([&] {
+      auto const before = threads::current();
+      fail(call::write_quality, EIO);
+      auto result = config.apply("q");
+      expect(result.failure == error::system && result.native == EIO &&
+             !result.restore);
+      // Code 0 pretends that the change worked.
+      fail(call::write_quality, 0);
+      result = config.apply("q");
+      expect(result.failure == error::not_confirmed && !result.restore);
+      auto after = threads::current();
+      expect(after.quality == before.quality &&
+             !std::strcmp(after.name, before.name));
+      expect(config.apply("q").failure == error::none);
+      after = threads::current();
+      expect(!after.native && after.quality == QOS_CLASS_UTILITY &&
+             ::qos_class_self() == QOS_CLASS_UTILITY &&
+             !after.budget.computation_ns);
+    }).join();
+    std::thread([&] {
+      // This call takes a thread out of the QoS system for good.
+      sched_param param{};
+      int policy{};
+      expect(::pthread_getschedparam(::pthread_self(), &policy, &param) == 0 &&
+             ::pthread_setschedparam(::pthread_self(), policy, &param) == 0);
+      auto const before = threads::current();
+      auto result = config.apply("q");
+      expect(result.failure == error::permission_denied &&
+             result.native == EPERM && !result.restore);
+      expect(!std::strcmp(threads::current().name, before.name));
+    }).join();
+  };
+
+  "a time budget is set, confirmed and undone"_test = [] {
+    threads::configuration config;
+    expect(
+        load(
+            config,
+            R"([{"name":"rt","realtime":{"period_ns":10000000,"computation_ns":1000000,"constraint_ns":4000000}},
+                {"name":"free","realtime":{"computation_ns":1000000,"constraint_ns":2000000}},
+                {"name":"tiny","realtime":{"computation_ns":1000,"constraint_ns":2000}}])") ==
+        error::none);
+    std::thread([&] {
+      expect(config.apply("rt").failure == error::none);
+      auto actual = threads::current();
+      thread_time_constraint_policy_data_t policy{};
+      mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+      boolean_t defaults = false;
+      expect(::thread_policy_get(::pthread_mach_thread_np(::pthread_self()),
+                                 THREAD_TIME_CONSTRAINT_POLICY,
+                                 reinterpret_cast<thread_policy_t>(&policy),
+                                 &count, &defaults) == KERN_SUCCESS &&
+             !defaults);
+      mach_timebase_info_data_t base{};
+      expect(::mach_timebase_info(&base) == KERN_SUCCESS);
+      auto ns = [&](unsigned long long ticks) {
+        return ticks * base.numer / base.denom;
+      };
+      std::printf("time budget: period %llu computation %llu constraint %llu\n",
+                  ns(policy.period), ns(policy.computation),
+                  ns(policy.constraint));
+      // The kernel raises the computation to half of the constraint.
+      expect(ns(policy.period) == 10000000 &&
+             ns(policy.computation) == 2000000 &&
+             ns(policy.constraint) == 4000000);
+      expect(!actual.native && !actual.quality &&
+             actual.budget.period_ns == 10000000 &&
+             actual.budget.computation_ns == 2000000 &&
+             actual.budget.constraint_ns == 4000000);
+    }).join();
+    std::thread([&] {
+      expect(config.apply("free").failure == error::none);
+      expect(threads::current().budget.period_ns == 0 &&
+             threads::current().budget.computation_ns == 1000000);
+      // Other code can set a period that is too long for 32 bits of ns.
+      mach_timebase_info_data_t base{};
+      expect(::mach_timebase_info(&base) == KERN_SUCCESS);
+      thread_time_constraint_policy_data_t slow{
+          0xffffffff, 1000000 * base.denom / base.numer,
+          2000000 * base.denom / base.numer, true};
+      expect(::thread_policy_set(::pthread_mach_thread_np(::pthread_self()),
+                                 THREAD_TIME_CONSTRAINT_POLICY,
+                                 reinterpret_cast<thread_policy_t>(&slow),
+                                 THREAD_TIME_CONSTRAINT_POLICY_COUNT) ==
+             KERN_SUCCESS);
+      expect(threads::current().budget.period_ns ==
+             0xffffffffull * base.numer / base.denom);
+    }).join();
+    std::thread([&] {
+      auto const before = threads::current();
+      // Below the limit of the kernel, which has no public value.
+      auto result = config.apply("tiny");
+      expect(result.failure == error::bad_priority &&
+             result.native == KERN_INVALID_ARGUMENT && !result.restore);
+      fail(call::write_budget, KERN_FAILURE);
+      result = config.apply("rt");
+      expect(result.failure == error::system && result.native == KERN_FAILURE &&
+             !result.restore);
+      fail(call::read_budget, KERN_FAILURE);
+      result = config.apply("rt");
+      expect(result.failure == error::system && result.native == KERN_FAILURE);
+      auto after = threads::current();
+      expect(after.quality == before.quality &&
+             !std::strcmp(after.name, before.name) &&
+             !after.budget.computation_ns);
+      fail(call::read_budget, KERN_FAILURE);
+      expect(threads::current().native == KERN_FAILURE);
+    }).join();
+    std::thread([&] {
+      // The budget itself can be undone, the lost QoS class cannot.
+      fail(call::read_budget, 0, 2);
+      auto result = config.apply("rt");
+      expect(result.failure == error::not_confirmed && result.restore == EPERM);
+      expect(!threads::current().budget.computation_ns);
+    }).join();
+    for (boolean_t timeshare : {false, true})
+      std::thread([&] {
+        // The undo returns to the mode that the thread had, fixed or not.
+        auto const self = ::pthread_mach_thread_np(::pthread_self());
+        thread_extended_policy_data_t mode{timeshare};
+        expect(::thread_policy_set(self, THREAD_EXTENDED_POLICY,
+                                   reinterpret_cast<thread_policy_t>(&mode),
+                                   THREAD_EXTENDED_POLICY_COUNT) ==
+               KERN_SUCCESS);
+        fail(call::read_mode, KERN_FAILURE);
+        auto result = config.apply("rt");
+        expect(result.failure == error::system &&
+               result.native == KERN_FAILURE && !result.restore);
+        fail(call::read_budget, 0, 2);
+        expect(config.apply("rt").failure == error::not_confirmed);
+        mode.timeshare = !timeshare;
+        mach_msg_type_number_t count = THREAD_EXTENDED_POLICY_COUNT;
+        boolean_t defaults = false;
+        expect(::thread_policy_get(self, THREAD_EXTENDED_POLICY,
+                                   reinterpret_cast<thread_policy_t>(&mode),
+                                   &count, &defaults) == KERN_SUCCESS &&
+               !defaults && mode.timeshare == timeshare);
+      }).join();
   };
 #endif
 };

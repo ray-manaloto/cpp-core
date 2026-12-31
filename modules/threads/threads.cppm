@@ -9,15 +9,19 @@ enum class error {
   duplicate_name,
   missing,
   core_not_allowed,
+  bad_priority,
   unsupported,
   permission_denied,
-  system,
-  restore_failed
+  not_confirmed,  // The system accepted a setting but reports another value.
+  system
 };
 
+// A failed step undoes the ones before it. If that fails as well, `restore`
+// holds its first native error, and the thread keeps some of the changes.
 struct status {
   error failure{};
   int native{};
+  int restore{};
 };
 
 struct state {
@@ -25,6 +29,12 @@ struct state {
   char name[64]{};
   int core{
       -1};  // A CPU number only when the OS reports a singleton affinity mask.
+  int policy{}, priority{};  // Linux: policy with its flags, static priority.
+  unsigned quality{};        // macOS: QoS class, zero without one.
+  // macOS: the time budget in force. No budget has a computation of zero.
+  struct {
+    unsigned long long period_ns{}, computation_ns{}, constraint_ns{};
+  } budget;
 };
 
 [[nodiscard]] auto current() noexcept -> state;
