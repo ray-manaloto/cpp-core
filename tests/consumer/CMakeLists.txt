@@ -87,15 +87,32 @@ if(NOT TARGET cpp-core::${_component})
   message(FATAL_ERROR "find_package(cpp-core) did not define TARGET cpp-core::${_component}")
 endif()
 
-add_executable(installed-${_component} installed_${_component}.cpp)
-set_target_properties(
-  installed-${_component}
-  PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
-)
-target_compile_features(installed-${_component} PRIVATE cxx_std_26)
-target_link_libraries(installed-${_component} PRIVATE cpp-core::${_component})
+enable_testing()
+
+function(_add_consumer name source)
+  add_executable(${name} ${source})
+  set_target_properties(
+    ${name}
+    PROPERTIES CXX_STANDARD 26 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  )
+  target_compile_features(${name} PRIVATE cxx_std_26)
+  target_link_libraries(${name} PRIVATE ${ARGN})
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+_add_consumer(installed-${_component} installed_${_component}.cpp cpp-core::${_component})
 if(_component STREQUAL "exec")
-  target_compile_options(installed-exec PRIVATE -fno-exceptions)
+  _add_consumer(installed-exec-module installed_exec_module.cpp cpp-core::exec)
+  foreach(_target installed-exec installed-exec-module)
+    target_compile_options(${_target} PRIVATE -fno-exceptions)
+  endforeach()
+  if("logging" IN_LIST _opt_components AND cpp-core_logging_FOUND)
+    _add_consumer(installed-both installed_both.cpp cpp-core::logging cpp-core::exec)
+    set_tests_properties(
+      installed-both
+      PROPERTIES PASS_REGULAR_EXPRESSION "installed components work together: calls=1"
+    )
+  endif()
 endif()
 
 file(
@@ -103,8 +120,6 @@ file(
   CONTENT "$<TARGET_FILE:cpp-core::${_component}>\n"
 )
 
-enable_testing()
-add_test(NAME installed-${_component} COMMAND installed-${_component})
 if(_component STREQUAL "exec")
   set(CMAKE_CXX_EXTENSIONS OFF)
   add_subdirectory(suite)

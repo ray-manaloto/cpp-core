@@ -10,12 +10,12 @@ import com.rsm.exec;
 #include <unistd.h>
 
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cpp-core/exec.hpp>
 #include <csignal>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +24,7 @@ import com.rsm.exec;
 #include <optional>
 #include <thread>
 #include <ut/ut.hpp>
+#include <utility>
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <sys/event.h>

@@ -5,7 +5,7 @@ name: ci
 # Actions costs nothing on this public repository (the owner ruled on 2026-11-15 that cpp-core
 # uses no paid services, and on 2026-12-13 made the automatic review the exception).
 # `shipkit pr ship` waits for the `ci` job before it reports READY
-# (.shipkit.toml). The `main` ruleset does not require it yet. A pull request that changes only
+# (.shipkit.toml). The `main` ruleset requires it too. A pull request that changes only
 # Markdown skips hk and both builds. The audit job still checks the Markdown.
 # Require `ci`, never another job: a job skipped by its `if` reports success, so `ci` is the job
 # that fails when another job fails or is cancelled.
@@ -91,7 +91,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: 2026.12.22
           install_args: --locked
@@ -136,7 +136,7 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: 2026.12.22
           install_args: --locked cmake ninja github:microsoft/vcpkg-tool
@@ -163,7 +163,21 @@ jobs:
         run: |
           mise run audit:package "$PRESET"
           mise run audit:package "${PRESET%-debug}-exec-debug"
+          mise run audit:package "${PRESET%-debug}-address-debug"
           mise run audit:package "${PRESET%-debug}-mixed-debug"
+      - name: Build, test and verify the release and sanitizer packages
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: |
+          family=${PRESET%-debug}
+          variants="release asan"
+          if [ "$family" = p2996 ]; then variants="$variants tsan"; fi
+          for variant in $variants; do
+            python3 -I -B mise/ci/debug.py --preset "$family-$variant"
+            mise run audit:package "$family-$variant"
+          done
 
   ci:
     name: ci

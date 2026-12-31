@@ -19,9 +19,8 @@ Under D102 developer tools live at user/global scope (`dotfiles-v2`, including `
 ## Renovate PRs
 
 Renovate, with the `ray-manaloto/renovate-config` preset (`v1.2.0`) in `renovate.json`, opens update PRs against `.github/ci/mise.toml`, `pyproject.toml`,
-and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because the
-`main` ruleset requires no check, so an agent checks the PR out in a worktree and runs `hk check --all`, and only
-the lead merges it. `pr:ship` takes only `wt/*` branches, so it does not run on a Renovate branch,
+and `uv.lock`. No update merges itself: `renovate.json` turns automerge off because only
+the lead merges updates. An agent checks the PR out in a worktree and runs `hk check --all`. `pr:ship` takes only `wt/*` branches, so it does not run on a Renovate branch,
 and the interim gate under **Review** in the root AGENTS.md does not cover these PRs (open on issue #49).
 
 ## Warning history

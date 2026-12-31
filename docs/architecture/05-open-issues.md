@@ -138,7 +138,7 @@ pie title "70 Open Items by Category"
 
 | ID | Gap | Location |
 |----|-----|----------|
-| **COV-1** | `trace`, `debug`, `critical` — never called by tests | `logging.cppm:85-151` |
+| **COV-1** | `trace`, `debug`, `critical` — called by a test since #135, the coverage run still has to confirm it | `logging.cppm:85-151` |
 | **COV-2** | Level-filtering branches + message-below-threshold assertion | `quill_logger.cpp:105-119` |
 | **COV-3** | Almost every format spec: alignment, fill, sign, `#`, zero-pad, precision, `x/X/o/b`, uppercase, `^` | `format.hpp` |
 | **COV-4** | 2048-byte buffer truncation | `format.hpp:154-206` |

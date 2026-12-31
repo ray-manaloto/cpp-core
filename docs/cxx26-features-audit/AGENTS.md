@@ -9,7 +9,7 @@ The audit is a numbered set of parts, indexed in [Audit Bundle → README](../..
 - Every item says what settles it. The wording in the Markdown is prose; the machine-readable
   classification is in `docs/cxx26-features-audit/audit-index.json`.
 
-Never edit `audit-index.json`, `measurements.json`, `citations.json` or `test-citations.json` by hand. Use the
-**cpp-core-audit** skill to refresh them. The authored `acceptance.json` records constraints,
-targets and metrics still unmeasurable. Only the owner changes thresholds. The harness only reads it.
+Never edit `audit-index.json` or `citations.json` by hand. Use the
+**cpp-core-audit** skill to refresh them. The authored `acceptance.json` records the limits and
+what needs a build to measure. Only the owner changes a limit. The harness only reads it.
 `mise run audit:acceptance` checks compliance.

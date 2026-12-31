@@ -67,7 +67,7 @@ plan but **depends on QUIL-1** (can a quill Codec push N fields from one pack el
 fails, this path is dead and we fall back to (a) or (b).
 
 **What the measurements added.** The hand-rolled formatter is **492 of the library's 967 lines of
-code - 51% of it**. The acceptance bar's target is that share going **down**. The question is not
+code - 51% of it**. The question is not
 "is fmt better than a 492-line formatter" in the abstract; it is "is fmt better than **half the
 project**". And **the two paths already disagree today**: `{:>06}` renders `000042` on the module
 path and `42` on the catalog path, and `info("{:s}", 42)` compiles and is silently ignored
@@ -304,8 +304,7 @@ unusable - clang v10 against `llvm-profdata` 23.1.5's v11.
 **What this means.** The directory stays in the build tree (not tracked). Add a README in
 `build/coverage-clang/` explaining: raw-profile version mismatch (clang v10 vs llvm-profdata
 23.1.5 v11), experiment abandoned, kept as corroborating data point. All 9 build trees agree on
-106-header closure; this is one of them. The cross-check is 8 trees without it — still exceeds
-acceptance bar floor of 2.
+106-header closure; this is one of them. The cross-check is 8 trees without it.
 
 **What the measurements added.** The abandoned tree is **one of the nine build trees** the closure
 measurement reads, and all nine independently agree on the same 106-header closure. Keeping it
@@ -333,7 +332,7 @@ outside this project. Listed here only because it appeared in the original 13.
 
 **Code coverage is 100%, always**, measured on the **`ut`** suite - the same unit testing library
 glaze uses, and the one this project already writes its tests in. The acceptance bar carries it as
-a floor of **1.0**, not a ratchet, and the tooling design already has it as
+**100%**, and the tooling design already has it as
 `CPP_CORE_COVERAGE_THRESHOLD`'s default. It means: every instrumented, non-excluded line of this
 repository's library, application and module code is executed at least once by the coverage test
 run - no more, no less. Not branch coverage, not vcpkg or system code, not the tests themselves,

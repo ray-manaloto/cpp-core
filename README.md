@@ -141,6 +141,17 @@ units before failing the command. The compiler-free `hk check` stays separate.
 The current fork can abort on project code. [Issue #73](https://github.com/ray-manaloto/cpp-core/issues/73)
 tracks the affected units and reproduction steps.
 
+### Installed package
+
+After building a debug, release, asan or tsan preset, run `mise run audit:package <preset>`.
+It installs the build, moves the installation and builds an outside project against it.
+CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
+
+Use the compiler family and the C++ library that built the package: GCC with libstdc++, or
+Clang with libc++. If Clang uses libstdc++ by default, put `-stdlib=libc++` in `CMAKE_CXX_FLAGS`.
+On a mismatch, `find_package(cpp-core)` stops and names both sides. A project that uses an asan or tsan package needs the same
+sanitizer flags.
+
 ### Thread startup
 
 Select `-DCPP_CORE_COMPONENTS=threads` or use a mixed preset. After installation, request
@@ -158,9 +169,53 @@ Names must be unique, nonempty and free of NUL bytes. Linux allows 15 bytes, mac
 On Linux, `core` is a logical CPU in the calling thread's allowed mask, checked at
 load and again at apply. Omitting it preserves affinity. macOS returns
 `error::unsupported` for any fixed core. Call `com::rsm::threads::current()` on the
-worker to read its OS name and single allowed CPU (`-1` when unpinned or unsupported).
-A nonzero `native` indicates a read error. If an OS change fails, check the returned
-native error. `error::restore_failed` means rollback itself failed.
+worker to read its OS name, single allowed CPU (`-1` when unpinned or unsupported) and
+scheduling. A nonzero `native` indicates a read error.
+
+`apply` changes one setting after the other and reads each one back. If a step fails, it
+undoes the steps before it. `.failure` and `.native` name the cause. A nonzero `.restore`
+is the native error of a failed undo, and the thread then keeps some of the changes.
+`error::not_confirmed` means that the system accepted a setting but reports another value.
+On macOS, `.native` and `.restore` hold either an `errno` value or a Mach error. The two number
+ranges overlap, so `strerror` can name the wrong cause. With `error::bad_priority` from `apply`,
+`.native` is a Mach error.
+
+#### Priority
+
+A profile can also ask for a priority. A setting that it leaves out stays unchanged. A
+setting of the other system is `error::unsupported` when the file is loaded.
+
+```json
+[{ "name": "writer", "core": 2, "fifo": 1 }]
+```
+
+On Linux, `fifo` asks for the `SCHED_FIFO` policy with a priority from 1 (lowest) to 99.
+Without the right to do so, `apply` returns `error::permission_denied`. The process needs
+`CAP_SYS_NICE`, or an `RLIMIT_RTPRIO` limit of at least the priority (`ulimit -r`,
+`LimitRTPRIO=` in a systemd unit). The library never tries to get this right by itself.
+Threads and processes that the worker starts inherit its policy and its core. A worker that
+has the `SCHED_RESET_ON_FORK` flag keeps it, and then they do not inherit the policy.
+
+```json
+[
+  { "name": "reader", "qos": "utility" },
+  { "name": "audio", "realtime": { "period_ns": 10000000, "computation_ns": 1000000, "constraint_ns": 2000000 } }
+]
+```
+
+On macOS, a profile has either `qos` or `realtime`. Neither needs a permission.
+
+- `qos` is `background`, `utility`, `default`, `user_initiated` or `user_interactive`.
+  `error::permission_denied` means here that the thread has left the QoS system, for example
+  after a time budget or a call to `pthread_setschedparam`. It cannot return. macOS has no
+  public call that asks the kernel for the class, so the confirmation is the record that
+  `qos_class_self` returns.
+- `realtime` is a Mach time budget: at most `computation_ns` of work within `constraint_ns`,
+  every `period_ns`. Leave out the period if the work is not periodic. The kernel raises the
+  computation to half of the constraint, and `current().budget` shows the values in force. It
+  also has limits for the computation that it does not publish. `apply` returns
+  `error::bad_priority` for a value outside them. A time budget ends the thread's QoS class for
+  good, so undoing it reports a `.restore` error.
 
 ### Execution
 

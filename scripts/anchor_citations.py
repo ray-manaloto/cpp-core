@@ -13,7 +13,7 @@ This records what every cited line says, and checks that it still says it.
     python3 scripts/anchor_citations.py --check     compare the tree with the baseline
     python3 scripts/anchor_citations.py             report what the baseline holds
 
-THE BASELINE IS DERIVED. Like audit-index.json and measurements.json, it is never hand-edited.
+THE BASELINE IS DERIVED. Like audit-index.json, it is never hand-edited.
 Regenerating it is a deliberate act, and `--write` prints what drifted before it overwrites the
 file, so blessing a drift is something you can see you have done.
 
@@ -40,7 +40,6 @@ import citations
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AUDIT_DIR = REPO_ROOT / "docs" / "cxx26-features-audit"
 BASELINE = AUDIT_DIR / "citations.json"
-TEST_BASELINE = AUDIT_DIR / "test-citations.json"
 
 
 def line_hash(line: str) -> str:
@@ -82,14 +81,10 @@ def current_citations() -> dict[str, list[str]]:
     return {name: sorted(values) for name, values in sorted(grouped.items())}
 
 
-def render(anchors: dict[str, dict[str, str]]) -> tuple[str, str]:
-    """Keep each generated file below the size limit, with one digest per line."""
-    sources, tests = {}, {}
-    for name, lines in sorted(anchors.items()):
-        group = tests if name.startswith("tests/") else sources
-        group[name] = dict(sorted(lines.items(), key=lambda item: int(item[0])))
+def render(anchors: dict[str, dict[str, str]]) -> str:
+    """The baseline file, with one digest per line."""
     payload = {
-        "schema": 2,
+        "schema": 3,
         "what_this_is": (
             "The audit's claims about the code: every citation it makes, and what every "
             "source line those citations name says. A citation that has drifted off the code "
@@ -101,30 +96,17 @@ def render(anchors: dict[str, dict[str, str]]) -> tuple[str, str]:
         "file_count": len(anchors),
         "line_count": sum(len(lines) for lines in anchors.values()),
         "citations": current_citations(),
-        "files": sources,
-        "test_files": TEST_BASELINE.name,
+        "files": {
+            name: dict(sorted(lines.items(), key=lambda item: int(item[0])))
+            for name, lines in sorted(anchors.items())
+        },
     }
-    return (
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        json.dumps(tests, indent=2, ensure_ascii=False) + "\n",
-    )
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
 def load() -> dict:
     try:
-        data = json.loads(BASELINE.read_text(encoding="utf-8"))
-        # Read the old format as well so the first write still reports drift.
-        if data.get("schema") == 2:
-            tests = json.loads(TEST_BASELINE.read_text(encoding="utf-8"))
-            if (
-                data.get("test_files") != TEST_BASELINE.name
-                or not isinstance(tests, dict)
-                or any(not name.startswith("tests/") for name in tests)
-                or any(name.startswith("tests/") for name in data["files"])
-            ):
-                return {}
-            data["files"].update(tests)
-        return data
+        return json.loads(BASELINE.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
@@ -157,12 +139,10 @@ def write() -> int:
             print(f"  drift: {line}")
     else:
         print("nothing has drifted since the last baseline")
-    sources, tests = render(anchors)
-    TEST_BASELINE.write_text(tests, encoding="utf-8")
-    BASELINE.write_text(sources, encoding="utf-8")
+    BASELINE.write_text(render(anchors), encoding="utf-8")
     lines = sum(len(values) for values in anchors.values())
     print(
-        f"wrote {BASELINE.relative_to(REPO_ROOT)} and {TEST_BASELINE.name}: "
+        f"wrote {BASELINE.relative_to(REPO_ROOT)}: "
         f"{len(citations.all_citations())} citations, {lines} cited lines, {len(anchors)} files"
     )
     return 0
@@ -177,8 +157,8 @@ def check() -> int:
         )
         return 1
     baseline = load()
-    if baseline.get("schema") != 2:
-        print("problem: incomplete citation files - run `mise run audit:anchor`")
+    if baseline.get("schema") != 3:
+        print("problem: incomplete citation file - run `mise run audit:anchor`")
         return 1
     known = baseline.get("files", {})
     all_citations = citations.all_citations()
@@ -207,7 +187,9 @@ def check() -> int:
                     f"what it said"
                 )
 
-    cited = citations.audit_citations()[0]
+    cited: dict[str, set[int]] = {}
+    for citation in all_citations:
+        cited.setdefault(citation.file, set()).update(citation.lines)
     for name, lines in sorted(known.items()):
         current_lines = cited.get(name, set())
         for number in sorted(int(key) for key in lines):

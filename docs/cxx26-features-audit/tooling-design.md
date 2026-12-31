@@ -55,7 +55,7 @@ Evidence (all URLs verified during this research):
 
 ### 1.2 Can clang-tidy check a module interface unit at all?
 
-**No, not for this project.** Three independent blockers (in our configuration):
+**No, not for this project.** Corrected 2026-12-31: yes, with the clang-tidy that ships with clang-p2996, run by hand on the compile commands of a finished clang-p2996 build (see the end of 1.3). The rest of this section, the config comment in 1.3, the output note in 1.4 and open questions 2 and 3 are about Homebrew's clang-tidy. Three independent blockers (in our configuration):
 
 - **(a) Invocation**: CMAKE_CXX_CLANG_TIDY/co_compile cannot be consumed by clang-tidy (finding 2, 3).
 - **(b) BMI version lock**: clang-tidy only understands BMIs produced by *the same clang build it is linked against*. clang-tidy 23.1.5 (Homebrew) cannot read BMIs from clang-p2996 (Bloomberg's clang 21.0.0git fork), and **GCC's `.gcm` BMIs are not readable by clang at all**. Making importers checkable would require BMIs built by clang-tidy's own clang build with exactly the same flags as the project - p2996 is not that compiler, and there is no preset that uses Homebrew clang to build the project.
@@ -78,7 +78,7 @@ Baseline rule: enable only `-*` + a curated allowlist, because the modules crash
 | `modernize-*` | **OFF (for now)** | "Modernize to C++11" checks: fix-it-heavy, opinion-laden (`modernize-use-auto` would erase our explicit types); also the biggest #63939 crash surface (`modernize-make-unique/make-shared/use-nullptr/use-transparent-functors`). Re-evaluate per check when modules are stable. |
 | `cppcoreguidelines-*` | **OFF** | Aliases largely of bugprone/hicpp; the modules crash list includes `cppcoreguidelines-narrowing-conversions`, `cppcoreguidelines-missing-std-forward`, `cppcoreguidelines-pro-bounds-array-to-pointer-decay`, `cppcoreguidelines-rvalue-reference-param-not-moved` (#63939) and #145628/#145630 was a `cppcoreguidelines-narrowing-conversions` duplicate-*importer* failure. Keep `cppcoreguidelines-avoid-goto` only if wanted - we have no gotos; simplest: off. |
 | `performance-*` | **OFF** | `performance-unnecessary-value-param` **will** fire on `log(level, format_string<...> fmt, ...)` and on `format_string` passed by value - the pass-by-value is deliberate (a ~64-byte consteval token). `performance-move-const-arg`, `performance-unnecessary-copy-initialization` etc. crash under modules (#63939). `performance-for-range-copy` style gains don't exist here. |
-| `misc-*` | **OFF** | `misc-const-correctness` crashes under modules and is noisy; `misc-include-cleaner` cannot see module imports (#63939) and fights our include-block style; `misc-misplaced-const`-style checks are covered by the compiler. |
+| `misc-*` | **OFF** | `misc-const-correctness` crashes under modules and is noisy; `misc-include-cleaner` is the exception, see the end of 1.3; `misc-misplaced-const`-style checks are covered by the compiler. |
 | `google-*` | **OFF** | Google style is a *different style* (CamelCase names, `int x` conventions); enforcing it here is wrong by definition; several `google-build-*` crash under modules. |
 | `hicpp-*` | **OFF - and unavailable** | The `hicpp` module was **removed in 23.1.0** (checks moved to their homes; the table in the 23.1.0 release notes maps every one). Do not write config referencing `hicpp-*`; it would match nothing (and `--verify-config` would flag it if we wanted that signal). |
 | `portability-*` | **OFF** | `portability-std-allocator-const` crashes under modules; the rest (windows/msabi) are irrelevant on macOS. |
@@ -115,7 +115,7 @@ Reasoning for the non-obvious keys:
 - `RemovedArgs` strips the reflection flags so Homebrew clang-tidy parses the p2996-generated compile_commands.json without the unknown-flag problem. **[inferred]** - verify with `--verify-config` and one real invocation (open questions 1.6).
 - `InheritParentConfig: false` pins the config; no stray `~/.clang-tidy` leaks in. [doc]
 
-**Must stay off for a module project**: `misc-include-cleaner` (silently wrong on imports), any check from the #63939 crash list if module TUs are ever included, `readability-identifier-naming` (renames our style), `modernize-*` and `cppcoreguidelines-*` wholesale, and `bugprone-easily-swappable-parameters` (noise). If the project ever wants IWYU-style include hygiene in modules, that is what `cmake/iwyu.cmake` is for.
+**Must stay off for a module project**: any check from the #63939 crash list if module TUs are ever included, `readability-identifier-naming` (renames our style), `modernize-*` and `cppcoreguidelines-*` wholesale, and `bugprone-easily-swappable-parameters` (noise). `misc-include-cleaner` may run (corrected 2026-12-31): in a sample project it found all ten planted include faults, also in module units and in files that import our modules. Ignore `.*\.cppm`, or it asks for the imported module file as an include. It gives false alarms with `import std;`, which this project does not use, and does not notice an unneeded `import`. `cmake/iwyu.cmake` stays for runs by hand. include-what-you-use 0.25 crashes on `loop.cpp`, `bell.cpp`, `address.cpp`, `exec_test.cpp`, `loop_test.cpp`, `fence_test.cpp` and `clock_test.cpp`, so a crash there says nothing about their includes.
 
 ### 1.4 How it runs (target design; see Part 4)
 
