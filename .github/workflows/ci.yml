@@ -153,6 +153,21 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
+      - name: Check that every project file includes what it uses
+        if: matrix.preset == 'p2996-debug'
+        run: |
+          CPP_CORE_TIDY_CONFIG=$(cat .github/ci/include-check.yaml)
+          export CPP_CORE_TIDY_CONFIG
+          # The check must still find one unneeded and one missing include.
+          tool=packslip:github.com/ray-manaloto/toolchains/clang-p2996
+          tidy=$(mise where "$tool")/.mise-bins/clang-tidy
+          "$tidy" --quiet --config="$CPP_CORE_TIDY_CONFIG" tests/include-check/faults.cpp \
+            -- -std=c++26 > faults.log 2>&1 || true
+          cat faults.log
+          grep -F 'error: included header list is not used directly' faults.log
+          grep -F 'error: no header providing "std::string" is directly included' faults.log
+          rm faults.log
+          python3 -I -B mise/ci/debug.py --analyze
       - name: Print the logging and exec header counts for this compiler
         run: python3 -I -B scripts/measure.py --header-counts
       - name: Verify separate and combined installations of logging and exec
