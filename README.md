@@ -174,9 +174,8 @@ scheduling. A nonzero `native` indicates a read error.
 
 `apply` changes one setting after the other and reads each one back. If a step fails, it
 undoes the steps before it. `.failure` and `.native` name the cause. A nonzero `.restore`
-is the native error of a failed undo, and the thread then keeps some of the changes.
-It is `EINVAL` if the system would not take the old CPU mask in full, or if the thread had no
-QoS class before.
+is the native error of a failed undo, and the thread may then keep some of the changes.
+It is `EINVAL` if the system would not take the old CPU mask in full.
 `error::not_confirmed` means that the system accepted a setting but reports another value.
 On macOS, `.native` and `.restore` hold either an `errno` value or a Mach error. The two number
 ranges overlap, so `strerror` can name the wrong cause. With `error::bad_priority` from `apply`,
