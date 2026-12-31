@@ -23,16 +23,16 @@ audit had been carrying, one of them badly wrong.
 `scripts/measure.py` is the harness. It has three properties that make its output worth having:
 
 - **It is reproducible.** The same command gives the same numbers.
-- **It has a committed baseline.** `measurements.json` is checked in, so a change is visible as a
-  delta rather than as an opinion - and `mise run audit:verify` fails when the baseline goes
+- **It had a committed baseline until 31 December 2026.** `measurements.json` was checked in, so a change was visible as a
+  delta rather than as an opinion - and `mise run audit:verify` failed when the baseline went
   stale, exactly as it does for the item registry.
-- **It says what it cannot do.** The output names the five measurements that need the build lane
-  and the command that would produce each. A measurement that cannot be taken is not reported as
+- **It says what it cannot do.** `scripts/measure.py --acceptance` lists the requirements that need a build. Until
+  31 December 2026 the output also named five measurements and the command that would produce each. A measurement that cannot be taken is not reported as
   a zero; it is reported as a gap.
 
-`mise run audit:measure` prints the current state and the delta. `mise run audit:measure -- --write`
-regenerates the baseline. `mise run audit:measure -- --check` asserts the source-derived sections
-are current; it does not assert on the dependency section, because that one is read from build
+`mise run audit:measure` prints the current state. Until 31 December 2026 it also printed the delta, `mise run audit:measure -- --write`
+regenerated the baseline, and `mise run audit:measure -- --check` asserted that the source-derived sections
+were current; it did not assert on the dependency section, because that one is read from build
 artifacts and a machine that has never built cannot answer it. A check that fails where it cannot
 answer is worse than no check.
 
@@ -40,11 +40,11 @@ Two of the metrics needed care, and both are worth stating because the wrong ver
 is easy to write:
 
 - **The numerator and the denominator have to be the same unit.** The first version divided
-  *code* lines cited by *source* lines, and reported 152%. It now counts physical source lines on
-  both sides - code, comment and blank - so the share is bounded by 100% by construction.
+  *code* lines cited by *source* lines, and reported 152%. From then until 31 December 2026 it counted physical source lines on
+  both sides - code, comment and blank - so the share was bounded by 100% by construction.
 - **A whole-file citation is not a line citation.** A file cited as a path (`format.hpp`) has been
   *looked at*; a file cited with line numbers (`format.hpp:274-336`) has been *read*. The harness
-  reports the two depths separately. Conflating them turned a 63% figure into a 100% one.
+  reported the two depths separately until 31 December 2026. Conflating them turned a 63% figure into a 100% one.
 
 ---
 
@@ -98,6 +98,9 @@ coverage gate in part 3 matters: a line-coverage gate alone would not have caugh
 is never called.
 
 ### The audit's own coverage, at two depths
+
+**The figures in this section are from November 2026, and the count itself ended on 31 December 2026.** Since
+then the floor is gone, and nothing reports a new file that nobody has read.
 
 The library is **1,415 source lines**.
 
@@ -180,7 +183,7 @@ Boost.MP11 is the one package in the closure that is not trimmable: it is struct
 
 ## What this part does not measure
 
-Five things need the build lane, and they are named in the harness output with the command that
+Five things need a build. Until 31 December 2026 the harness output named them too, with the command that
 would produce each:
 
 | what | how |
