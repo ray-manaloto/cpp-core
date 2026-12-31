@@ -105,12 +105,13 @@ def module_interface() -> Path:
 
 
 def module_interface_inputs() -> list[Path]:
-    """The assembled logging interface and the independently built exec interface."""
+    """The assembled logging interface and the standalone module interfaces."""
     return [
         REPO_ROOT / "include" / "cpp-core" / "logging" / "internal.hpp",
         REPO_ROOT / "modules" / "logging" / "format.hpp",
         module_interface(),
         REPO_ROOT / "modules" / "exec" / "exec.cppm",
+        REPO_ROOT / "modules" / "threads" / "threads.cppm",
     ]
 
 

@@ -318,7 +318,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "debug": ("logging", "Debug"),
         "exec-debug": ("exec", "Debug"),
         "address-debug": ("exec", "Debug"),
-        "mixed-debug": ("logging;exec", "Debug"),
+        "mixed-debug": ("logging;exec;threads", "Debug"),
         "release": ("logging", "Release"),
         "asan": ("logging", "Debug"),
     }

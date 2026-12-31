@@ -429,6 +429,24 @@ basis for the 352 limit in `acceptance.json`. Logging retained its own limit of 
 | `tests/realtime.cpp:24-29` | The control argument selects the allocation path before normal setup. | An uninstrumented binary returning 1 produces no matching diagnostic and fails the CTest control. |
 | `tests/realtime.cpp:30-37` | The ut case sets up the backend, selects the warning level and checks the value returned. | The comparison and test harness run outside the nonblocking function. The value check also catches a stale level. |
 
+### 11.5 Thread startup
+
+| Lines | What they say | What the reading found |
+|---|---|---|
+| `modules/threads/threads.cppm:1-31` | Status and observed state | The interface uses built-in types. A native error distinguishes a failed read from an unconstrained CPU. |
+| `modules/threads/threads.cppm:32-49` | Configuration lifetime | One noncopyable owner outlives the workers. Checking and applying a profile only read the table. |
+| `modules/threads/threads.cpp:1-46` | Private Glaze reader | Typed fields distinguish omissions from nulls and reject duplicates. The reader checks UTF-8 and trailing input. |
+| `modules/threads/threads.cpp:47-67` | Platform limits | Linux checks the index before reading a mask bit. Darwin rejects fixed cores. |
+| `modules/threads/threads.cpp:68-104` | Load and preflight | A failed reload clears the old entries. The table owns each validated name after the file closes. |
+| `modules/threads/threads.cpp:105-136` | Apply a profile | The caller rechecks its own mask. If pinning fails, it attempts to restore its previous name and reports a failed restoration. |
+| `modules/threads/threads.cpp:137-151` | Read back state | A Linux mask identifies a core only if exactly one bit is set. Both platforms read the native name. |
+| `tests/threads_test.cpp:1-52` | System call controls | The Linux linker wrappers inject a failure only on the worker that selects it. |
+| `tests/threads_test.cpp:53-90` | File lifetime and invalid profiles | Temporary input is gone before workers start. Malformed files cannot activate even a valid first row. |
+| `tests/threads_test.cpp:91-124` | Independent callers | Two workers share a configuration and separately check their names. Reloading malformed input invalidates the table. |
+| `tests/threads_test.cpp:125-148` | Linux affinity | The worker checks its actual mask and attempts to select a different CPU from within that mask. |
+| `tests/threads_test.cpp:149-171` | Linux errors | Reads, writes and rollback fail independently, including permission denial. |
+| `tests/threads_test.cpp:172-181` | Darwin affinity | The test expects an explicit unsupported result for a fixed CPU. |
+
 ## 12. What the pass changed in the other parts
 
 | Part | What changed |
