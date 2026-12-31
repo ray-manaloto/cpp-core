@@ -55,6 +55,17 @@ auto thread_cpu_ns() noexcept -> long long {
   return t.tv_sec * 1'000'000'000LL + t.tv_nsec;
 }
 
+// How often this thread blocked. macOS counts that for the whole process only.
+auto thread_blocks() noexcept -> std::optional<long> {
+#ifdef __linux__
+  rusage usage{};
+  ::getrusage(RUSAGE_THREAD, &usage);
+  return usage.ru_nvcsw;
+#else
+  return {};
+#endif
+}
+
 struct arrival {
   unsigned calls{};
   long long at{};
@@ -271,6 +282,7 @@ auto run(loop& reactor, arrival const& out, unsigned wanted, owner mode)
 // before the waker acts until the last receiver runs.
 template <class Wait>
 auto remote(control& c, bool timed, Wait wait) -> sample {
+  auto const blocks = timed ? thread_blocks() : std::nullopt;
   auto const cpu = timed ? thread_cpu_ns() : 0;
   auto const entered = timed ? now_ns() : 0;
   c.armed.fetch_add(1, std::memory_order_release);
@@ -283,6 +295,8 @@ auto remote(control& c, bool timed, Wait wait) -> sample {
   // The owner did not run when the wake was sent, if far more time had passed
   // by then than it used on a processor in the whole operation.
   s.slept = sent - entered > 50'000 && used < (sent - entered) / 2;
+  // The wake finds a preempted owner before it blocks, so it never does.
+  if (blocks && thread_blocks() == blocks) s.slept = false;
   return s;
 }
 
@@ -315,8 +329,9 @@ void bell(benchmark::State& state, owner mode) {
   auto const followers = static_cast<unsigned>(state.range(0));
   shared_control shared;
   auto& c = *shared.at;
-  loop reactor({.followers = followers, .timers = 1});
+  // The loop can still write to the flags when it closes.
   std::deque<std::uint64_t> flags(followers, 1ULL << 40);
+  loop reactor({.followers = followers, .timers = 1});
   std::vector<loop::follower> keys;
   for (auto& flag : flags) {
     auto const added = reactor.follow(&flag, flag);

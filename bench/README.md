@@ -47,8 +47,8 @@ the hardware counters, and at -1 for the system calls.
 - **System calls have a pass of their own on Linux.** Their tracepoint runs a few hundred kernel
   instructions for each call, which would otherwise be charged to the engine that makes more calls.
 - **Asleep.** The waker waits 150 µs before each wake. A wake counts only if the owner had used far less
-  processor time than had passed by then. `slept` is the share of such wakes, and a case with
-  less than 90% fails. `switches` counts how often the owner gave up its processor. On macOS it
+  processor time than had passed by then. On Linux the kernel must also have counted that the owner
+  blocked. `slept` is the share of such wakes, and a case with less than 90% fails. `switches` counts how often the owner gave up its processor. On macOS it
   counts for the whole process.
 - **Busy.** The owner calls `poll()` without a pause. It has no counters, because they would only show how
   long it spun. `polls` is the number of calls for each wake.

@@ -117,6 +117,13 @@ def main() -> None:
             if args.save:
                 with args.save.open("a") as out:
                     out.write(json.dumps(report) + "\n")
+    # Host names are not saved. Processors and caches tell most machines apart.
+    machines = {
+        json.dumps([report["context"][key] for key in ("num_cpus", "caches")])
+        for report in reports
+    }
+    if len(machines) > 1:
+        raise SystemExit("the runs come from different machines, load them separately")
     loads = [report["context"]["load_avg"][0] for report in reports]
     print(f"{len(reports)} runs, load {min(loads):.1f} to {max(loads):.1f}\n")
     print("\n".join(table(reports)))

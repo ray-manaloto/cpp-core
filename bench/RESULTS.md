@@ -3,6 +3,10 @@
 Measured on 31 December 2026 (UTC) at commit `ae9c401a`, ten rounds for each of the four builds on
 each machine. [README.md](README.md) explains the cases and the program.
 
+Since then the program checks more strictly on Linux that the owner was asleep. With that check, and at
+a load of 30 to 35, at least 96% of the wakes in every run still found a sleeping owner. The numbers
+below come from runs with less load, so they were not measured again.
+
 | | Linux | macOS |
 |---|---|---|
 | Machine | AMD Ryzen 9 5900X, limited to 1.5 GHz | Apple M2 Max, macOS 27.3.1, mains power |
@@ -81,6 +85,8 @@ with both engines, one of them before the measured time begins.
 
 Two earlier runs on Linux and one on macOS had more load. They show the same large differences, with
 one exception: `poll()` over 64 quiet reads with GCC on Linux was within the spread in the first run.
+During the macOS run, other programs ran for a few seconds each. Small differences in time from that
+single run mean little. The large ones also show in the thread switches and instructions.
 
 ### Accuracy with GCC on macOS
 
