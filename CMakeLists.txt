@@ -7,7 +7,7 @@ set(
   CPP_CORE_COMPONENTS
   "logging"
   CACHE STRING
-  "Components to build (logging, exec, or logging;exec)"
+  "Components to build (logging, exec, threads or a semicolon-separated list)"
 )
 if(NOT CPP_CORE_COMPONENTS)
   message(FATAL_ERROR "Select at least one cpp-core component")

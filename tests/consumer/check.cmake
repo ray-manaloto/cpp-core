@@ -134,7 +134,7 @@ else()
 endif()
 set(_expected_components "${_component}")
 if(CPP_CORE_PRESET MATCHES "-mixed-")
-  set(_expected_components "logging;exec")
+  set(_expected_components "logging;exec;threads")
 endif()
 if(NOT _configured_components STREQUAL _expected_components)
   message(
@@ -263,6 +263,7 @@ set(
   "boost_asio"
   "boost-asio"
   "BOOST_ASIO"
+  "glaze::glaze"
 )
 list(REMOVE_DUPLICATES _forbidden_cmake_tokens)
 
@@ -325,6 +326,11 @@ message(STATUS "[audit:package:${CPP_CORE_PRESET}] metadata scan clean (${_scann
 
 # 3. Copy only public dependencies and the consumer sources.
 foreach(_part IN LISTS _expected_components)
+  if(_part STREQUAL "threads")
+    # Only the module and archive ship. The reader stays in the producer.
+    file(COPY "${CMAKE_CURRENT_LIST_DIR}/../threads_test.cpp" DESTINATION "${_consumer_src}/suite")
+    continue()
+  endif()
   if(_part STREQUAL "exec")
     set(_dep stdexec)
   else()
@@ -423,6 +429,14 @@ function(_require_passed test_name output)
   message(STATUS "[audit:package:${CPP_CORE_PRESET}] ${test_name} PASS")
 endfunction()
 
+# Respect tighter job limits when building all the installed suites.
+set(_jobs 4)
+set(_selection_jobs 3)
+if("$ENV{CMAKE_BUILD_PARALLEL_LEVEL}" MATCHES "^[12]$")
+  set(_jobs "$ENV{CMAKE_BUILD_PARALLEL_LEVEL}")
+  set(_selection_jobs "${_jobs}")
+endif()
+
 # A combined installation must let a consumer use either component alone.
 function(_check_selection required other dependency)
   foreach(_mode IN ITEMS unrequested unavailable available)
@@ -454,7 +468,7 @@ function(_check_selection required other dependency)
       execute_process(
         COMMAND
           ${_clean_env} "${CMAKE_COMMAND}" --build "${_dir}" --target "installed-${required}"
-          --parallel 3
+          --parallel "${_selection_jobs}"
         RESULT_VARIABLE _rc
       )
       if(NOT _rc EQUAL 0)
@@ -484,6 +498,10 @@ endif()
 
 # 4. Positive outside consumer test.
 set(_build_ok "${_scratch_real}/build-ok")
+set(_required "${_component}")
+if("threads" IN_LIST _expected_components)
+  string(APPEND _required ",threads")
+endif()
 _run_consumer_configure(
   "${_build_ok}"
   _rc
@@ -492,6 +510,7 @@ _run_consumer_configure(
   "-DCPP_CORE_REQUESTED_VERSION=${_project_version}"
   "-DCPP_CORE_EXPECTED_CONFIG=${_expected_config}"
   "-DCPP_CORE_EXPECTED_DEPS_DIR=${_deps_dir}"
+  "-DCPP_CORE_REQUIRED_COMPONENTS=${_required}"
 )
 if(NOT _rc EQUAL 0)
   _fail("Positive consumer configure failed (rc=${_rc}):\n${_log}")
@@ -509,7 +528,7 @@ if(NOT _in_stage EQUAL 0 OR NOT EXISTS "${_target_file_real}")
 endif()
 
 execute_process(
-  COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_ok}" --parallel 4
+  COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_ok}" --parallel "${_jobs}"
   RESULT_VARIABLE _rc
   OUTPUT_VARIABLE _out
   ERROR_VARIABLE _err
@@ -532,6 +551,9 @@ endif()
 set(_expected_tests "installed-${_component}")
 if(_component STREQUAL "exec")
   list(APPEND _expected_tests cpp-core-exec-tests cpp-core-loop-tests)
+endif()
+if("threads" IN_LIST _expected_components)
+  list(APPEND _expected_tests cpp-core-threads-tests)
 endif()
 foreach(_test IN LISTS _expected_tests)
   _require_passed("${_test}" "${_out}")
@@ -643,7 +665,7 @@ _run_consumer_configure(
 )
 if(_rc EQUAL 0)
   execute_process(
-    COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_broken}" --parallel 4
+    COMMAND ${_clean_env} "${CMAKE_COMMAND}" --build "${_build_broken}" --parallel "${_jobs}"
     RESULT_VARIABLE _brc
     OUTPUT_VARIABLE _bout
     ERROR_VARIABLE _berr
