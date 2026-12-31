@@ -93,6 +93,40 @@ if(TARGET cpp-core::exec)
   add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
   set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
 
+  # The planted fault makes the standard clocks follow a wall clock that jumps. The loop must not notice.
+  add_executable(cpp-core-clock-tests exec/clock_test.cpp)
+  target_compile_definitions(cpp-core-clock-tests PRIVATE CPP_CORE_TEST_PLANT_WALL_CLOCK=1)
+  target_link_libraries(cpp-core-clock-tests PRIVATE cpp-core::exec ut::ut)
+  add_test(NAME cpp-core-clock-tests COMMAND cpp-core-clock-tests)
+  set_tests_properties(cpp-core-clock-tests PROPERTIES TIMEOUT 35)
+  if(TARGET cpp-core-exec AND NOT CPP_CORE_EXEC_NATIVE)
+    # The other engine too, compiled for this test only.
+    add_executable(
+      cpp-core-native-clock-tests
+      exec/clock_test.cpp
+      ${PROJECT_SOURCE_DIR}/modules/exec/loop.cpp
+    )
+    target_compile_definitions(
+      cpp-core-native-clock-tests
+      PRIVATE CPP_CORE_TEST_PLANT_WALL_CLOCK=1 CPP_CORE_EXEC_NATIVE=1
+    )
+    target_link_libraries(cpp-core-native-clock-tests PRIVATE cpp-core::exec ut::ut)
+    add_test(NAME cpp-core-native-clock-tests COMMAND cpp-core-native-clock-tests)
+    set_tests_properties(cpp-core-native-clock-tests PROPERTIES TIMEOUT 35)
+  endif()
+  if(APPLE)
+    # The same cases with the library's own clocks.
+    add_library(cpp-core-wall-clock SHARED exec/wall_clock.cpp)
+    target_compile_features(cpp-core-wall-clock PRIVATE cxx_std_26)
+    add_executable(cpp-core-wall-clock-tests exec/clock_test.cpp)
+    target_link_libraries(
+      cpp-core-wall-clock-tests
+      PRIVATE cpp-core::exec ut::ut cpp-core-wall-clock
+    )
+    add_test(NAME cpp-core-wall-clock-tests COMMAND cpp-core-wall-clock-tests)
+    set_tests_properties(cpp-core-wall-clock-tests PROPERTIES TIMEOUT 35)
+  endif()
+
   # The two files with a notification fence, compiled again with a header that reports each fence.
   # The linker then has no need for the library's own copies. An installed package has no sources.
   if(TARGET cpp-core-exec)

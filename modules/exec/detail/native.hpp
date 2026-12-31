@@ -181,7 +181,7 @@ struct loop::impl {
 
   long long now(bool round_up = false) const noexcept {
     if (limits.clock_ms) return limits.clock_ms();
-    auto current = steady_clock::now().time_since_epoch();
+    auto current = awake_clock::now().time_since_epoch();
     return (round_up ? ceil<milliseconds>(current)
                      : duration_cast<milliseconds>(current))
         .count();

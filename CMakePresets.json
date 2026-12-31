@@ -36,6 +36,38 @@
       "name": "p2996-mixed-debug",
       "inherits": "p2996-debug",
       "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
+    },
+    {
+      "name": "gcc16-bench",
+      "inherits": "gcc16-release",
+      "binaryDir": "${sourceDir}/out/${presetName}",
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "exec",
+        "CPP_CORE_BENCHMARKS": "ON",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON",
+        "CPP_CORE_EXEC_NATIVE": "OFF"
+      }
+    },
+    {
+      "name": "gcc16-bench-native",
+      "inherits": "gcc16-bench",
+      "cacheVariables": { "CPP_CORE_EXEC_NATIVE": "ON" }
+    },
+    {
+      "name": "p2996-bench",
+      "inherits": "p2996-release",
+      "binaryDir": "${sourceDir}/out/${presetName}",
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "exec",
+        "CPP_CORE_BENCHMARKS": "ON",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON",
+        "CPP_CORE_EXEC_NATIVE": "OFF"
+      }
+    },
+    {
+      "name": "p2996-bench-native",
+      "inherits": "p2996-bench",
+      "cacheVariables": { "CPP_CORE_EXEC_NATIVE": "ON" }
     }
   ],
   "buildPresets": [
@@ -44,7 +76,27 @@
     { "name": "p2996-exec-debug", "configurePreset": "p2996-exec-debug" },
     { "name": "p2996-address-debug", "configurePreset": "p2996-address-debug" },
     { "name": "gcc16-mixed-debug", "configurePreset": "gcc16-mixed-debug" },
-    { "name": "p2996-mixed-debug", "configurePreset": "p2996-mixed-debug" }
+    { "name": "p2996-mixed-debug", "configurePreset": "p2996-mixed-debug" },
+    {
+      "name": "gcc16-bench",
+      "configurePreset": "gcc16-bench",
+      "targets": ["cpp-core-exec-bench"]
+    },
+    {
+      "name": "gcc16-bench-native",
+      "configurePreset": "gcc16-bench-native",
+      "targets": ["cpp-core-exec-bench"]
+    },
+    {
+      "name": "p2996-bench",
+      "configurePreset": "p2996-bench",
+      "targets": ["cpp-core-exec-bench"]
+    },
+    {
+      "name": "p2996-bench-native",
+      "configurePreset": "p2996-bench-native",
+      "targets": ["cpp-core-exec-bench"]
+    }
   ],
   "testPresets": [
     {
