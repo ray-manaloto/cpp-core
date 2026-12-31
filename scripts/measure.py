@@ -122,21 +122,33 @@ def unit_test_files() -> list[Path]:
 
 EXPORTED_FUNCTION = re.compile(r"(?:\[\[nodiscard\]\] )?auto (\w+)\(")
 NOT_A_FUNCTION = re.compile(r"(?:enum|class|struct|template) [^()]*$|\};?$")
+# In a type: a line that declares a member function or opens a nested type.
+# consteval members run in the compiler, so no test can call them.
+MEMBER = re.compile(r"  (?!consteval )\S.*(?:\(|\{$)")
 
 
 def exported_functions(text: str) -> list[str]:
     """The functions in the exported namespace of the module interface.
 
     clang-format puts each declaration at the start of a line and indents the rest of it.
-    A line start that is neither a type nor `auto name(` is an error, so that a function
-    in another form cannot go unnoticed. Extend EXPORTED_FUNCTION when one is needed.
+    A line start that is neither a type nor `auto name(` is an error, and so is a member
+    function, so that neither goes unnoticed. Extend the patterns when one is needed.
     """
-    lines = [line for line in text.splitlines() if re.match(r"[^\s/]|/[^/]", line)]
+    lines = [
+        line for line in text.splitlines() if re.match(r"\s*(?:[^\s/]|/[^/])", line)
+    ]
     exports = [n for n, line in enumerate(lines) if re.search(r"\bexport\b", line)]
     if len(exports) != 1 or not lines[exports[0]].startswith("export namespace "):
         raise SystemExit("the logging module needs exactly one exported namespace")
-    names = set()
+    names, in_type = set(), False
     for line in lines[exports[0] + 1 :]:
+        if line[0].isspace():
+            if in_type and MEMBER.match(line):
+                raise SystemExit(
+                    f"cannot tell whether a test calls this member: {line}"
+                )
+            continue
+        in_type = line.startswith(("enum ", "class ", "struct "))
         if line.startswith("}  // namespace"):
             break
         if function := EXPORTED_FUNCTION.match(line):

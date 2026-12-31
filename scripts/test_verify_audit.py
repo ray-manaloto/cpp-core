@@ -918,7 +918,7 @@ def check_measure_invariants() -> list[str]:
     start, end = "export namespace a {\n", "}  // namespace a\n"
     known = (
         "// auto comment() -> void {}\nenum class level : int {\n  low = 0,\n};\n"
-        "template <typename T>\nclass type {\n  void member();\n};\n"
+        "template <typename T>\nclass type {\n public:\n  template <int N>\n  consteval type(int (&)[N])\n      : i(N) {\n    call(N);\n  }\n\n  int i;\n};\n"
         "auto plain(int i = (1),\n           int j = 2) -> void {\n  call(i);\n}\n"
         "[[nodiscard]] auto marked() -> int;\n"
     )
@@ -946,6 +946,10 @@ def check_measure_invariants() -> list[str]:
                 "/* text */ void probe();",
                 "PROBE(name)",
                 "using detail::probe;",
+                "class other {\n public:\n  auto probe() const -> int { return 1; }\n};",
+                "struct other {\n  friend void probe(other);\n};",
+                "struct other {\n  static auto probe() -> int;\n};",
+                "struct other {\n  struct inner {\n    auto probe() -> int;\n  };\n};",
             )
         ),
     ):
