@@ -263,6 +263,29 @@ def workflow(preset: str, build: Path, env: dict[str, str]) -> None:
     check_tests(json.loads(listing)["tests"], passed)
 
 
+def sanitizer_options(preset: str) -> dict[str, str]:
+    """The sanitizer options that CTest would take from this test preset."""
+    presets = {
+        entry["name"]: entry
+        for file in ("cmake/presets/cpp-core.json", "CMakePresets.json")
+        for entry in json.loads((ROOT / file).read_text())["testPresets"]
+    }
+
+    def environment(name: str) -> dict[str, str]:
+        parents = presets[name].get("inherits", [])
+        merged: dict[str, str] = {}
+        # The preset itself wins, then its first parent.
+        for parent in reversed([parents] if isinstance(parents, str) else parents):
+            merged |= environment(parent)
+        return merged | presets[name].get("environment", {})
+
+    return {
+        key: value.replace("${sourceDir}", str(ROOT))
+        for key, value in environment(preset).items()
+        if key.endswith("SAN_OPTIONS")
+    }
+
+
 def check_named(binary: Path, names: tuple[str, ...], env: dict[str, str]) -> None:
     """Run each named case alone. The framework exits 0 if a name matches nothing."""
     for name in names:
@@ -330,15 +353,19 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "mixed-debug": ("logging;exec;threads", "Debug"),
         "release": ("logging", "Release"),
         "asan": ("logging", "Debug"),
+        "mixed-asan": ("logging;exec;threads", "Debug"),
     }
     if family == "p2996":
         variants["tsan"] = ("logging", "Debug")
+        variants["mixed-tsan"] = ("logging;exec;threads", "Debug")
     if family not in {"gcc16", "p2996"} or variant not in variants:
         raise ValueError(f"unsupported preset {preset}")
     components, build_type = variants[variant]
     target = triplet(family)
-    if variant in {"asan", "tsan"}:
-        target += f"-{variant}"
+    sanitizer = variant.removeprefix("mixed-")
+    if sanitizer in {"asan", "tsan"}:
+        target += f"-{sanitizer}"
+    shared_waits = variant in {"address-debug", "mixed-asan", "mixed-tsan"}
     vcpkg = installed("github:microsoft/vcpkg-tool")
     override = os.environ.get("VCPKG_ROOT")
     if override and Path(override).resolve() != vcpkg.resolve():
@@ -381,7 +408,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": target,
     }
-    if variant == "address-debug":
+    if shared_waits:
         expected["CPP_CORE_EXEC_ADDRESS_WAIT"] = "ON"
     build = ROOT / "build" / preset
     if (build / "CMakeCache.txt").exists():
@@ -396,8 +423,11 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         (api / "query" / query).touch()
     workflow(preset, build, env)
     check_cache(build, expected, compiler)
-    if variant == "address-debug":
-        check_named(build / "tests/cpp-core-loop-tests", SHARED_WAITS, env)
+    if shared_waits:
+        # CTest cannot run one case: the preset clears UT_RUN.
+        inherited = {k: v for k, v in env.items() if not k.endswith("SAN_OPTIONS")}
+        options = inherited | sanitizer_options(preset)
+        check_named(build / "tests/cpp-core-loop-tests", SHARED_WAITS, options)
     sources = project_sources(api, compiler)
     count = check_commands(
         json.loads((build / "compile_commands.json").read_text()), sources, compiler.cxx

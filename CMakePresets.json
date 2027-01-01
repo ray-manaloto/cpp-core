@@ -38,6 +38,30 @@
       "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
     },
     {
+      "name": "gcc16-mixed-asan",
+      "inherits": "gcc16-asan",
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
+    },
+    {
+      "name": "p2996-mixed-asan",
+      "inherits": "p2996-asan",
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
+    },
+    {
+      "name": "p2996-mixed-tsan",
+      "inherits": "p2996-tsan",
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
+    },
+    {
       "name": "gcc16-bench",
       "inherits": "gcc16-release",
       "binaryDir": "${sourceDir}/out/${presetName}",
@@ -77,6 +101,9 @@
     { "name": "p2996-address-debug", "configurePreset": "p2996-address-debug" },
     { "name": "gcc16-mixed-debug", "configurePreset": "gcc16-mixed-debug" },
     { "name": "p2996-mixed-debug", "configurePreset": "p2996-mixed-debug" },
+    { "name": "gcc16-mixed-asan", "configurePreset": "gcc16-mixed-asan" },
+    { "name": "p2996-mixed-asan", "configurePreset": "p2996-mixed-asan" },
+    { "name": "p2996-mixed-tsan", "configurePreset": "p2996-mixed-tsan" },
     {
       "name": "gcc16-bench",
       "configurePreset": "gcc16-bench",
@@ -128,6 +155,21 @@
       "name": "p2996-mixed-debug",
       "inherits": "p2996-debug",
       "configurePreset": "p2996-mixed-debug"
+    },
+    {
+      "name": "gcc16-mixed-asan",
+      "inherits": "gcc16-asan",
+      "configurePreset": "gcc16-mixed-asan"
+    },
+    {
+      "name": "p2996-mixed-asan",
+      "inherits": "p2996-asan",
+      "configurePreset": "p2996-mixed-asan"
+    },
+    {
+      "name": "p2996-mixed-tsan",
+      "inherits": "p2996-tsan",
+      "configurePreset": "p2996-mixed-tsan"
     }
   ],
   "workflowPresets": [
@@ -177,6 +219,30 @@
         { "type": "configure", "name": "p2996-mixed-debug" },
         { "type": "build", "name": "p2996-mixed-debug" },
         { "type": "test", "name": "p2996-mixed-debug" }
+      ]
+    },
+    {
+      "name": "gcc16-mixed-asan",
+      "steps": [
+        { "type": "configure", "name": "gcc16-mixed-asan" },
+        { "type": "build", "name": "gcc16-mixed-asan" },
+        { "type": "test", "name": "gcc16-mixed-asan" }
+      ]
+    },
+    {
+      "name": "p2996-mixed-asan",
+      "steps": [
+        { "type": "configure", "name": "p2996-mixed-asan" },
+        { "type": "build", "name": "p2996-mixed-asan" },
+        { "type": "test", "name": "p2996-mixed-asan" }
+      ]
+    },
+    {
+      "name": "p2996-mixed-tsan",
+      "steps": [
+        { "type": "configure", "name": "p2996-mixed-tsan" },
+        { "type": "build", "name": "p2996-mixed-tsan" },
+        { "type": "test", "name": "p2996-mixed-tsan" }
       ]
     }
   ]

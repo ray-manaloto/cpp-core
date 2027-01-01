@@ -4,6 +4,9 @@
 
 #ifdef __linux__
 #include <sys/syscall.h>
+#if __has_feature(address_sanitizer)
+#include <sanitizer/lsan_interface.h>
+#endif
 #elif defined(__APPLE__)
 #include <mach/mach.h>
 #endif
@@ -103,6 +106,10 @@ bool isolated(bool (*body)()) {
   if (!child) {
     arm_alarm();
     bool ok = body();
+#if defined(__linux__) && __has_feature(address_sanitizer)
+    // _exit skips the leak check at the end of a process.
+    ok &= !__lsan_do_recoverable_leak_check();
+#endif
     _exit(ok ? 0 : 1);
   }
   int status{};

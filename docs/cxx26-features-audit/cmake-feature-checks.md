@@ -35,7 +35,7 @@ build a **module interface unit** in the process; `check_cxx_compiler_flag` asks
   is right.
 - **The project's reflection flags do not reach a check.** They are deliberately kept out of
   `CMAKE_CXX_FLAGS` (`cmake/toolchains/cpp-core.cmake:97-101`), and they are added instead as a
-  directory-scope `add_compile_options()` (`cmake/cpp-core-check.cmake:47-49`) in a file CMake does
+  directory-scope `add_compile_options()` (`cmake/cpp-core-check.cmake:74-76`) in a file CMake does
   **not** run inside a try_compile project. A reflection check has to pass the flags itself.
 - **A check runs once.** Its answer is an INTERNAL cache variable, kept for the life of the build
   tree. Upgrade the compiler under the same preset name and the old answer survives.
@@ -165,7 +165,7 @@ the generated project honours them and sets them as target properties. A check c
 reason it states (`cmake/toolchains/cpp-core.cmake:97-101`): GCC 16 refuses `-freflection` below
 `-std=c++26`, so a flag in `CMAKE_CXX_FLAGS` breaks every compile that is not C++26 - the vcpkg
 port builds, CMake's own compiler checks, and any consumer that forwards `CMAKE_CXX_FLAGS`. They
-are added instead by `cmake/cpp-core-check.cmake:47-49`, and that file is reached through
+are added instead by `cmake/cpp-core-check.cmake:74-76`, and that file is reached through
 `CMAKE_PROJECT_INCLUDE`. **`CMAKE_PROJECT_INCLUDE` is not among the variables CMake propagates into
 a try_compile project** - the list is explicit in CMake's own source, and the project's five
 `CMAKE_TRY_COMPILE_PLATFORM_VARIABLES` are the only project-specific entries in it. So:
@@ -259,7 +259,7 @@ hand-write.
 
 **A new diagnostic, `CMD_NON_TARGET_DIRECTIVE`.** It fires on commands that affect the directory
 scope when a comparable target-specific command exists - and the project has exactly one:
-`add_compile_options()` in `cmake/cpp-core-check.cmake:47-49`, which adds the reflection flags for
+`add_compile_options()` in `cmake/cpp-core-check.cmake:74-76`, which adds the reflection flags for
 every target in the directory because they cannot go in `CMAKE_CXX_FLAGS`. The diagnostic is
 **controllable from the presets**, in `configurePresets.warnings` and `configurePresets.errors`
 (schema version 12 renamed `dev` to `author`; 4.5 added `nonTargetDirective` and `strict`). So the
