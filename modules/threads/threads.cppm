@@ -16,8 +16,8 @@ enum class error {
   system
 };
 
-// A failed step undoes the ones before it. If that fails as well, `restore`
-// holds its first native error, and the thread keeps some of the changes.
+// A failed step undoes the ones before it. `restore` holds the first native
+// error in doing or checking that. The thread may then keep some changes.
 struct status {
   error failure{};
   int native{};
