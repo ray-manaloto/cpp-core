@@ -8,9 +8,17 @@
 
 import com.rsm.logging;
 
+#include <quill/Frontend.h>
+#include <quill/core/LogLevel.h>
+#include <quill/core/QuillError.h>
+#include <quill/sinks/NullSink.h>
 #include <unistd.h>
 
+#include <cpp-core/logging/quill_logger.hpp>
+#include <cstdarg>
+#include <cstddef>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 
 #include "ut/ut.hpp"
@@ -76,16 +84,67 @@ class stdout_capture {
 
 }  // namespace
 
-suite tests = [] {
-  "the level can be set and read back"_test = [] {
-    com::rsm::logging::set_level(com::rsm::logging::level::warning);
-    expect(com::rsm::logging::current_level() ==
-           com::rsm::logging::level::warning)
-        << "the level was not changed";
+// The module already contains internal.hpp. Including it again redefines
+// the level constants on GCC 16. Only this backend declaration is needed.
+namespace com::rsm::logging::detail {
+auto format_double(double, char, int, char*, unsigned long) -> unsigned long;
+}  // namespace com::rsm::logging::detail
 
-    com::rsm::logging::set_level(com::rsm::logging::level::info);
-    expect(com::rsm::logging::current_level() ==
-           com::rsm::logging::level::info);
+#ifdef CPP_CORE_WRAP_SNPRINTF
+// Only a conversion into this buffer fails. Other calls, including any on
+// the backend thread, still go to the C library.
+namespace {
+char failed_conversion[] = "XX";
+}
+
+extern "C" int __wrap_snprintf(char* out, std::size_t size, char const* format,
+                               ...) {
+  if (out == failed_conversion) return -1;
+  std::va_list args;
+  va_start(args, format);
+  auto const written = std::vsnprintf(out, size, format, args);
+  va_end(args);
+  return written;
+}
+#endif
+
+suite tests = [] {
+  // Run first. Once the function-local logger has been initialized, setup
+  // no longer asks Quill for a sink.
+  "setup can retry after a sink name conflict"_test = [] {
+    namespace logging = com::rsm::logging;
+    auto conflict = quill::Frontend::create_or_get_sink<quill::NullSink>(
+        "cpp-core-console");
+    bool rejected = false;
+    try {
+      logging::setup();
+    } catch (quill::QuillError const&) {
+      rejected = true;
+    }
+    expect(rejected) << "setup accepted an incompatible console sink";
+    conflict.reset();
+
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+    logging::setup();
+    logging::info("logging after a failed setup");
+    logging::flush();
+    auto const output = capture.contents();
+    expect(output.contains("logging after a failed setup")) << output;
+  };
+
+  "the level can be set and read back"_test = [] {
+    namespace logging = com::rsm::logging;
+    using logging::level;
+    auto const saved = logging::current_level();
+    for (auto const severity :
+         {level::trace, level::debug, level::info, level::warning, level::error,
+          level::critical}) {
+      logging::set_level(severity);
+      expect(logging::current_level() == severity)
+          << "failed to read back level " << static_cast<int>(severity);
+    }
+    logging::set_level(saved);
   };
 
   "the levels are ordered from the least to the most severe"_test = [] {
@@ -172,8 +231,9 @@ suite tests = [] {
         << "the source location is not in the log output: " << output;
   };
 
-  "every remaining level function logs at its own level"_test = [] {
+  "each log level labels its own message"_test = [] {
     namespace logging = com::rsm::logging;
+    auto const saved = logging::current_level();
     logging::set_level(logging::level::trace);
 
     stdout_capture capture;
@@ -181,10 +241,12 @@ suite tests = [] {
 
     logging::trace("trace number {}", 1);
     logging::debug("debug number {}", 2);
-    logging::critical("critical number {}", 3);
+    logging::info("info number {}", 3);
     logging::log(logging::level::warning, "log number {}", 4);
+    logging::error("error number {}", 5);
+    logging::critical("critical number {}", 6);
     logging::flush();
-    logging::set_level(logging::level::info);
+    logging::set_level(saved);
 
     auto const output = capture.contents();
     // The level and the message are on the same line.
@@ -197,10 +259,107 @@ suite tests = [] {
       auto const start = output.rfind('\n', end) + 1;
       return output.substr(start, end - start).find(level) != std::string::npos;
     };
-    expect(logged("TRACE", "trace number 1")) << output;
-    expect(logged("DEBUG", "debug number 2")) << output;
-    expect(logged("CRITICAL", "critical number 3")) << output;
-    expect(logged("WARNING", "log number 4")) << output;
+    expect(logged("LOG_TRACE_L2 ", "trace number 1")) << output;
+    expect(logged("LOG_DEBUG ", "debug number 2")) << output;
+    expect(logged("LOG_INFO ", "info number 3")) << output;
+    expect(logged("LOG_WARNING ", "log number 4")) << output;
+    expect(logged("LOG_ERROR ", "error number 5")) << output;
+    expect(logged("LOG_CRITICAL ", "critical number 6")) << output;
+  };
+
+  "unmapped levels fall back to info"_test = [] {
+    namespace logging = com::rsm::logging;
+    using logging::level;
+    auto const saved = logging::current_level();
+    // The public enum has a fixed unsigned char underlying type.
+    constexpr auto unknown = static_cast<level>(255);
+    logging::set_level(unknown);
+    expect(logging::current_level() == level::info);
+    logging::flush();
+
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+    logging::log(unknown, "unmapped severity");
+    logging::flush();
+    auto const output = capture.contents();
+    expect(output.find("LOG_INFO ") != std::string::npos) << output;
+    expect(output.find("unmapped severity") != std::string::npos) << output;
+
+    // Only the backend can select a threshold outside the module's six.
+    auto* logger = logging::detail::quill_logger();
+    logger->set_log_level(quill::LogLevel::TraceL3);
+    expect(logging::current_level() == level::trace);
+    logger->set_log_level(quill::LogLevel::TraceL1);
+    expect(logging::current_level() == level::trace);
+    logger->set_log_level(quill::LogLevel::Notice);
+    expect(logging::current_level() == level::info);
+    logger->set_log_level(quill::LogLevel::None);
+    expect(logging::current_level() == level::info);
+    logging::set_level(saved);
+  };
+
+  "floating-point formats preserve case and precision"_test = [] {
+    namespace logging = com::rsm::logging;
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+
+    logging::info("scientific [{:e} {:.2e} {:E} {:.2E}]", 12.5, 12.5, 12.5,
+                  12.5);
+    // Force an exponent even at the default six significant digits.
+    constexpr double large = 12345678.0;
+    logging::info("general [{:g} {:.3g} {:G} {:.3G}]", large, large, large,
+                  large);
+    logging::info("fixed [{:.2f}]", 12.5);
+    logging::flush();
+
+    auto const output = capture.contents();
+    expect(output.contains(
+        "scientific [1.250000e+01 1.25e+01 1.250000E+01 1.25E+01]"))
+        << output;
+    expect(
+        output.contains("general [1.23457e+07 1.23e+07 1.23457E+07 1.23E+07]"))
+        << output;
+    expect(output.contains("fixed [12.50]")) << output;
+  };
+
+  "double formatting respects the supplied capacity"_test = [] {
+    // The module always supplies a full field, so exercise smaller buffers
+    // directly. The X after each buffer must survive the conversion.
+    using com::rsm::logging::detail::format_double;
+    char out[] = "XXXXX";
+    expect(format_double(12.5, 'f', 1, out, 0) == 0U);
+    expect(std::string{out, 5} == "XXXXX");
+    expect(format_double(12.5, 'f', 1, out, 1) == 0U);
+    expect(out[0] == '\0' && out[1] == 'X');
+    expect(format_double(12.5, 'f', 1, out, 4) == 3U);
+    expect(std::string{out, 3} == "12.");
+    expect(out[3] == '\0' && out[4] == 'X');
+    expect(format_double(12.5, 'f', 1, out, 5) == 4U);
+    expect(std::string{out, 4} == "12.5");
+    expect(out[4] == '\0');
+  };
+
+#ifdef CPP_CORE_WRAP_SNPRINTF
+  "a failed double conversion clears the output"_test = [] {
+    using com::rsm::logging::detail::format_double;
+    failed_conversion[0] = 'X';
+    expect(format_double(1.0, 'f', 1, failed_conversion,
+                         sizeof(failed_conversion)) == 0U);
+    expect(failed_conversion[0] == '\0' && failed_conversion[1] == 'X');
+  };
+#endif
+
+  "a truncated double leaves the rest of the message intact"_test = [] {
+    namespace logging = com::rsm::logging;
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+
+    // The 1024-byte field needs one byte for the terminator.
+    logging::info("value [{:.1022f}] end", 1.0);
+    logging::flush();
+    auto const output = capture.contents();
+    expect(output.contains("value [1." + std::string(1021, '0') + "] end"))
+        << output;
   };
 };
 
