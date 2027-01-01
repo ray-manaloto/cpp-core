@@ -330,15 +330,19 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "mixed-debug": ("logging;exec;threads", "Debug"),
         "release": ("logging", "Release"),
         "asan": ("logging", "Debug"),
+        "mixed-asan": ("logging;exec;threads", "Debug"),
     }
     if family == "p2996":
         variants["tsan"] = ("logging", "Debug")
+        variants["mixed-tsan"] = ("logging;exec;threads", "Debug")
     if family not in {"gcc16", "p2996"} or variant not in variants:
         raise ValueError(f"unsupported preset {preset}")
     components, build_type = variants[variant]
     target = triplet(family)
-    if variant in {"asan", "tsan"}:
-        target += f"-{variant}"
+    sanitizer = variant.removeprefix("mixed-")
+    if sanitizer in {"asan", "tsan"}:
+        target += f"-{sanitizer}"
+    shared_waits = variant in {"address-debug", "mixed-asan", "mixed-tsan"}
     vcpkg = installed("github:microsoft/vcpkg-tool")
     override = os.environ.get("VCPKG_ROOT")
     if override and Path(override).resolve() != vcpkg.resolve():
@@ -381,7 +385,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "CPP_CORE_VCPKG_TOOLCHAIN": toolchain,
         "VCPKG_TARGET_TRIPLET": target,
     }
-    if variant == "address-debug":
+    if shared_waits:
         expected["CPP_CORE_EXEC_ADDRESS_WAIT"] = "ON"
     build = ROOT / "build" / preset
     if (build / "CMakeCache.txt").exists():
@@ -396,7 +400,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         (api / "query" / query).touch()
     workflow(preset, build, env)
     check_cache(build, expected, compiler)
-    if variant == "address-debug":
+    if shared_waits:
         check_named(build / "tests/cpp-core-loop-tests", SHARED_WAITS, env)
     sources = project_sources(api, compiler)
     count = check_commands(

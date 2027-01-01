@@ -40,17 +40,26 @@
     {
       "name": "gcc16-mixed-asan",
       "inherits": "gcc16-asan",
-      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
     },
     {
       "name": "p2996-mixed-asan",
       "inherits": "p2996-asan",
-      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
     },
     {
       "name": "p2996-mixed-tsan",
       "inherits": "p2996-tsan",
-      "cacheVariables": { "CPP_CORE_COMPONENTS": "logging;exec;threads" }
+      "cacheVariables": {
+        "CPP_CORE_COMPONENTS": "logging;exec;threads",
+        "CPP_CORE_EXEC_ADDRESS_WAIT": "ON"
+      }
     },
     {
       "name": "gcc16-bench",

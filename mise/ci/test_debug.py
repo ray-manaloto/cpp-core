@@ -144,7 +144,13 @@ class Evidence(unittest.TestCase):
                     debug.check_cache(root, {}, compiler)
 
     def test_refuse_presets_without_a_supported_package(self):
-        for preset in ("gcc16-tsan", "p2996-rtsan", "clang23-debug", "p2996"):
+        for preset in (
+            "gcc16-tsan",
+            "gcc16-mixed-tsan",
+            "p2996-rtsan",
+            "clang23-debug",
+            "p2996",
+        ):
             with (
                 self.subTest(preset),
                 self.assertRaisesRegex(ValueError, f"unsupported preset {preset}"),
@@ -188,6 +194,8 @@ class Evidence(unittest.TestCase):
             compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
             for preset, option in (
                 ("gcc16-address-debug", "ON"),
+                ("gcc16-mixed-asan", "ON"),
+                ("gcc16-mixed-debug", None),
                 ("gcc16-exec-debug", None),
             ):
                 with (
