@@ -51,13 +51,16 @@ if(TARGET cpp-core::exec)
         aligned_alloc
         posix_memalign
         epoll_ctl
+        getsockopt
         inotify_add_watch
+        ioctl
         open
         poll
         pthread_create
         read
         realpath
         send
+        sendto
         __realpath_chk
         sigaction
         socketpair

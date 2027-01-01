@@ -279,10 +279,15 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
 - Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
   On Linux, callers using `unsigned long long` may need to change the declaration
   and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
-- On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
-  for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
+- On macOS, set `O_NONBLOCK` on every socket that you send with, for `bell::ring`,
+  `bell::ring_path` and `bell::notify_all`. A blocking writer can wait for space
   despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
   across duplicates. The loop sets this flag on its own pair.
+- `bell::ring_path` rings a reader by the path of its datagram socket, so one socket
+  serves many readers. Set `target::path` to use it in `bell::notify_all`. The answer
+  `not_known` means that the sender's own buffer is full, or that its size could not be
+  read: open a new socket and ring again. The loop itself cannot listen on such a socket
+  yet.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
