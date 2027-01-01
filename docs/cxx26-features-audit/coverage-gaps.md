@@ -78,7 +78,7 @@ or read the file in pieces.
 | `format_integer`, the zero padding | `format.hpp:454-457`, `:466-468` | `"{:08}"` of `42` gives `00000042` - and `"{:08}"` of `-42` gives `-0000042`, the sign **before** the zeros |
 | **the truncation at the capacity** | `format.hpp:458-460` | **corrected by part 20: this branch does nothing.** `total` is clamped and never read again; the real bound is the `at < capacity` guards at `format.hpp:463`, `:466`, `:469`. The test to write is "an integer wider than the 1024-byte argument buffer" → assert the message is cut at 1024 bytes and does not overrun |
 | `format_value`, the `char const *` / `char *` branch | `format.hpp:497-499` | a `char const *` **variable** holding `hello` gives `hello` - a string *literal* takes the array branch instead |
-| `format_value`, the `string_like` branch | `format.hpp:517-520` | a `std::string` and a `std::string_view` holding the same text give the same output |
+| `format_value`, the `string_like` branch | `format.hpp:517-520` | a `std::string` and a `char const *` with the same text give the same output |
 | `format_value`, the `self_formatting` branch | `format.hpp:521-523` | **the project has no such type and no test for it.** The test has to define one - a type with a `constexpr format_to(buffer, capacity)` member - and assert the text it wrote. This is the only way that branch is ever executed |
 | `parse_spec`, every specification | `format.hpp:545-584` | `"{:*>8+#.3x}"` gives its exact rendering, and every single-character case (`<`, `>`, `^`, `+`, `-`, `#`, `0`) gives its own exact output |
 | `format_message`, the `{:spec}` field | `format.hpp:636-642` | any specification produces the specified output - the rows above, together |

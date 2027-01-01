@@ -612,7 +612,7 @@
       "section_title": "fmt and `constexpr` (FMT)",
       "settled_by": "a compile",
       "state": "open",
-      "title": "Does fmt's `format_to_n` behave the same as `snprintf` for the truncation contract? The module truncates at 2,047 bytes silently;..."
+      "title": "Does fmt's `format_to_n` behave the same as `snprintf` for the truncation contract? The module silently caps messages at 2,048 bytes...."
     },
     {
       "category": "compile",

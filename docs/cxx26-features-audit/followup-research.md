@@ -554,9 +554,9 @@ promised the filtering would be a contract the implementation does not keep.
   (`logging.cppm:124-131`, `format.hpp:204-209`), then copies the result into a `std::string`
   (`quill_logger.cpp:126-127`). So **each module-path message costs one copy of its bytes on the
   calling thread**, plus a heap allocation for any message longer than the small-string threshold
-  (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4), and a message longer than
-  2,047 bytes is **silently truncated** at the buffer's
-  capacity (`format.hpp:212-214`).
+  (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4). In a GCC 16 test, `log()`
+  preserved ASCII messages of 2,047 and 2,048 bytes and **silently truncated** a 2,049-byte
+  message to its first 2,048 bytes (`format.hpp:212-214`).
 - **`log_raw()` takes an already-formatted message** and a length, and passes them through
   unchanged (`logging.cppm:113-118`). It does **not** copy into the 2,048-byte buffer - it goes
   straight to `emit()`.
