@@ -96,6 +96,8 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 The presets in the table build `logging`. `gcc16-mixed-asan`, `p2996-mixed-asan` and
 `p2996-mixed-tsan` build and test `logging`, `exec` and `threads` with the same sanitizers.
 Every `asan` preset includes UndefinedBehaviorSanitizer. Only those of clang-p2996 check for leaks.
+In test cases that run in a forked child, leaks are only found in the wake tests, and only on Linux.
+Configuring stops if the build directory was first configured with another sanitizer. Use `--fresh` then.
 
 Run `cmake --workflow --preset p2996-rtsan` with the fork's RealtimeSanitizer runtime.
 It instruments project code and reuses the regular p2996 dependency triplet. The test

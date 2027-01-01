@@ -43,6 +43,32 @@ if(NOT _ok)
   )
 endif()
 
+# A build directory keeps its first compiler and linker flags. If the sanitizer changed since then, the
+# build would carry its name and check nothing, so compare it with the flags really in use.
+set(_sanitizers_none "")
+set(_sanitizers_asan address undefined)
+set(_sanitizers_tsan thread)
+set(_sanitizers_rtsan realtime)
+foreach(_flags IN ITEMS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS)
+  foreach(_name IN ITEMS address undefined thread realtime)
+    set(_used FALSE)
+    if("${${_flags}}" MATCHES "-fsanitize=([a-z,-]*,)?${_name}([, ]|$)")
+      set(_used TRUE)
+    endif()
+    set(_wanted FALSE)
+    if(_name IN_LIST _sanitizers_${CPP_CORE_SANITIZER})
+      set(_wanted TRUE)
+    endif()
+    if(NOT _used STREQUAL _wanted)
+      message(
+        FATAL_ERROR
+        "CPP_CORE_SANITIZER=${CPP_CORE_SANITIZER}, but ${_flags} is '${${_flags}}'. This build directory "
+        "was configured with another sanitizer or with flags of its own. Configure it again with --fresh."
+      )
+    endif()
+  endforeach()
+endforeach()
+
 # Reflection flags (set by the toolchain in CPP_CORE_REFLECTION_FLAGS) for this project's C++ only.
 foreach(_flag IN LISTS CPP_CORE_REFLECTION_FLAGS) # one generator expression per flag
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${_flag}>")
