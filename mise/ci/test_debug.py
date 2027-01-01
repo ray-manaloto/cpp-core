@@ -117,6 +117,47 @@ class Commands(unittest.TestCase):
                 self.check(row)
 
 
+class SanitizerChecks(unittest.TestCase):
+    def test_configure_advice_for_manual_flags(self):
+        asan = "-fsanitize=address,undefined"
+        for sanitizer, cxx, linker, wrong in (
+            ("none", "", "-fsanitize=address", "CMAKE_EXE_LINKER_FLAGS"),
+            ("asan", "-O1", asan, "CMAKE_CXX_FLAGS"),
+            ("asan", asan, asan, None),
+        ):
+            with self.subTest(sanitizer=sanitizer, cxx=cxx, linker=linker):
+                run = subprocess.run(
+                    [
+                        "cmake",
+                        "-DCPP_CORE_COMPILER=gcc16",
+                        "-DCMAKE_CXX_COMPILER_LOADED=ON",
+                        "-DCMAKE_CXX_COMPILER_ID=GNU",
+                        "-DCMAKE_CXX_COMPILER_VERSION=16.2",
+                        f"-DCPP_CORE_SANITIZER={sanitizer}",
+                        f"-DCMAKE_CXX_FLAGS={cxx}",
+                        f"-DCMAKE_EXE_LINKER_FLAGS={linker}",
+                        "-P",
+                        debug.ROOT / "cmake/cpp-core-check.cmake",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                if wrong is None:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertIn("sanitizer asan", run.stdout)
+                    continue
+                self.assertNotEqual(run.returncode, 0)
+                message = " ".join(run.stderr.split())
+                self.assertIn(
+                    f"CPP_CORE_SANITIZER={sanitizer}, but {wrong} is", message
+                )
+                self.assertIn(
+                    "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand.",
+                    message,
+                )
+
+
 class Evidence(unittest.TestCase):
     def test_cache_accepts_the_same_directory_via_a_symlink_only(self):
         compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
