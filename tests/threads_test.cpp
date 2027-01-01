@@ -61,10 +61,29 @@ void fail(call c, int code, int nth = 1, int next = 0) {
 [[maybe_unused]] void heal() {
   for (auto& f : faults) f = {};
 }
+
+// Rename after the real fopen succeeds, before Glaze can size the file.
+struct replacement {
+  char const* path;
+  char const* next;
+  bool done{};
+};
+thread_local replacement* replace_after_open{};
+
+auto opened(std::FILE* file, char const* path) -> std::FILE* {
+  auto* change = replace_after_open;
+  if (file && change && std::strcmp(path, change->path) == 0) {
+    replace_after_open = nullptr;
+    change->done = std::rename(change->next, path) == 0;
+  }
+  return file;
+}
 }  // namespace
 
 #ifdef __linux__
 extern "C" {
+std::FILE* __real_fopen(char const*, char const*);
+std::FILE* __real_fopen64(char const*, char const*);
 int __real_pthread_getname_np(pthread_t, char*, size_t);
 int __real_pthread_setname_np(pthread_t, char const*);
 int __real_sched_getaffinity(pid_t, size_t, cpu_set_t*);
@@ -73,6 +92,12 @@ int __real_sched_getscheduler(pid_t);
 int __real_sched_getparam(pid_t, sched_param*);
 int __real_pthread_setschedparam(pthread_t, int, sched_param const*);
 
+std::FILE* __wrap_fopen(char const* path, char const* mode) {
+  return opened(__real_fopen(path, mode), path);
+}
+std::FILE* __wrap_fopen64(char const* path, char const* mode) {
+  return opened(__real_fopen64(path, mode), path);
+}
 int __wrap_pthread_getname_np(pthread_t id, char* s, size_t n) {
   if (auto f = broken(call::read_name)) return *f;
   return __real_pthread_getname_np(id, s, n);
@@ -130,6 +155,10 @@ auto system_call(F*, char const* name) -> F* {
   return reinterpret_cast<F*>(::dlsym(RTLD_NEXT, name));
 }
 extern "C" {
+std::FILE* fopen(char const* path, char const* mode) {
+  static auto const real = system_call(&fopen, "fopen");
+  return opened(real(path, mode), path);
+}
 kern_return_t thread_policy_get(thread_inspect_t id,
                                 thread_policy_flavor_t kind,
                                 thread_policy_t out,
@@ -178,20 +207,57 @@ using namespace ut;
 namespace threads = com::rsm::threads;
 using threads::error;
 
+auto write_profile(char* path, std::string const& json) -> bool {
+  int fd = ::mkstemp(path);
+  expect(fd >= 0);
+  if (fd < 0) return false;
+  auto const written = ::write(fd, json.data(), json.size());
+  auto const closed = ::close(fd);
+  bool const ready = written == static_cast<ssize_t>(json.size()) && !closed;
+  expect(ready);
+  if (!ready) expect(::unlink(path) == 0);
+  return ready;
+}
+
 // The file disappears before any worker starts.
 auto load(threads::configuration& config, std::string const& json) {
   char path[] = "threads-XXXXXX";
-  int fd = ::mkstemp(path);
-  expect(fd >= 0);
-  expect(::write(fd, json.data(), json.size()) ==
-         static_cast<ssize_t>(json.size()));
-  expect(::close(fd) == 0);
+  if (!write_profile(path, json)) return error::file;
   auto result = config.load(path);
   expect(::unlink(path) == 0);
   return result.failure;
 }
 
 suite thread_tests = [] {
+  "a load finishes reading the profile it opened after a rename"_test = [] {
+    char path[] = "threads-XXXXXX";
+    char next[] = "threads-XXXXXX";
+    if (!write_profile(path, R"([{"name":"one"},{"name":"two"}])")) return;
+    if (!write_profile(next, R"([{"name":"new"}])")) {
+      expect(::unlink(path) == 0);
+      return;
+    }
+
+    threads::configuration config;
+    replacement change{path, next};
+    replace_after_open = &change;
+    auto const first = config.load(path);
+    replace_after_open = nullptr;
+    expect(change.done);
+    expect(first.failure == error::none)
+        << (first.failure == error::bad_json ? "bad_json" : "load failed");
+    expect(config.check("one") == error::none);
+    expect(config.check("two") == error::none);
+    expect(config.check("new") == error::missing);
+
+    expect(config.load(path).failure == error::none);
+    expect(config.check("one") == error::missing);
+    expect(config.check("two") == error::missing);
+    expect(config.check("new") == error::none);
+    if (!change.done) expect(::unlink(next) == 0);
+    expect(::unlink(path) == 0);
+  };
+
   "the entire startup file must be valid before any thread starts"_test = [] {
     threads::configuration config;
     expect(config.load(nullptr).failure == error::file);

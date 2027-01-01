@@ -8,6 +8,8 @@ if(TARGET cpp-core::threads)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach(
       _fn
+      fopen
+      fopen64
       pthread_getname_np
       pthread_setname_np
       pthread_setschedparam
