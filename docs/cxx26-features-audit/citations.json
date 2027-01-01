@@ -3,9 +3,9 @@
   "what_this_is": "The audit's claims about the code: every citation it makes, and what every source line those citations name says. A citation that has drifted off the code it names is a citation that is wrong, and this is what catches it.",
   "generated_by": "python3 scripts/anchor_citations.py --write",
   "derived_from": "the audit's Markdown documents and the files they cite",
-  "citation_count": 418,
+  "citation_count": 420,
   "file_count": 24,
-  "line_count": 1375,
+  "line_count": 1376,
   "citations": {
     "README.md": [
       "include/cpp-core/logging/cib_quill.hpp:166-176",
@@ -128,14 +128,15 @@
       "src/logging/quill_logger.cpp:150-170",
       "src/logging/quill_logger.cpp:151-152",
       "src/logging/quill_logger.cpp:156-157",
+      "src/logging/quill_logger.cpp:161-162",
       "src/logging/quill_logger.cpp:167-168",
       "src/logging/quill_logger.cpp:173-176",
       "src/logging/quill_logger.cpp:178-181",
       "src/logging/quill_logger.cpp:40-58",
       "src/logging/quill_logger.cpp:42-54",
       "src/logging/quill_logger.cpp:54-57",
-      "src/logging/quill_logger.cpp:62-68",
-      "src/logging/quill_logger.cpp:77-79",
+      "src/logging/quill_logger.cpp:62-70",
+      "src/logging/quill_logger.cpp:77-81",
       "src/reflection_demo.cpp:31-33",
       "tests/logging_test.cpp:136-148",
       "tests/logging_test.cpp:150-157",
@@ -229,12 +230,13 @@
       "src/logging/quill_logger.cpp:125",
       "src/logging/quill_logger.cpp:125",
       "src/logging/quill_logger.cpp:125",
-      "src/logging/quill_logger.cpp:125",
+      "src/logging/quill_logger.cpp:125-126",
       "src/logging/quill_logger.cpp:126-127",
       "src/logging/quill_logger.cpp:126-127",
       "src/logging/quill_logger.cpp:126-127",
       "src/logging/quill_logger.cpp:130-183",
       "src/logging/quill_logger.cpp:130-183",
+      "src/logging/quill_logger.cpp:30",
       "src/logging/quill_logger.cpp:35-38",
       "src/logging/quill_logger.cpp:35-38",
       "src/logging/quill_logger.cpp:40-58",
@@ -300,7 +302,7 @@
       "src/logging/quill_logger.cpp:130-183",
       "src/logging/quill_logger.cpp:130-183",
       "src/logging/quill_logger.cpp:141-149",
-      "src/logging/quill_logger.cpp:165-171"
+      "src/logging/quill_logger.cpp:141-149"
     ],
     "import-std.md": [
       "modules/logging/logging.cppm:64-66"
@@ -1585,6 +1587,7 @@
       "33": "sha256:2aec6ae3bfc715d6abbc7f610d6033fc332c87ca844484af4a6d3ddba75b4770"
     },
     "src/logging/quill_logger.cpp": {
+      "30": "sha256:0055ac2d7d6f79709117d07cacb3efe5f83b771303d83267d4d8eaa5b3517cf4",
       "35": "sha256:9826c6593355935191baeff3b1bc62bfabea5c7e1d4aa0487a3849c5329d6561",
       "36": "sha256:3ceb74685732fcb0ab7dc509de6d60460c9204a45ab7c406254c012a518d3473",
       "37": "sha256:6f2d7bc020aa0e2a86d2a5b4924d99740b40b7403b8a5d25a86014fbdab0b4d3",

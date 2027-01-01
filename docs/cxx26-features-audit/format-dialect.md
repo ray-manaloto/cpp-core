@@ -160,7 +160,7 @@ run has confirmed, because the build lane is parked.
 |---|---|---|---|---|
 | **D1** | any spec that does not fit the argument's type - `{:s}` on an `int`, `{:d}` on a `double`, `{:z}` on anything | **a compile-time error** | **compiles**, and the offending part is ignored | `format.hpp:299-305` (the scanner skips the spec), `format.hpp:581-583` (any character is a type) |
 | **D2** | `{:>06}` | "    42" - the `0` is ignored when an alignment is present ([format.string.std]/8) | "000042" - the zero padding happens regardless | `format.hpp:454-457` |
-| **D3** | `{}` with `1234567.0` | "1234567" - the shortest round-trip | "1.23457e+06" - `%g`, six significant digits | `quill_logger.cpp:165-171` |
+| **D3** | `{}` with `1234567.0` | "1234567" - the shortest round-trip | "1.23457e+06" - `%g`, six significant digits | `quill_logger.cpp:141-149` |
 | **D4** | `{:f}` with `3.5` | "3.500000" - the precision defaults to 6 (Table 110) | "3.5" - `'f'` is treated like the default | `quill_logger.cpp:141-149` (this is DEF-2) |
 | **D5** | `{:+}` with `3.5` | "+3.5" - the sign option applies to floating point (Table 105) | "3.5" - the float path never sees the sign | `format.hpp:557-560` reads it, `quill_logger.cpp:130-183` never gets it |
 | **D6** | `{:#g}` with `3.0` | "3.00000" - the alternate form keeps the trailing zeros for `g`/`G` ([format.string.std]/7) | "3" - the alternate flag is ignored on the float path | `quill_logger.cpp:130-183` |

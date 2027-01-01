@@ -817,7 +817,7 @@ producer's control.
 ### The sink: the one structural blocker
 
 **The project's sink is hard-wired.** `quill_logger()` creates a `quill::ConsoleSink` and a logger
-named `"cpp-core"` (`quill_logger.cpp:86-95`), once, in a function-local static. `create_or_get_logger`
+named `"cpp-core"` (`quill_logger.cpp:30, 86-95`), once, in a function-local static. `create_or_get_logger`
 **returns the existing logger** for a duplicate name, so a benchmark cannot create a second logger
 with a different sink - and `setup()` takes no arguments, so the module path cannot be pointed
 elsewhere.
@@ -1048,7 +1048,7 @@ so.
 
 **The extraction needs a sentinel.** The pattern's last field is the message, but the prefix
 contains two bracketed groups - `[%(thread_id)]` and `[%(tags)]` - and the *tags* differ between
-the paths (the module path sends `""`, `quill_logger.cpp:125`; the catalog path sends
+the paths (the module path sends `""`, `quill_logger.cpp:125-126`; the catalog path sends
 `"cpp_core id=N mod=M"`, `cib_quill.hpp:174-176`). So the payload is **everything after the second
 `]`** on the line - which works, but couples the test to the pattern's shape.
 
