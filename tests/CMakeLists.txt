@@ -1,4 +1,25 @@
 # The tests. They use ut (https://github.com/stephenberry/ut), the same way glaze does.
+
+# cpp-core-demo runs this file in script mode. PASS_REGULAR_EXPRESSION alone
+# ignores the exit code and would accept any one of the four messages.
+if(CMAKE_SCRIPT_MODE_FILE)
+  execute_process(COMMAND "${demo}" OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY)
+  foreach(
+    expected
+    IN
+    ITEMS
+      "LOG_INFO [^\r\n]*compile-time formatted: the answer is 42"
+      "LOG_WARNING [^\r\n]*cib levels map onto quill levels: INFO -> Info, WARN -> Warning"
+      "LOG_ERROR [^\r\n]*errors are logged too, at quill's Error level"
+      "LOG_INFO [^\r\n]*cpp-core: C[+][+]26 static reflection OK [(]point has 2 data members[)]"
+  )
+    if(NOT output MATCHES "${expected}(\r?\n|$)")
+      message(FATAL_ERROR "Missing demo output matching ${expected}\n${output}")
+    endif()
+  endforeach()
+  return()
+endif()
+
 find_package(ut CONFIG REQUIRED)
 
 if(TARGET cpp-core::threads)
@@ -165,13 +186,18 @@ endif()
 # messages that need a catalog ID (see cmake/catalog.cmake).
 add_library(cpp-core-test-code OBJECT logging_test.cpp)
 target_compile_features(cpp-core-test-code PRIVATE cxx_std_26)
-target_link_libraries(cpp-core-test-code PRIVATE cpp-core::logging ut::ut)
+target_include_directories(cpp-core-test-code PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(cpp-core-test-code PRIVATE cpp-core::logging quill::quill ut::ut)
 
 add_executable(cpp-core-tests)
 target_sources(cpp-core-tests PRIVATE $<TARGET_OBJECTS:cpp-core-test-code>)
 target_link_libraries(cpp-core-tests PRIVATE cpp-core::logging cpp-core-catalog)
 
 add_test(NAME cpp-core-tests COMMAND cpp-core-tests)
+add_test(
+  NAME cpp-core-demo
+  COMMAND "${CMAKE_COMMAND}" "-Ddemo=$<TARGET_FILE:cpp-core>" -P "${CMAKE_CURRENT_LIST_FILE}"
+)
 
 if(CPP_CORE_SANITIZER STREQUAL "rtsan")
   add_executable(cpp-core-realtime realtime.cpp)

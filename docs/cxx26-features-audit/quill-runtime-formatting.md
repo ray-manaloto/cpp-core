@@ -146,7 +146,7 @@ This is a live defect, not a trade-off, and it is worth fixing whatever else hap
   drop-in for both call sites.
 
 The existing test suite cannot catch this: the tests set the level and read it back
-(`logging_test.cpp:80-89`), but they never assert that a message *below* the threshold is
+(`logging_test.cpp:83-95`), but they never assert that a message *below* the threshold is
 suppressed. That assertion belongs in the coverage work (see
 [coverage-gaps.md](coverage-gaps.md), section 1) - "level filtering" is on the uncovered list
 precisely because it does not work.

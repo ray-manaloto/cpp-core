@@ -193,7 +193,7 @@ So a test translation unit would become:
 ```cpp
 import com.rsm.logging;
 import ut;          // which imports std
-#include <cstdio>   // tests/logging_test.cpp:11-14
+#include <cstdio>   // tests/logging_test.cpp:11-17
 #include <string>
 #include <unistd.h>
 ```
