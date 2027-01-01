@@ -636,8 +636,9 @@ Two of the audit's items become **documentation work rather than research**:
 
 And one **new** item falls out of it:
 
-- **A test for the contract itself.** `tests/logging_test.cpp` today asserts that the level round-trips
-  (`:109-121`) and that logging does not throw (`:132-138`). It does **not** assert that a message
+- **A test for the contract itself.** The tests check that the level round-trips
+  (`tests/logging_test.cpp:136-148`) and that logging does not throw
+  (`tests/logging_test.cpp:159-165`). They do **not** assert that a message
   below the threshold is suppressed - because that is DEF-1's test and DEF-1 is unfixed. So the
   suite currently *passes* while the API's most important promise is false.
 
