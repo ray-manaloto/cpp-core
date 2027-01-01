@@ -1,6 +1,7 @@
 """Decisions made from compiler and test evidence, using synthetic inputs."""
 
 import json
+import re
 import shlex
 import subprocess
 import tempfile
@@ -118,6 +119,52 @@ class Commands(unittest.TestCase):
 
 
 class SanitizerChecks(unittest.TestCase):
+    def test_fatal_reports_after_success(self):
+        reports = (
+            "",
+            "FATAL: ThreadSanitizer: unexpected memory mapping",
+            "CHECK failed",
+            "WARNING: ThreadSanitizer: data race",
+            "ERROR: AddressSanitizer: buffer overflow",
+            "SUMMARY: AddressSanitizer: leak",
+            "runtime error: signed integer overflow",
+        )
+        tests = debug.ROOT / "tests"
+        wake_pass = "tests: 1 (1 passed, 0 failed, 0 compile-time)"
+        consumer_pass = "installed components work together: calls=1"
+        for directory, name, success in (
+            (tests, "cpp-core-wake-tests", wake_pass),
+            (tests / "consumer", "installed-both", consumer_pass),
+        ):
+            # Let CTest apply the real properties to a program that exits successfully.
+            properties = re.search(
+                rf"(?ms)set_tests_properties\(\s*{name}\s+PROPERTIES\b.*?^\s*\)",
+                (directory / "CMakeLists.txt").read_text(),
+            )
+            if properties is None:
+                self.fail(f"missing properties for {name}")
+            self.assertIn("PASS_REGULAR_EXPRESSION", properties[0])
+            with tempfile.TemporaryDirectory() as folder:
+                for report in reports:
+                    with self.subTest(name=name, report=report):
+                        (Path(folder) / "CTestTestfile.cmake").write_text(
+                            "set(_count 1)\n"
+                            f"add_test({name} cmake -E echo [=[{success}\n{report}]=])\n"
+                            f"{properties[0]}\n"
+                        )
+                        run = subprocess.run(
+                            ["ctest", "--no-tests=error", "--output-on-failure"],
+                            cwd=folder,
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                        )
+                        if report:
+                            self.assertNotEqual(run.returncode, 0, run.stdout)
+                            self.assertIn("Error regular expression found", run.stdout)
+                        else:
+                            self.assertEqual(run.returncode, 0, run.stdout)
+
     def test_configure_advice_for_manual_flags(self):
         asan = "-fsanitize=address,undefined"
         for sanitizer, cxx, linker, wrong in (
