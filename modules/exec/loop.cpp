@@ -351,10 +351,12 @@ int drain_bell(int fd) noexcept {
       return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
                  ? static_cast<int>(rang)
                  : -1;
-    rang = rang || n > 0;
+    // It wakes too. Such messages can fill the socket, and a publisher whose
+    // own ring did not fit relies on them.
+    rang = true;
     remaining -= n > 0 ? static_cast<int>(n) : 1;
   } while (remaining > 0);
-  return static_cast<int>(rang);
+  return 1;
 }
 
 // Signal dispositions are process-wide. Claim the signal before saving the

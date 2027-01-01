@@ -169,6 +169,33 @@ suite shared_tests = [] {
     ::close(null);
   };
 
+  "a bell full of handles still wakes its follower"_test = [] {
+    page p;
+    loop reactor({.followers = 1});
+    auto const f = reactor.follow(&p, p.flag).key;
+    int const null = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    auto const before = open_handles();
+    result out;
+    auto op = ex::connect(waiting(reactor, f), receiver{out});
+    ex::start(op);
+    for (int i = 0; i < 4096; ++i)
+      if (ring_with(reactor.writer(), null, 1, 0) < 0) break;
+    auto const sent = io::bell::ring(reactor.writer());
+#ifdef __APPLE__
+    expect(sent == io::bell::delivery::full);
+#else
+    // Linux sends no message without a byte.
+    expect(sent == io::bell::delivery::sent);
+#endif
+    expect(reactor.poll() == error::none);
+    expect(out.calls == 1 && out.value == error::none) << out.calls;
+    for (int i = 0; i < 4096 && open_handles() != before; ++i)
+      expect(reactor.poll() == error::none);
+    expect(open_handles() == before);
+    reactor.close();
+    ::close(null);
+  };
+
   "a ring arrives in a process without places for its handles"_test = [] {
     for (bool lower_limit : {true, false}) {
       auto child = spawn();
