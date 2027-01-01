@@ -41,7 +41,10 @@ module;
 #include <cstdlib>
 #elif defined(__APPLE__)
 #include <sys/event.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
+
+#include <algorithm>
 #endif
 
 module com.rsm.exec;
@@ -282,6 +285,53 @@ auto make_pair(owned_fd& input, owned_fd& output) noexcept -> error {
   return error::none;
 }
 
+// Read one message of a bell. macOS opens every handle in it for this process,
+// even if the reader leaves no room and never learns their numbers. Take all
+// of them and close them. `handles` tells that the message had a list of them.
+auto read_ring(int fd, char* bytes, std::size_t size,
+               [[maybe_unused]] bool& handles) noexcept -> ssize_t {
+  ssize_t n;
+#ifdef __APPLE__
+  // One message holds at most 254 handles (sockargs in the xnu source).
+  alignas(cmsghdr) unsigned char room[sizeof(cmsghdr) + 254 * sizeof(int)];
+  iovec data{bytes, size};
+  msghdr message{};
+  do {
+    message = {};
+    message.msg_iov = &data;
+    message.msg_iovlen = 1;
+    message.msg_control = room;
+    message.msg_controllen = sizeof(room);
+    n = ::recvmsg(fd, &message, MSG_DONTWAIT);
+  } while (n < 0 && errno == EINTR);
+  if (n < 0) {
+    // Without enough free places here the kernel closes all handles of the
+    // message, reports an error and keeps the bytes for the next read.
+    handles = errno == EMFILE || errno == EMSGSIZE || errno == ENOMEM;
+    return handles ? 0 : n;
+  }
+  for (auto* c = CMSG_FIRSTHDR(&message); c; c = CMSG_NXTHDR(&message, c)) {
+    if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+    handles = true;
+    // After a cut the length still counts the handles that did not fit.
+    auto const* next = CMSG_DATA(c);
+    auto const* const end =
+        std::min(reinterpret_cast<unsigned char*>(c) + c->cmsg_len,
+                 room + message.msg_controllen);
+    constexpr std::ptrdiff_t step = sizeof(int);
+    for (int handle; end - next >= step; next += step) {
+      std::memcpy(&handle, next, sizeof(handle));
+      ::close(handle);
+    }
+  }
+#else
+  do {
+    n = ::recv(fd, bytes, size, MSG_DONTWAIT);
+  } while (n < 0 && errno == EINTR);
+#endif
+  return n;
+}
+
 // Drain the batch that was already queued. New rings must not keep the
 // owner here indefinitely. Zero bytes on a stream indicate a lost peer.
 int drain_bell(int fd) noexcept {
@@ -294,16 +344,17 @@ int drain_bell(int fd) noexcept {
   bool rang = false;
   do {
     char buf[1024];
-    ssize_t n;
-    do {
-      n = ::recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
-    } while (n < 0 && errno == EINTR);
-    if (n <= 0)
+    bool handles = false;
+    auto const n = read_ring(fd, buf, sizeof(buf), handles);
+    // A message can bring handles and no byte. That is not a lost peer.
+    if (n < 0 || (n == 0 && !handles))
       return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
                  ? static_cast<int>(rang)
                  : -1;
+    // It wakes too. Such messages can fill the socket, and a publisher whose
+    // own ring did not fit relies on them.
     rang = true;
-    remaining -= static_cast<int>(n);
+    remaining -= n > 0 ? static_cast<int>(n) : 1;
   } while (remaining > 0);
   return 1;
 }
