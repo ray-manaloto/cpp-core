@@ -177,6 +177,55 @@ class SanitizerChecks(unittest.TestCase):
                 self.assertIn(required, options)
                 self.assertEqual(options, debug.sanitizer_options(parent))
 
+    def test_package_rejects_a_reused_sanitizer_cache(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = "tests/consumer/check.cmake"
+            for path in ("CMakeLists.txt", "cmake/presets/cpp-core.json", script):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes((debug.ROOT / path).read_bytes())
+
+            tsan = "-fsanitize=thread"
+            disabled = tsan + " -fno-sanitize=thread"
+            address = "-fsanitize=address"
+            asan = address + ",undefined"
+            split = address + " -fsanitize=undefined"
+            # Matching caches reach the absent dependency without staging an install.
+            for preset, sanitizer, cxx, linker, error in (
+                ("p2996-mixed-tsan", "none", "", "", "CPP_CORE_SANITIZER=tsan"),
+                ("p2996-mixed-tsan", "tsan", "", tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", disabled, tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", tsan, "", "CMAKE_EXE_LINKER_FLAGS"),
+                ("gcc16-mixed-asan", "asan", address, asan, "CMAKE_CXX_FLAGS"),
+                ("gcc16-mixed-debug", "none", tsan, "", "CMAKE_CXX_FLAGS"),
+                ("gcc16-mixed-debug", "asan", asan, asan, "CPP_CORE_SANITIZER=none"),
+                ("p2996-mixed-tsan", "tsan", tsan, tsan, "Missing stdexec"),
+                ("gcc16-mixed-asan", "asan", asan, asan, "Missing stdexec"),
+                ("gcc16-mixed-asan", "asan", split, asan, "Missing stdexec"),
+            ):
+                with self.subTest(preset=preset, cxx=cxx, linker=linker):
+                    build = root / "build" / preset
+                    build.mkdir(parents=True, exist_ok=True)
+                    (build / "CMakeCache.txt").write_text(
+                        "CMAKE_CXX_COMPILER:FILEPATH=fixture\n"
+                        "CMAKE_BUILD_TYPE:STRING=Debug\n"
+                        "VCPKG_TARGET_TRIPLET:STRING=no-dependencies\n"
+                        f"VCPKG_INSTALLED_DIR:PATH={root}\n"
+                        "CPP_CORE_COMPONENTS:STRING=logging;exec;threads\n"
+                        f"CPP_CORE_SANITIZER:STRING={sanitizer}\n"
+                        f"CMAKE_CXX_FLAGS:STRING={cxx}\n"
+                        f"CMAKE_EXE_LINKER_FLAGS:STRING={linker}\n"
+                    )
+                    run = subprocess.run(
+                        ["cmake", f"-DCPP_CORE_PRESET={preset}", "-P", script],
+                        cwd=root,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn(error, " ".join(run.stderr.split()))
+
     def test_configure_advice_for_manual_flags(self):
         asan = "-fsanitize=address,undefined"
         for sanitizer, cxx, linker, wrong in (
