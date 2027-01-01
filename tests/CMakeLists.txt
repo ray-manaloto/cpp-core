@@ -11,6 +11,8 @@ if(TARGET cpp-core::threads)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach(
       _fn
+      fopen
+      fopen64
       pthread_getname_np
       pthread_setname_np
       pthread_setschedparam
@@ -33,6 +35,9 @@ if(TARGET cpp-core::exec)
   set_tests_properties(cpp-core-exec-tests PROPERTIES TIMEOUT ${_test_timeout})
   add_executable(cpp-core-loop-tests loop_test.cpp)
   target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
+  if(CPP_CORE_EXEC_NATIVE)
+    target_compile_definitions(cpp-core-loop-tests PRIVATE CPP_CORE_TEST_NATIVE=1)
+  endif()
   if(DEFINED CPP_CORE_EXEC_ADDRESS_WAIT)
     target_compile_definitions(
       cpp-core-loop-tests

@@ -1,0 +1,70 @@
+diff --git a/include/glaze/file/file_ops.hpp b/include/glaze/file/file_ops.hpp
+index 5555cf9..068c8fe 100644
+--- a/include/glaze/file/file_ops.hpp
++++ b/include/glaze/file/file_ops.hpp
+@@ -3,9 +3,16 @@
+
+ #pragma once
+
++#include <cstddef>
+ #include <cstdio>
+ #include <filesystem>
+ #include <string>
++#include <utility>
++
++#if defined(_WIN32) || defined(__unix__) || defined(__APPLE__)
++#include <sys/stat.h>
++#include <sys/types.h>
++#endif
+
+ #include "glaze/core/context.hpp"
+
+@@ -18,26 +25,38 @@
+ namespace glz
+ {
+    template <class T>
+-   [[nodiscard]] error_code file_to_buffer(T& buffer, auto* file, const std::string_view path)
++   [[nodiscard]] error_code file_to_buffer(T& buffer, auto* file, const std::string_view /*path*/)
+    {
+       if (!file) {
+          return error_code::file_open_failure;
+       }
+
+-      std::error_code ec{};
+-      const auto n = std::filesystem::file_size(path, ec);
+-      if (ec) {
++      // A rename can make the path refer to a shorter file after fopen. In that
++      // case fread would successfully return just a prefix of the open file.
++#if defined(_WIN32)
++      struct _stat64 info{};
++      const auto fd = ::_fileno(file);
++      const bool valid = fd >= 0 && ::_fstat64(fd, &info) == 0 && (info.st_mode & _S_IFMT) == _S_IFREG;
++      const auto size = info.st_size;
++#elif defined(__unix__) || defined(__APPLE__)
++      struct stat info{};
++      const bool valid = ::fstat(::fileno(file), &info) == 0 && S_ISREG(info.st_mode);
++      const auto size = info.st_size;
++#else
++      // For targets without a descriptor API, preserve the caller's stream position.
++      std::fpos_t pos{};
++      const bool at_end = std::fgetpos(file, &pos) == 0 && std::fseek(file, 0, SEEK_END) == 0;
++      const auto size = at_end ? std::ftell(file) : -1L;
++      const bool valid = size >= 0 && std::fsetpos(file, &pos) == 0;
++#endif
++      if (!valid || !std::in_range<std::size_t>(size)) {
+          std::fclose(file);
+          return error_code::file_open_failure;
+       }
++      const auto n = static_cast<std::size_t>(size);
+       buffer.resize(n);
+
+-      // file_size() and the read below observe the file at two different moments,
+-      // so the file may have changed size in between (e.g. a concurrent atomic
+-      // replace). Trust the bytes actually read from the open handle, not the stat:
+-      // a short read that is not a stream error simply means the file was smaller
+-      // than reported, so keep exactly what was read instead of failing. This keeps
+-      // the common case a single fread with no added cost.
++      // The open file can still shrink in place. Keep the bytes read before EOF.
+       const auto read = std::fread(static_cast<void*>(buffer.data()), 1, n, file);
+       if (read != n) {
+          if (std::ferror(file)) {

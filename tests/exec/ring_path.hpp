@@ -95,15 +95,18 @@ struct named_reader : datagram {
 };
 
 // Takes a new socket each time its own buffer is full, as a caller has to.
-bool fill_reader(char const* path) {
+// Returns how many rings fit, or zero after an error.
+auto fill_reader(char const* path) -> unsigned {
+  unsigned rings = 0;
   for (unsigned sockets = 0; sockets < 1024; ++sockets) {
     datagram sender;
     auto got = bell::delivery::sent;
-    while (got == bell::delivery::sent) got = bell::ring_path(sender.fd, path);
-    if (got == bell::delivery::full) return true;
-    if (got != bell::delivery::not_known) return false;
+    while ((got = bell::ring_path(sender.fd, path)) == bell::delivery::sent)
+      ++rings;
+    if (got == bell::delivery::full) return rings;
+    if (got != bell::delivery::not_known) return 0;
   }
-  return false;
+  return 0;
 }
 
 suite rings_by_path = [] {
@@ -144,7 +147,7 @@ suite rings_by_path = [] {
   "a full named reader already holds a wake"_test = [] {
     folder where;
     named_reader hung(where, "hung"), live(where, "live");
-    expect(fill_reader(hung.path));
+    expect(fill_reader(hung.path) > 0u);
     datagram sender;
     constexpr auto life = 1ULL << 40;
     std::uint64_t first = life | 1, second = life | 2;
@@ -195,6 +198,17 @@ suite rings_by_path = [] {
     datagram replacement;
     writer.entries[0].writer = replacement.fd;
     expect(writer.publish() && flag == life && live.unread() == 1);
+    // A second call with the same list rings only what the first one missed.
+    named_reader done(where, "done");
+    datagram good, fresh;
+    std::uint64_t rung = life | 2;
+    flag = life | 3;
+    writer.entries[0] = {&rung, 1, good.fd, done.path};
+    writer.entries[1] = {&flag, 1, sender.fd, live.path};
+    expect(!writer.publish() && rung == life && flag == (life | 3));
+    writer.entries[1].writer = fresh.fd;
+    expect(writer.publish() && rung == life && flag == life);
+    expect(done.unread() == 1 && live.unread() == 1);
     // The old socket works again as soon as the reader catches up.
     expect(hung.unread() > 0);
     expect(bell::ring_path(sender.fd, live.path) == bell::delivery::sent);
@@ -206,7 +220,7 @@ suite rings_by_path = [] {
       [] {
         folder where;
         named_reader hung(where, "hung");
-        expect(fill_reader(hung.path));
+        expect(fill_reader(hung.path) > 0u);
         datagram sender;
         refuse_unread = true;
         expect(bell::ring_path(sender.fd, hung.path) ==
