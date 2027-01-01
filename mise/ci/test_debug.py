@@ -165,6 +165,18 @@ class SanitizerChecks(unittest.TestCase):
                         else:
                             self.assertEqual(run.returncode, 0, run.stdout)
 
+    def test_mixed_presets_keep_their_sanitizer_options(self):
+        # Exercise the single-parent form in the real presets as well as the fixture.
+        for mixed, parent, required in (
+            ("gcc16-mixed-asan", "gcc16-asan", "ASAN_OPTIONS"),
+            ("p2996-mixed-asan", "p2996-asan", "ASAN_OPTIONS"),
+            ("p2996-mixed-tsan", "p2996-tsan", "TSAN_OPTIONS"),
+        ):
+            with self.subTest(preset=mixed):
+                options = debug.sanitizer_options(mixed)
+                self.assertIn(required, options)
+                self.assertEqual(options, debug.sanitizer_options(parent))
+
     def test_configure_advice_for_manual_flags(self):
         asan = "-fsanitize=address,undefined"
         for sanitizer, cxx, linker, wrong in (
