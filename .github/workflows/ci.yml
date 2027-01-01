@@ -227,8 +227,8 @@ jobs:
             exit 0
           fi
           ftlc --version
-          ftlc -std=c++23 -O0 -Iinclude -c src/automation/cli.cpp -o /tmp/cli.o
-          ftlc -std=c++23 -fsanitize=undefined -O0 -Iinclude -c src/automation/cli.cpp -o /tmp/cli-ubsan.o
+          ftlc -std=c++23 -O0 -I include -c src/automation/cli.cpp -o /tmp/cli.o
+          ftlc -std=c++23 -fsanitize=undefined -O0 -I include -c src/automation/cli.cpp -o /tmp/cli-ubsan.o
 
   ci:
     name: ci
