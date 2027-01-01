@@ -2,8 +2,9 @@
 // These cases check that the library still has them, in the right place. This
 // target compiles loop.cpp and bell.cpp with the header in exec/fences, which
 // reports each fence before it runs. No missed wake is needed to see a fault.
+import com.rsm.exec;
+
 #include <atomic>
-#include <cpp-core/exec.hpp>
 #include <cstdint>
 #include <ut/ut.hpp>
 

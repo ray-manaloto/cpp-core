@@ -250,7 +250,7 @@ Verified on both toolchains (GCC 16.2.0 / libstdc++ and clang-p2996 21.0.0git / 
 | Tool | Verdict | The one thing that decides it |
 |---|---|---|
 | clang-format | **done** - `42d35bb` | the configuration was glaze's and had never been run; it is now derived from the code and the tree is conformed |
-| clang-tidy | **check the non-module translation units only** | clang-tidy cannot consume a module interface unit: the co_compile invocations are unconsumable (llvm#62258), and the module's binary is locked to the clang that built it (llvm#63939) |
+| clang-tidy | **check every project unit, module interfaces included** (corrected 2026-12-31) | the clang-tidy that ships with clang-p2996 reads the modules of a finished clang-p2996 build. A clang-tidy from another build can't (llvm#63939), and CMake's co_compile invocations stay unusable (llvm#62258) |
 | cmake-format | **run it, but the diff is large** | it would rewrite 9 of the 12 CMake files; the same "accept the reformat" decision as clang-format applies |
 | cmake-lint | **run it** | 19 line-length findings, 9 naming findings, one false positive (`RANGE <stop>`) and one missing `COMMENT` |
 | coverage | **GCC 16 + `gcov-16` + a stdlib-only Python gate** | clang's raw profile is v10 and `llvm-profdata` 23.1.5 wants v11; `gcovr` is broken on this machine; `lcov` is absent |

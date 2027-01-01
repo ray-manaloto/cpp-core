@@ -2,7 +2,6 @@ module;
 #include <pthread.h>
 
 #include <cerrno>
-#include <climits>
 #include <cstring>
 #include <functional>
 #include <glaze/core/custom.hpp>
@@ -19,6 +18,8 @@ module;
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <pthread/qos.h>
+
+#include <climits>
 #endif
 
 module com.rsm.threads;
