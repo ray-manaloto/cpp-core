@@ -14,8 +14,8 @@ auto gh_stdout(std::vector<std::string> args) -> std::optional<std::string> {
   if (result.exit_code != 0) {
     return std::nullopt;
   }
-  while (!result.stdout_str.empty() &&
-         (result.stdout_str.back() == '\n' || result.stdout_str.back() == '\r')) {
+  while (!result.stdout_str.empty() && (result.stdout_str.back() == '\n' ||
+                                        result.stdout_str.back() == '\r')) {
     result.stdout_str.pop_back();
   }
   return result.stdout_str;

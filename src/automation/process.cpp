@@ -38,7 +38,8 @@ auto append_read(int fd, std::string& into, bool tee, int tee_fd) -> bool {
     if (tee) {
       ssize_t off = 0;
       while (off < n) {
-        ssize_t w = ::write(tee_fd, buf + off, static_cast<std::size_t>(n - off));
+        ssize_t w =
+            ::write(tee_fd, buf + off, static_cast<std::size_t>(n - off));
         if (w < 0) {
           if (errno == EINTR) {
             continue;
@@ -80,7 +81,9 @@ auto find_in_path(std::string_view exe) -> std::optional<std::string> {
   while (!rest.empty()) {
     auto colon = rest.find(':');
     auto dir = rest.substr(0, colon);
-    std::string candidate = (dir.empty() ? std::string{"."} : std::string{dir}) + "/" + std::string{exe};
+    std::string candidate =
+        (dir.empty() ? std::string{"."} : std::string{dir}) + "/" +
+        std::string{exe};
     if (::access(candidate.c_str(), X_OK) == 0) {
       return candidate;
     }
@@ -203,25 +206,29 @@ auto run(process_spec const& spec) -> process_result {
         break;
       }
       if (out_open && (fds[out_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
-        if (!append_read(out_pipe[0], result.stdout_str, spec.tee_stdio, STDOUT_FILENO) &&
+        if (!append_read(out_pipe[0], result.stdout_str, spec.tee_stdio,
+                         STDOUT_FILENO) &&
             (fds[out_idx].revents & (POLLHUP | POLLERR))) {
           close_fd(out_pipe[0]);
           out_open = false;
         } else if (fds[out_idx].revents & POLLHUP) {
           // drain remaining
-          while (append_read(out_pipe[0], result.stdout_str, spec.tee_stdio, STDOUT_FILENO)) {
+          while (append_read(out_pipe[0], result.stdout_str, spec.tee_stdio,
+                             STDOUT_FILENO)) {
           }
           close_fd(out_pipe[0]);
           out_open = false;
         }
       }
       if (err_open && (fds[err_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
-        if (!append_read(err_pipe[0], result.stderr_str, spec.tee_stdio, STDERR_FILENO) &&
+        if (!append_read(err_pipe[0], result.stderr_str, spec.tee_stdio,
+                         STDERR_FILENO) &&
             (fds[err_idx].revents & (POLLHUP | POLLERR))) {
           close_fd(err_pipe[0]);
           err_open = false;
         } else if (fds[err_idx].revents & POLLHUP) {
-          while (append_read(err_pipe[0], result.stderr_str, spec.tee_stdio, STDERR_FILENO)) {
+          while (append_read(err_pipe[0], result.stderr_str, spec.tee_stdio,
+                             STDERR_FILENO)) {
           }
           close_fd(err_pipe[0]);
           err_open = false;

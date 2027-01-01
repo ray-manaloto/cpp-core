@@ -6,10 +6,12 @@ namespace cpp_core::automation {
 namespace {
 
 auto trim(std::string_view text) -> std::string_view {
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
+  while (!text.empty() &&
+         std::isspace(static_cast<unsigned char>(text.front()))) {
     text.remove_prefix(1);
   }
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
+  while (!text.empty() &&
+         std::isspace(static_cast<unsigned char>(text.back()))) {
     text.remove_suffix(1);
   }
   return text;
@@ -24,8 +26,9 @@ auto unquote(std::string_view text) -> std::optional<std::string> {
   if (text == "true" || text == "false") {
     return std::string{text};
   }
-  if (!text.empty() && (std::isdigit(static_cast<unsigned char>(text.front())) || text.front() == '-' ||
-                        text.front() == '+')) {
+  if (!text.empty() &&
+      (std::isdigit(static_cast<unsigned char>(text.front())) ||
+       text.front() == '-' || text.front() == '+')) {
     return std::string{text};
   }
   return std::nullopt;
@@ -39,7 +42,8 @@ auto parse_toml(std::string_view text) -> std::optional<toml_document> {
   while (!text.empty()) {
     auto nl = text.find('\n');
     auto line = trim(nl == std::string_view::npos ? text : text.substr(0, nl));
-    text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+    text =
+        nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
     if (line.empty() || line.front() == '#') {
       continue;
     }
@@ -59,13 +63,15 @@ auto parse_toml(std::string_view text) -> std::optional<toml_document> {
     if (key.empty() || !value) {
       return std::nullopt;
     }
-    std::string dotted = table.empty() ? std::string{key} : table + "." + std::string{key};
+    std::string dotted =
+        table.empty() ? std::string{key} : table + "." + std::string{key};
     doc.values[dotted] = *value;
   }
   return doc;
 }
 
-auto toml_get(toml_document const& doc, std::string_view key) -> std::optional<std::string> {
+auto toml_get(toml_document const& doc, std::string_view key)
+    -> std::optional<std::string> {
   auto it = doc.values.find(std::string{key});
   if (it == doc.values.end()) {
     return std::nullopt;

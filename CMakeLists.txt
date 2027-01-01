@@ -69,7 +69,8 @@ set(_targets ${CPP_CORE_COMPONENTS})
 list(TRANSFORM _targets PREPEND "cpp-core-")
 if("automation" IN_LIST CPP_CORE_COMPONENTS)
   install(
-    TARGETS cpp-core-automation
+    TARGETS
+      cpp-core-automation
       cpp-core-host-check
       cpp-core-link-private-patterns
       cpp-core-retry-download
@@ -78,20 +79,17 @@ if("automation" IN_LIST CPP_CORE_COMPONENTS)
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   )
-  install(
-    DIRECTORY include/cpp-core/automation
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cpp-core"
-  )
+  install(DIRECTORY include/cpp-core/automation DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cpp-core")
   list(REMOVE_ITEM _targets cpp-core-automation)
 endif()
 if(_targets)
-install(
-  TARGETS ${_targets}
-  EXPORT CoreTargets
-  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-  FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/cpp-core/modules"
-  CXX_MODULES_BMI DESTINATION "${CMAKE_INSTALL_LIBDIR}/cpp-core/bmi/$<CONFIG>"
-)
+  install(
+    TARGETS ${_targets}
+    EXPORT CoreTargets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/cpp-core/modules"
+    CXX_MODULES_BMI DESTINATION "${CMAKE_INSTALL_LIBDIR}/cpp-core/bmi/$<CONFIG>"
+  )
 endif()
 
 install(

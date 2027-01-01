@@ -10,6 +10,7 @@
 namespace cpp_core::automation {
 
 [[nodiscard]] auto gh(std::vector<std::string> args) -> process_result;
-[[nodiscard]] auto gh_stdout(std::vector<std::string> args) -> std::optional<std::string>;
+[[nodiscard]] auto gh_stdout(std::vector<std::string> args)
+    -> std::optional<std::string>;
 
 }  // namespace cpp_core::automation

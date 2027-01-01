@@ -7,7 +7,8 @@ namespace cpp_core::automation {
 namespace fs = std::filesystem;
 
 auto home_dir() -> std::optional<fs::path> {
-  if (char const* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
+  if (char const* home = std::getenv("HOME");
+      home != nullptr && home[0] != '\0') {
     return fs::path{home};
   }
   return std::nullopt;

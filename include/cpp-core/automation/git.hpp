@@ -9,8 +9,10 @@
 
 namespace cpp_core::automation {
 
-[[nodiscard]] auto git(std::string_view repo, std::vector<std::string> args) -> process_result;
-[[nodiscard]] auto git_stdout(std::string_view repo, std::vector<std::string> args)
+[[nodiscard]] auto git(std::string_view repo, std::vector<std::string> args)
+    -> process_result;
+[[nodiscard]] auto git_stdout(std::string_view repo,
+                              std::vector<std::string> args)
     -> std::optional<std::string>;
 
 }  // namespace cpp_core::automation

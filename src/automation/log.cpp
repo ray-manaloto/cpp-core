@@ -11,7 +11,8 @@ void log(log_level level, std::string_view message) {
   } else if (level == log_level::error) {
     tag = "error";
   }
-  std::fprintf(stderr, "%s: %.*s\n", tag, static_cast<int>(message.size()), message.data());
+  std::fprintf(stderr, "%s: %.*s\n", tag, static_cast<int>(message.size()),
+               message.data());
 }
 
 }  // namespace cpp_core::automation

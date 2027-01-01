@@ -1,14 +1,15 @@
 // C++ conversion of dotfiles-v2 tasks/lib/link-private-patterns.sh
-// Link ~/.config/agents/private-patterns.txt to <agent-secrets dir>/private-patterns.
-
-#include "cpp-core/automation/cli.hpp"
-#include "cpp-core/automation/fs.hpp"
+// Link ~/.config/agents/private-patterns.txt to <agent-secrets
+// dir>/private-patterns.
 
 #include <sys/stat.h>
 
 #include <cstdio>
-#include <filesystem>
+#include <filesystem>  // NOLINT(build/c++17)
 #include <string>
+
+#include "cpp-core/automation/cli.hpp"
+#include "cpp-core/automation/fs.hpp"
 
 int main(int argc, char** argv) {
   auto args = cpp_core::automation::parse_cli(argc, argv);
@@ -33,7 +34,8 @@ int main(int argc, char** argv) {
     }
   } else if (cpp_core::automation::exists(dst)) {
     std::fprintf(stderr,
-                 "agent-secrets: keeping the regular file ~/.config/agents/private-patterns.txt "
+                 "agent-secrets: keeping the regular file "
+                 "~/.config/agents/private-patterns.txt "
                  "(not a link to %s)\n",
                  src.string().c_str());
     return 0;

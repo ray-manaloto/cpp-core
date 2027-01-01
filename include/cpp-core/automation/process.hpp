@@ -16,7 +16,8 @@ struct process_spec {
   std::vector<std::string> unset_env;
   bool inherit_stdio = false;
   bool merge_stderr_to_stdout = false;
-  bool tee_stdio = false;  // copy child stdout/stderr to the parent while capturing
+  bool tee_stdio =
+      false;  // copy child stdout/stderr to the parent while capturing
   std::optional<std::chrono::milliseconds> timeout;
 };
 
@@ -32,6 +33,7 @@ struct process_result {
 // Replace this process with argv, like POSIX exec. Does not return on success.
 [[noreturn]] void exec_or_exit(std::vector<std::string> const& argv);
 
-[[nodiscard]] auto find_in_path(std::string_view exe) -> std::optional<std::string>;
+[[nodiscard]] auto find_in_path(std::string_view exe)
+    -> std::optional<std::string>;
 
 }  // namespace cpp_core::automation

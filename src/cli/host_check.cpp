@@ -1,12 +1,12 @@
 // C++ conversion of dotfiles-v2 tasks/py/host_check.sh
 // Run a live-host doctor check, or report SKIP when DOTFILES_DOCTOR_SCOPE=repo.
 
-#include "cpp-core/automation/cli.hpp"
-#include "cpp-core/automation/process.hpp"
-
 #include <cstdio>
 #include <string>
 #include <vector>
+
+#include "cpp-core/automation/cli.hpp"
+#include "cpp-core/automation/process.hpp"
 
 int main(int argc, char** argv) {
   auto args = cpp_core::automation::parse_cli(argc, argv);
