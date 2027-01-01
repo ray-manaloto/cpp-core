@@ -1,5 +1,6 @@
 """Decisions made from compiler and test evidence, using synthetic inputs."""
 
+import json
 import shlex
 import subprocess
 import tempfile
@@ -144,7 +145,13 @@ class Evidence(unittest.TestCase):
                     debug.check_cache(root, {}, compiler)
 
     def test_refuse_presets_without_a_supported_package(self):
-        for preset in ("gcc16-tsan", "p2996-rtsan", "clang23-debug", "p2996"):
+        for preset in (
+            "gcc16-tsan",
+            "gcc16-mixed-tsan",
+            "p2996-rtsan",
+            "clang23-debug",
+            "p2996",
+        ):
             with (
                 self.subTest(preset),
                 self.assertRaisesRegex(ValueError, f"unsupported preset {preset}"),
@@ -185,10 +192,33 @@ class Evidence(unittest.TestCase):
             toolchain = root / "scripts/buildsystems/vcpkg.cmake"
             toolchain.parent.mkdir(parents=True)
             toolchain.touch()
+            shared = {"UT_RUN": "", "LSAN_OPTIONS": "suppressions=${sourceDir}/known"}
+            asan = {"ASAN_OPTIONS": "detect_leaks=0"}
+            (root / "cmake/presets").mkdir(parents=True)
+            for file, tests in {
+                "cmake/presets/cpp-core.json": [
+                    {
+                        "name": "checks",
+                        "environment": shared | {"ASAN_OPTIONS": "base"},
+                    },
+                    {"name": "gcc16-debug"},
+                    {"name": "gcc16-asan", "inherits": "checks", "environment": asan},
+                ],
+                "CMakePresets.json": [
+                    {"name": "gcc16-address-debug", "inherits": "gcc16-debug"},
+                    {"name": "gcc16-mixed-asan", "inherits": ["gcc16-asan", "checks"]},
+                ],
+            }.items():
+                (root / file).write_text(json.dumps({"testPresets": tests}))
+            suppressions = {"LSAN_OPTIONS": f"suppressions={root}/known"}
+            # These must not reach the cases that run outside CTest.
+            shell = dict.fromkeys(("ASAN_OPTIONS", "TSAN_OPTIONS"), "from the shell")
             compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
-            for preset, option in (
-                ("gcc16-address-debug", "ON"),
-                ("gcc16-exec-debug", None),
+            for preset, option, sanitizer in (
+                ("gcc16-address-debug", "ON", {}),
+                ("gcc16-mixed-asan", "ON", asan | suppressions),
+                ("gcc16-mixed-debug", None, None),
+                ("gcc16-exec-debug", None, None),
             ):
                 with (
                     self.subTest(preset=preset),
@@ -196,7 +226,7 @@ class Evidence(unittest.TestCase):
                     patch.object(debug, "installed", return_value=root),
                     patch.object(debug, "gcc", return_value=compiler),
                     patch.object(debug, "executable", side_effect=Path),
-                    patch.dict(debug.os.environ, {"UT_RUN": "no such test"}),
+                    patch.dict(debug.os.environ, shell | {"UT_RUN": "no such test"}),
                     patch.object(debug, "workflow") as workflow,
                     patch.object(debug, "check_cache") as cache,
                     patch.object(debug, "check_named") as named,
@@ -211,6 +241,12 @@ class Evidence(unittest.TestCase):
                 expected = cache.call_args.args[1]
                 self.assertEqual(expected.get("CPP_CORE_EXEC_ADDRESS_WAIT"), option)
                 self.assertEqual(named.called, option == "ON")
+                if named.called:
+                    seen = named.call_args.args[2]
+                    options = {
+                        k: v for k, v in seen.items() if k.endswith("SAN_OPTIONS")
+                    }
+                    self.assertEqual(options, sanitizer)
 
     def test_wrong_pin_is_rejected_before_running_either_driver(self):
         row = '[{"requested_version":"21.1","version":"21.10","active":true,"installed":true}]'

@@ -56,9 +56,9 @@
       "CMakePresets.json:2",
       "CMakePresets.json:4-8",
       "cmake/cpp-core-check.cmake:12-44",
-      "cmake/cpp-core-check.cmake:47-49",
-      "cmake/cpp-core-check.cmake:47-49",
-      "cmake/cpp-core-check.cmake:47-49",
+      "cmake/cpp-core-check.cmake:74-76",
+      "cmake/cpp-core-check.cmake:74-76",
+      "cmake/cpp-core-check.cmake:74-76",
       "cmake/dev-mode.cmake:7",
       "cmake/presets/cpp-core.json:2",
       "cmake/toolchains/cpp-core.cmake:205-209",
@@ -151,7 +151,7 @@
       "modules/logging/logging.cppm:98"
     ],
     "decisions.md": [
-      "cmake/cpp-core-check.cmake:47-49",
+      "cmake/cpp-core-check.cmake:74-76",
       "modules/logging/logging.cppm:98",
       "modules/logging/logging.cppm:98",
       "src/main.cpp:15"
@@ -165,7 +165,7 @@
       "cmake/cpp-core-check.cmake:32-34",
       "cmake/cpp-core-check.cmake:32-35",
       "cmake/cpp-core-check.cmake:32-35",
-      "cmake/cpp-core-check.cmake:47-49",
+      "cmake/cpp-core-check.cmake:74-76",
       "cmake/toolchains/cpp-core.cmake:141-159",
       "cmake/toolchains/cpp-core.cmake:57",
       "cmake/toolchains/cpp-core.cmake:66",
@@ -242,8 +242,8 @@
       "src/logging/quill_logger.cpp:86-95",
       "src/logging/quill_logger.cpp:99-103",
       "src/main.cpp:15",
-      "tests/CMakeLists.txt:206",
-      "tests/CMakeLists.txt:206",
+      "tests/CMakeLists.txt:208",
+      "tests/CMakeLists.txt:208",
       "tests/logging_test.cpp:136-148",
       "tests/logging_test.cpp:159-165",
       "tests/logging_test.cpp:36-55",
@@ -438,8 +438,8 @@
       "cmake/cpp-core-check.cmake:14",
       "cmake/cpp-core-check.cmake:22-27",
       "cmake/cpp-core-check.cmake:42-43",
-      "cmake/cpp-core-check.cmake:47",
       "cmake/cpp-core-check.cmake:50-54",
+      "cmake/cpp-core-check.cmake:74",
       "cmake/iwyu.cmake:69",
       "cmake/iwyu.cmake:70",
       "cmake/iwyu.cmake:76",
@@ -536,14 +536,14 @@
       "42": "sha256:783fde26d1bdebc3f92f1d1b043ef41e00571610fb35270fb04ebec85d2af22d",
       "43": "sha256:ba5ec51d07a4ac0e951608704431d59a02b21a4e951acc10505a8dc407c501ee",
       "44": "sha256:158749ddae9162a5a232f252bb5b9233a940eb99bbb2d076017869285c522d37",
-      "47": "sha256:f8ffe985b0a108f0cec55fe43cac5e25a5e6a5e740270fdef7c99749ed701be8",
-      "48": "sha256:5951d9d28ba5f88c2c5ef818c5c57b0144f125ab94b98e1c5f6e4e017b958a35",
-      "49": "sha256:062b79a2daec44ed93b16ba3ac1a916e3d83e24e27dcfc04a8faa5b97ad7a38c",
-      "50": "sha256:389e9f00b2999ee624135e37e5b8b6a3c08a7e9c3344ced8beeb4fed3961e6d7",
-      "51": "sha256:8c2e4a035f5f3d218f87211a0ba367ef05fc2242510559807ef03969dd091b32",
-      "52": "sha256:4c2889269531a4838d00d485a62a887a9d2e9db4d8230f7e47fe3b8e55e40ab0",
-      "53": "sha256:7deb5c610fce611ce14a18c0e8dcc67392b09ff908259d89fc7e3f737492c34a",
-      "54": "sha256:ba5ec51d07a4ac0e951608704431d59a02b21a4e951acc10505a8dc407c501ee"
+      "50": "sha256:1ea0cd04500af1bb1fc048c5a5a49dd9f1d6e46ff69bac63133a75e3207a69f9",
+      "51": "sha256:1818d61b7e18e02fa03eb320f5341ba1889c39d3c12296b778099eb7e4909d09",
+      "52": "sha256:c6e00b55c66eb4a2243ecdd3acb6318cb78e8711d365a7ba23115402f33a3d60",
+      "53": "sha256:223a3aeabc2b5c721ce043e833a5bd6f626b19bee96ab2ed4c8bb86e0d233cff",
+      "54": "sha256:861b25887fb22b1aa085222e1b22a18c50b052af70b973bbd64bc87ae7e9b29b",
+      "74": "sha256:f8ffe985b0a108f0cec55fe43cac5e25a5e6a5e740270fdef7c99749ed701be8",
+      "75": "sha256:5951d9d28ba5f88c2c5ef818c5c57b0144f125ab94b98e1c5f6e4e017b958a35",
+      "76": "sha256:062b79a2daec44ed93b16ba3ac1a916e3d83e24e27dcfc04a8faa5b97ad7a38c"
     },
     "cmake/dev-mode.cmake": {
       "7": "sha256:ab47fac5e57ad981576b307278f1d18040e96ceb2c2d1ca40bbbb2d18e135cec"
@@ -1736,7 +1736,7 @@
       "33": "sha256:8272ed1830958a1b1dfd3eff239b5cdbc44ff11f4eac86b30172fb670db98c75"
     },
     "tests/CMakeLists.txt": {
-      "206": "sha256:ae42a9eab5274c7acd48b6924b614ce326ae2456e5548381bdcebe8c60dc1965"
+      "208": "sha256:ae42a9eab5274c7acd48b6924b614ce326ae2456e5548381bdcebe8c60dc1965"
     },
     "tests/logging_test.cpp": {
       "9": "sha256:f0cb980bacecb30ea3cd1f80af5d0a59c33f294d428d3256f28f3b3d5384c61f",

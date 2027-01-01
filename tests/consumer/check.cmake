@@ -21,6 +21,9 @@ set(
   p2996-address-debug
   gcc16-mixed-debug
   p2996-mixed-debug
+  gcc16-mixed-asan
+  p2996-mixed-asan
+  p2996-mixed-tsan
 )
 if(NOT DEFINED CPP_CORE_PRESET OR NOT CPP_CORE_PRESET IN_LIST _allowed_presets)
   message(
@@ -43,13 +46,14 @@ if(NOT EXISTS "${_cache_file}")
   )
 endif()
 
-# Run the consumers with the sanitizer options of the preset's own tests.
+# Run the consumers with the sanitizer options of the preset's own tests. A mixed preset inherits them.
+string(REPLACE "-mixed-" "-" _options_preset "${CPP_CORE_PRESET}")
 file(READ "${_repo_root}/cmake/presets/cpp-core.json" _presets)
 string(JSON _count LENGTH "${_presets}" testPresets)
 math(EXPR _last "${_count} - 1")
 foreach(_i RANGE ${_last})
   string(JSON _name GET "${_presets}" testPresets ${_i} name)
-  if(NOT _name STREQUAL CPP_CORE_PRESET)
+  if(NOT _name STREQUAL _options_preset)
     continue()
   endif()
   string(JSON _count ERROR_VARIABLE _none LENGTH "${_presets}" testPresets ${_i} environment)
@@ -104,6 +108,7 @@ _read_cache_var(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
 _read_cache_var(_build_type CMAKE_BUILD_TYPE)
 _read_cache_var(_configured_components CPP_CORE_COMPONENTS)
 _read_cache_var(_address_wait CPP_CORE_EXEC_ADDRESS_WAIT)
+_read_cache_var(_sanitizer CPP_CORE_SANITIZER)
 _read_cache_var(_native CPP_CORE_EXEC_NATIVE)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
@@ -423,6 +428,8 @@ set(
 if(_component STREQUAL "exec")
   # The installed suite compares this with what the moved archive can do.
   list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_ADDRESS_WAIT=${_address_wait}")
+  # Its allocation monitor needs the shared runtime of ThreadSanitizer.
+  list(APPEND _base_cmake_args "-DCPP_CORE_SANITIZER=${_sanitizer}")
   # It leaves out a case that the native loop does not pass on macOS.
   list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_NATIVE=${_native}")
 endif()
@@ -436,12 +443,14 @@ if(NOT "${_osx_sysroot}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_OSX_SYSROOT=${_osx_sysroot}")
 endif()
 
-# Strip inherited producer and package search env overrides inside consumer subprocesses.
+# Strip inherited producer and package search env overrides inside consumer subprocesses, and the
+# test filter, which would leave out cases.
 set(
   _clean_env
   "${CMAKE_COMMAND}"
   -E
   env
+  --unset=UT_RUN
   --unset=CMAKE_PROJECT_INCLUDE
   --unset=CMAKE_TOOLCHAIN_FILE
   --unset=VCPKG_ROOT

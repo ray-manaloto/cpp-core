@@ -93,6 +93,13 @@ toolchain and triplet in its cache; configure it again once with `cmake --fresh 
 | GCC 16.2 (`-freflection`) | `gcc16-debug` | `gcc16-release` | `gcc16-asan` | none on macOS | none | none |
 | clang-p2996 (libc++, reflection) | `p2996-debug` | `p2996-release` | `p2996-asan` | `p2996-tsan` | `p2996-rtsan` | `p2996-iwyu` |
 
+The presets in the table build `logging`. `gcc16-mixed-asan`, `p2996-mixed-asan` and
+`p2996-mixed-tsan` build and test `logging`, `exec` with shared address waits, and `threads` with the
+same sanitizers.
+Every `asan` preset includes UndefinedBehaviorSanitizer. Only those of clang-p2996 check for leaks.
+In test cases that run in a forked child, leaks are only found in the wake tests, and only on Linux.
+Configuring stops if the build directory was first configured with another sanitizer. Use `--fresh` then.
+
 Run `cmake --workflow --preset p2996-rtsan` with the fork's RealtimeSanitizer runtime.
 It instruments project code and reuses the regular p2996 dependency triplet. The test
 initializes the logger before checking a log-level read inside a nonblocking function.
@@ -150,6 +157,7 @@ tracks the affected units and reproduction steps.
 After building a debug, release, asan or tsan preset, run `mise run audit:package <preset>`.
 It installs the build, moves the installation and builds an outside project against it.
 CI does this for all of these presets with both compilers (tsan with clang-p2996 only).
+The command also takes the mixed asan and tsan presets, which CI does not run yet.
 
 Use the compiler family and the C++ library that built the package: GCC with libstdc++, or
 Clang with libc++. If Clang uses libstdc++ by default, put `-stdlib=libc++` in `CMAKE_CXX_FLAGS`.

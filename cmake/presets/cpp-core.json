@@ -220,6 +220,8 @@
     {
       "name": "checks",
       "hidden": true,
+      "$comment": "An inherited UT_RUN would leave out test cases, and a program without any still passes. A test that sets its own filter keeps it.",
+      "environment": { "UT_RUN": "" },
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error" }
     },

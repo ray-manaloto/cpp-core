@@ -110,7 +110,10 @@ if(_component STREQUAL "exec")
     _add_consumer(installed-both installed_both.cpp cpp-core::logging cpp-core::exec)
     set_tests_properties(
       installed-both
-      PROPERTIES PASS_REGULAR_EXPRESSION "installed components work together: calls=1"
+      PROPERTIES
+        PASS_REGULAR_EXPRESSION "installed components work together: calls=1"
+        # CTest ignores the exit code here, so a report after that line would go unnoticed.
+        FAIL_REGULAR_EXPRESSION "(WARNING|ERROR|SUMMARY): [A-Za-z]+Sanitizer|runtime error:"
     )
   endif()
 endif()
