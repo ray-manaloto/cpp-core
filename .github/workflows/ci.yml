@@ -63,7 +63,8 @@ jobs:
               # hk.pkl imports only hk builtins and a remote helper pinned in hk.pkl.
               case "$path" in
                 *.md) continue ;;
-                hk.pkl|.github/ci/mise.toml|.github/ci/mise.lock|pyproject.toml|uv.lock) fix_smoke=true ;;
+                hk.pkl|mise/hk/tasks.toml|.github/workflows/ci.yml) fix_smoke=true ;;
+                .github/ci/mise.toml|.github/ci/mise.lock|pyproject.toml|uv.lock) fix_smoke=true ;;
               esac
               full=true
             done <<< "$paths"
