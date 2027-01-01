@@ -38,6 +38,20 @@ When updating the baseline, try the registry port first. Remove each patch once
 compilers. Check that repeated registration failures leave room for a valid socket
 without allocating and that a child's signal cannot satisfy the parent's wait.
 
+## Glaze
+
+The `glaze` overlay keeps [the registry's 9.1.0 recipe](https://github.com/microsoft/vcpkg/tree/245d37306671ea67d8f313081a81aae8079f8916/ports/glaze),
+including its Asio patch. Glaze opens a file and then looks up its size by path.
+If a shorter file replaces the path in between, the reader can return a prefix
+of the open file as a successful read. That can make a valid thread profile
+fail to load with `bad_json` ([#153](https://github.com/ray-manaloto/cpp-core/issues/153)).
+`read-open-file.patch` takes the size from the open file instead.
+
+When updating the baseline, try the registry port without the overlay. Remove
+the overlay when [the thread test](../tests/threads_test.cpp) sees the complete
+old profile on the first load and the shorter replacement on the next load
+with both compilers.
+
 ## stdexec
 
 The [registry recipe](https://github.com/microsoft/vcpkg/tree/245d37306671ea67d8f313081a81aae8079f8916/ports/stdexec)

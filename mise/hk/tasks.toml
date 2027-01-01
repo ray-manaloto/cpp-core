@@ -61,7 +61,7 @@ run = "hk util format-diff --all --"
 # `hk check` never execute) fails here instead of in someone's pre-commit.
 [hk_fix_smoke]
 alias = "hk:fix-smoke"
-description = "Run hk fix --all on a scratch worktree of HEAD and show what it would change"
+description = "Check that hk fix --all succeeds and leaves a scratch worktree of HEAD clean"
 run = """
 set -eu
 made=$(mktemp -d) || { echo "hk:fix-smoke: mktemp failed" >&2; exit 1; }
@@ -81,8 +81,13 @@ trap 'git worktree remove --force "$dir" >/dev/null 2>&1 || true; rm -rf "$dir"'
 git worktree add --quiet --detach "$dir" HEAD
 # paranoid mode trusts file by file; trust the whole scratch tree (its resolved path) instead.
 export MISE_TRUSTED_CONFIG_PATHS="$dir:$dir/.github/ci"
-(cd "$dir" && unset VIRTUAL_ENV && uv sync --locked --quiet && hk fix --all --skip-step check-clean-workspace)
-git -C "$dir" status --short
+(
+  cd "$dir"
+  unset VIRTUAL_ENV
+  uv sync --locked --quiet
+  hk fix --all
+  hk check --all --step check-clean-workspace
+)
 """
 
 [docs_commands]
