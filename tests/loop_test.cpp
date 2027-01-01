@@ -27,6 +27,7 @@ import com.rsm.exec;
 #include <ut/ut.hpp>
 #include <utility>
 #ifdef __APPLE__
+#include <mach/mach.h>
 #include <sys/event.h>
 #elif defined(__linux__)
 #include <sys/epoll.h>
@@ -353,6 +354,23 @@ struct pending {
 
 long long tick{};
 auto now() noexcept -> long long { return tick; }
+
+// Linux counts here how often this thread gave up its processor. macOS counts
+// every switch of the process.
+auto switches() -> long long {
+#ifdef __APPLE__
+  task_events_info events{};
+  mach_msg_type_number_t size = TASK_EVENTS_INFO_COUNT;
+  expect(::task_info(mach_task_self(), TASK_EVENTS_INFO,
+                     reinterpret_cast<task_info_t>(&events),
+                     &size) == KERN_SUCCESS);
+  return events.csw;
+#else
+  rusage usage{};
+  expect(::getrusage(RUSAGE_THREAD, &usage) == 0);
+  return usage.ru_nvcsw;
+#endif
+}
 
 suite loop_tests = [] {
   "the allocation monitor observes a real heap request"_test = [] {
@@ -1119,6 +1137,23 @@ suite loop_tests = [] {
     count_allocations = false;
     std::free(memory);
     expect(heap_requests == 1u);
+  };
+#endif
+
+#ifndef CPP_CORE_TEST_IDLE_POLL_SLEEPS
+  "an idle poll does not put its thread to sleep"_test = [] {
+    pair sockets;
+    loop reactor({.handles = 1, .timers = 1});
+    auto const h = reactor.add(sockets.fd[0]);
+    pending quiet(reactor.read(h.key));
+    expect(reactor.poll() == error::none);
+    auto const before = switches();
+    for (int i = 0; i < 1000; ++i) expect(reactor.poll() == error::none);
+    auto const slept = switches() - before;
+    // One switch per call if the kernel sleeps. A busy machine adds a few.
+    expect(slept < 100) << slept;
+    expect(!quiet.out.calls);
+    reactor.close();
   };
 #endif
 
