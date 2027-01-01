@@ -255,9 +255,14 @@ class loop {
   [[nodiscard]] auto end(follower key) noexcept -> error;
   // Borrow the local send end until replacement or close. Only the loop
   // drains the receive end, and it closes handles that arrive with a ring.
-  // Supply a connected local stream socket.
-  // Successful replacement takes ownership of it and wakes existing waits
-  // once. The new sender belongs to the caller.
+  // Supply a connected local stream socket, or a local datagram socket that
+  // is bound to a path and has no peer. Senders reach the second kind with
+  // bell::ring_path, and the end of one sender does not end the bell.
+  // Successful replacement takes ownership of the socket and wakes existing
+  // waits once. The new sender belongs to the caller. So does the path: the
+  // loop never creates, replaces or removes it. Anyone who may write to it can
+  // ring, so give its folder the right permissions.
+  // writer() returns -1 after a replacement.
   [[nodiscard]] auto writer() const noexcept -> int;
   [[nodiscard]] auto replace_bell(int receive_end) noexcept -> error;
 
@@ -320,6 +325,11 @@ using lookup = target (*)(void* list, unsigned index) noexcept;
 // Return {} for an unused place. Keep each pair alive through the call.
 // Advance the caller's confirmed counter only on success. On failure,
 // arrange another wake for all readers through the fallback path.
+// false does not say which target failed or why. ring_path tells it for one.
+// Another call with the same list is safe: a target that was rung has a
+// cleared flag and is skipped, unless its reader has started a new wait.
+// Targets with a path need a new sending socket for that call. The full buffer
+// of the old one would give the same answer.
 [[nodiscard]] auto notify_all(void* list, unsigned capacity, lookup read,
                               unsigned retries = 3) noexcept -> bool;
 

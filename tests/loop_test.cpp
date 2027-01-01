@@ -1698,6 +1698,7 @@ suite loop_tests = [] {
 #include "exec/notifications.hpp"
 #include "exec/protocol.hpp"
 #include "exec/ring_path.hpp"
+#include "exec/ring_path_loop.hpp"
 #include "exec/wakes.hpp"
 
 int main() {}
