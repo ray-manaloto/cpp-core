@@ -425,10 +425,10 @@ and CI prints both counts for each compiler.
 | `tests/exec/address.hpp:188-195` | Writer loss | The reader wakes after the first publisher pauses or exits. |
 | `tests/exec/wakes.hpp:1-105` | Sleeping reader | The notice waits until the kernel shows the reader blocked. Linux names the call. macOS compares processor time between samples. Each case runs in a child with an alarm, so a lost wake fails the check without a hang. |
 | `tests/exec/wakes.hpp:106-239` | Wakes of a sleeping owner | A finished job, a stop, a bell, a signal and a child exit each wake the owner in the loop. A finished job also releases `close()`, and a new job wakes the helper. |
-| `tests/exec/clock_test.cpp:1-107` | Timers and the wall clock | A planted fault makes both standard clocks follow a wall clock that jumps an hour. Neither timer may end late or early, with either engine. The first case proves that the jump arrives. No system clock changes. |
+| `tests/exec/clock_test.cpp:1-108` | Timers and the wall clock | A planted fault makes both standard clocks follow a wall clock that jumps an hour. Neither timer may end late or early, with either engine. The first case proves that the jump arrives. No system clock changes. |
 | `tests/exec/wall_clock.cpp:1-36` | Real library clocks on macOS | A linked library replaces two system functions for one test process, so the same cases also run against the unmodified standard library. |
 | `tests/exec/fences/atomic:1-8` | Fence report | One test target finds this header before the standard one. Each fence reports its order and still runs. |
-| `tests/fence_test.cpp:1-81` | Position of both fences | The library's own files are compiled again. A full fence must see the armed flag before the second look, and must precede the publisher's first lookup. |
+| `tests/fence_test.cpp:1-82` | Position of both fences | The library's own files are compiled again. A full fence must see the armed flag before the second look, and must precede the publisher's first lookup. |
 
 ### 11.4 `tests/realtime.cpp` - the nonblocking log-level read
 

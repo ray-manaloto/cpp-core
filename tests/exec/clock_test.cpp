@@ -1,9 +1,10 @@
 // A change of the wall clock must not move the loop's timers. GCC 16.2 returns
 // the wall clock from steady_clock on macOS. These cases change no system
 // clock: only this process sees the jump. They poll, so a fault cannot hang.
+import com.rsm.exec;
+
 #include <atomic>
 #include <chrono>
-#include <cpp-core/exec.hpp>
 #include <cstdlib>
 #include <thread>
 #include <ut/ut.hpp>
