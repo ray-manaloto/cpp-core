@@ -286,17 +286,32 @@ class loop {
 
 namespace bell {
 
-enum class delivery { sent, full, failed };
+enum class delivery { sent, full, failed, not_known };
 
-// The caller owns a connected local stream writer and keeps its flags stable
-// through each call. On macOS a writer without O_NONBLOCK returns failed.
-// A full socket already holds a wake. Only interruptions are retried.
+// The caller owns a connected local stream or datagram writer and keeps its
+// flags stable through each call. On macOS a writer without O_NONBLOCK returns
+// failed. A full socket already holds a wake. Only interruptions are retried.
+// Never connect a datagram writer to another reader: rings that the old one
+// has not read still count against the new one. On macOS a lack of memory can
+// also look like a full datagram reader. The safety check covers that.
 [[nodiscard]] auto ring(int writer, unsigned retries = 3) noexcept -> delivery;
+
+// Ring the datagram socket bound to path. One unconnected local datagram
+// sender serves any number of readers, from one thread at a time. A socket of
+// another kind can ring its own peer instead and still return sent.
+// full comes from this reader, which then holds a wake. not_known says nothing
+// about this reader: the sender's own buffer is full of rings nobody has read,
+// or its size could not be read. One reader that hangs can cause that for all
+// of them, for as long as it hangs. Ring again through a new socket.
+// A removed path fails even while its reader lives.
+[[nodiscard]] auto ring_path(int sender, char const* path,
+                             unsigned retries = 3) noexcept -> delivery;
 
 struct target {
   detail::flag_word* flag{};
   unsigned life{};  // The high 24 bits of the flag, shifted down.
   int writer{-1};
+  char const* path{};  // If set, writer is the sender for ring_path.
 };
 using lookup = target (*)(void* list, unsigned index) noexcept;
 
