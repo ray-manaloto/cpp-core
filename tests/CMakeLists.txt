@@ -94,6 +94,8 @@ if(TARGET cpp-core::exec)
     PROPERTIES
       ENVIRONMENT "UT_RUN=[${_wakes}]"
       PASS_REGULAR_EXPRESSION "tests: ${_count} [(]${_count} passed, 0 failed"
+      # CTest ignores the exit code here, so a report after that line would go unnoticed.
+      FAIL_REGULAR_EXPRESSION "(WARNING|ERROR|SUMMARY): [A-Za-z]+Sanitizer|runtime error:"
       TIMEOUT 40
   )
 

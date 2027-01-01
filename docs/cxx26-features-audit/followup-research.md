@@ -290,7 +290,7 @@ The three compilers are not interchangeable, and a bump to each breaks something
 (`cpp-core.cmake:57`) and `-freflection -fexpansion-statements -fannotation-attributes` for
 `p2996` (`:66`). GCC 16 refuses `-freflection` below `-std=c++26`, which is why the flags live in
 `CPP_CORE_REFLECTION_FLAGS` and are applied only to this project's C++ compiles
-(`cpp-core-check.cmake:47-49`). A GCC 17 that renames or gates that flag differently would fail
+(`cpp-core-check.cmake:74-76`). A GCC 17 that renames or gates that flag differently would fail
 the *first* compile of the module, not a configure.
 
 **A p2996 bump breaks three things at once, and the check will not catch any of them.** The
@@ -841,7 +841,7 @@ proves it does.
 
 - **The catalog path needs the catalog.** `CIB_INFO(...)` goes through `catalog<Message>()`
   (`cib_quill.hpp:163`), so the benchmark target must link `cpp-core-catalog`, exactly as
-  `cpp-core-tests` does (`tests/CMakeLists.txt:179`).
+  `cpp-core-tests` does (`tests/CMakeLists.txt:181`).
 - **The module path must be imported, not included.** `import com.rsm.logging;` at the top of the
   benchmark TU, and the target links `cpp-core::logging` - the same shape as
   `tests/logging_test.cpp:9`. `log()` is a template, so it is instantiated in the benchmark TU and
@@ -1502,7 +1502,7 @@ library, the headers and the target - and the consumer's `import com.rsm.logging
 | **A** | **`format.hpp` was a textual dependency of the module's interface unit, but it is a `PRIVATE` source** | `format.hpp` remains a `PRIVATE` source (`modules/logging/CMakeLists.txt:58-63`). To avoid installing it or exposing a private include directory, `BUILD-2` assembles `format.hpp` directly into the generated module unit in the module's purview (`modules/logging/logging.cppm:30-37`, `modules/logging/CMakeLists.txt:39-47`) |
 | **B** | **`internal.hpp` was included in the global module fragment** | `BUILD-2` replaces that `#include` with an unexported `extern "C++"` block in the assembled module (`modules/logging/logging.cppm:30-37`, `modules/logging/CMakeLists.txt:39-47`) and narrows `include/` to `PRIVATE "$<BUILD_LOCAL_INTERFACE:...>"` (`modules/logging/CMakeLists.txt:65-68`), so no private header or producer include path is installed |
 | **C** | **the target's link closure** | `modules/logging/CMakeLists.txt:69` now links `PRIVATE quill::quill` only (moving `intel::cib` to the in-tree catalog callers). The installed `cpp-core-config.cmake` resolves `Threads` and `quill` via `find_dependency` without publishing `intel::cib` |
-| **D** | **the catalog is separable - good** | `cpp-core-catalog` is a separate target, and the test executable links it explicitly (`tests/CMakeLists.txt:179`), so the module's consumers would not be forced to carry the string catalog |
+| **D** | **the catalog is separable - good** | `cpp-core-catalog` is a separate target, and the test executable links it explicitly (`tests/CMakeLists.txt:181`), so the module's consumers would not be forced to carry the string catalog |
 | **E** | **a BMI is compiler- and flag-specific** | `CXX_MODULES_BMI` installs a prebuilt module interface per configuration - and the BMI embeds the compiler and flags, so consumers with matching flags can reuse it while CMake's source-based `FILE_SET CXX_MODULES` export lets other consumers rebuild from the self-contained installed `logging.cppm` |
 
 **The verdict (historical, resolved by `BUILD-2` and `BUILD-3`).** At the time of this research

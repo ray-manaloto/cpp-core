@@ -443,12 +443,14 @@ if(NOT "${_osx_sysroot}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_OSX_SYSROOT=${_osx_sysroot}")
 endif()
 
-# Strip inherited producer and package search env overrides inside consumer subprocesses.
+# Strip inherited producer and package search env overrides inside consumer subprocesses, and the
+# test filter, which would leave out cases.
 set(
   _clean_env
   "${CMAKE_COMMAND}"
   -E
   env
+  --unset=UT_RUN
   --unset=CMAKE_PROJECT_INCLUDE
   --unset=CMAKE_TOOLCHAIN_FILE
   --unset=VCPKG_ROOT
