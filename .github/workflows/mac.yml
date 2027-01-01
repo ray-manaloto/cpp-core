@@ -1,0 +1,188 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: mac
+
+# Keep ci independent of Mac availability. Both jobs report a check even for Markdown-only PRs.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A late rerun must not cancel a newer push.
+  group: ${{ github.workflow }}-${{ github.run_attempt == '1' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    name: mac gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.filter.outputs.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select Linux only for a nonempty Markdown-only pull request
+        id: filter
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          runner_for_paths() {
+            local path runner=xcode-27
+            while IFS= read -r -d '' path; do
+              if [[ "$path" != *.md ]]; then
+                echo xcode-27
+                return
+              fi
+              runner=ubuntu-26.04
+            done
+            echo "$runner"
+          }
+
+          # A source file between two Markdown files must still request a Mac.
+          test "$(printf '%s\0' a.md b.cpp c.md | runner_for_paths)" = xcode-27
+          test "$(printf '%s\0' a.md docs/b.md | runner_for_paths)" = ubuntu-26.04
+
+          runner=xcode-27
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Keep both sides of renames, including a source renamed to *.md.
+            git diff --no-renames --name-only -z "$BASE"...HEAD > "$RUNNER_TEMP/paths"
+            runner=$(runner_for_paths < "$RUNNER_TEMP/paths")
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macos
+    needs: gate
+    runs-on: ${{ needs.gate.outputs.runner }}
+    # Trial budget. Set the final timeout from the measured runs.
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: "27.0"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
+      MISE_HTTP_RETRIES: "5"
+      MISE_HTTP_TIMEOUT: 60s
+      # Leave room for the OS and the runner on a 7 GB machine.
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+      VCPKG_MAX_CONCURRENCY: "2"
+    steps:
+      - name: Confirm the gate decision and report the Mac environment
+        env:
+          EXPECTED: ${{ needs.gate.outputs.runner }}
+        run: |
+          case "$EXPECTED/$RUNNER_OS/$RUNNER_ARCH" in
+            ubuntu-26.04/Linux/X64) echo "Markdown-only pull request" ;;
+            xcode-27/macOS/ARM64)
+              sw_vers
+              xcodebuild -version
+              xcrun --show-sdk-path
+              sysctl hw.ncpu hw.memsize
+              df -h /
+              ;;
+            *) echo "Unexpected runner for $EXPECTED" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os == 'macOS'
+        with:
+          persist-credentials: false
+      - name: Trust the checkout
+        if: runner.os == 'macOS'
+        run: echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        if: runner.os == 'macOS'
+        with:
+          version: 2026.12.22
+          install_args: --locked cmake ninja github:microsoft/vcpkg-tool
+          cache: false
+      - name: Report the build tools
+        id: tools
+        if: runner.os == 'macOS'
+        run: |
+          command -v cmake
+          cmake --version
+          ninja --version
+          python3 --version
+          mise where github:microsoft/vcpkg-tool
+
+      # Retry downloads only. Each preset and package check runs once, independently of its peers.
+      - name: Install GCC 16
+        id: gcc
+        if: runner.os == 'macOS'
+        run: |
+          /usr/bin/time -l brew fetch --retry --deps gcc@16
+          /usr/bin/time -l brew install gcc@16
+          g++-16 --version
+      - name: Install the locked clang-p2996 package
+        id: clang
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        shell: bash
+        run: |
+          tool=packslip:github.com/ray-manaloto/toolchains/clang-p2996
+          # Allow two more downloads after transport errors. A bad pin or signature fails at once.
+          for delay in 0 15 60; do
+            sleep "$delay"
+            if /usr/bin/time -l mise install --locked "$tool" 2>&1 | tee "$RUNNER_TEMP/clang.log"; then
+              exit 0
+            fi
+            grep -Eq 'error sending request for url|error decoding response body|HTTP status server error' "$RUNNER_TEMP/clang.log"
+          done
+          exit 1
+
+      - name: GCC 16 mixed build and tests
+        id: gcc_mixed
+        if: ${{ !cancelled() && steps.gcc.outcome == 'success' }}
+        run: /usr/bin/time -l python3 -I -B mise/ci/debug.py --preset gcc16-mixed-debug
+      - name: GCC 16 address waits
+        if: ${{ !cancelled() && steps.gcc.outcome == 'success' }}
+        run: /usr/bin/time -l python3 -I -B mise/ci/debug.py --preset gcc16-address-debug
+      - name: clang-p2996 mixed build and tests
+        id: clang_mixed
+        if: ${{ !cancelled() && steps.clang.outcome == 'success' }}
+        run: /usr/bin/time -l python3 -I -B mise/ci/debug.py --preset p2996-mixed-debug
+      - name: clang-p2996 address waits
+        if: ${{ !cancelled() && steps.clang.outcome == 'success' }}
+        run: /usr/bin/time -l python3 -I -B mise/ci/debug.py --preset p2996-address-debug
+
+      - name: Verify the GCC 16 installation with an outside consumer
+        if: ${{ !cancelled() && steps.gcc_mixed.outcome == 'success' }}
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: /usr/bin/time -l mise run audit:package gcc16-mixed-debug
+      - name: Verify the clang-p2996 installation with an outside consumer
+        if: ${{ !cancelled() && steps.clang_mixed.outcome == 'success' }}
+        env:
+          MISE_AUTO_INSTALL: "0"
+          MISE_NOT_FOUND_AUTO_INSTALL: "0"
+          MISE_OFFLINE: "1"
+        run: /usr/bin/time -l mise run audit:package p2996-mixed-debug
+
+      - name: Report the deployment target and SDK used by vcpkg
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        shell: bash
+        run: |
+          for lib in build/*-mixed-debug/vcpkg_installed/arm64-osx-*/debug/lib/libfmt*.a; do
+            [[ -f "$lib" ]] || continue
+            echo "$lib"
+            xcrun otool -l "$lib" | awk '$1 == "minos" || $1 == "sdk"' | sort -u
+          done
+      - name: Keep the configure and test logs even on failure
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-logs-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          path: |
+            build/*/CMakeFiles/CMakeConfigureLog.yaml
+            build/*/vcpkg-manifest-install.log
+            build/*/Testing/Temporary/*.log
