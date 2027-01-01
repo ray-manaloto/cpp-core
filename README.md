@@ -296,8 +296,17 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
 - `bell::ring_path` rings a reader by the path of its datagram socket, so one socket
   serves many readers. Set `target::path` to use it in `bell::notify_all`. The answer
   `not_known` means that the sender's own buffer is full, or that its size could not be
-  read: open a new socket and ring again. The loop itself cannot listen on such a socket
-  yet.
+  read: open a new socket and ring again.
+- `loop::replace_bell` takes a datagram socket that is bound to a path, so programs can
+  ring the loop without a handle from it. The caller creates, replaces and removes the
+  path. Anyone who may write to it can ring, so set the permissions of its folder. The
+  native engine refuses such a socket.
+- If `bell::notify_all` returns false, a ring can have failed, but an entry can also be
+  invalid or its flag belong to another lifetime. If the entry is valid and its lifetime
+  matches the flag, `bell::ring_path` gives the reason for a target with a path, and
+  `bell::ring` for any other. Calling `notify_all` again is safe, because it skips targets
+  that were rung and have not started a new wait. Use a new sending socket for targets with
+  a path.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it

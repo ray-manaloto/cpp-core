@@ -4,6 +4,7 @@ module;
 #include <pthread.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -359,6 +360,47 @@ int drain_bell(int fd) noexcept {
   return 1;
 }
 
+#ifndef CPP_CORE_EXEC_NATIVE
+// Empty a bell with a path. Linux reports only the size of the next message,
+// so the size of the batch is unknown. Take a limited number in one turn: the
+// next wait starts at once if some are left. Every message is a ring, even an
+// empty one, and no sender can end this bell.
+int drain_named(int fd) noexcept {
+  for (unsigned taken = 0; taken < 64; ++taken) {
+    char byte;
+    bool handles = false;
+    if (read_ring(fd, &byte, 1, handles) >= 0) continue;
+    if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
+    if (taken) return 1;
+#ifdef __linux__
+    // After a shutdown the socket stays ready and has nothing to read.
+    pollfd p{fd, POLLRDHUP, 0};
+    int rc;
+    do {
+      rc = ::poll(&p, 1, 0);
+    } while (rc < 0 && errno == EINTR);
+    if (rc) return -1;
+#endif
+    return 0;
+  }
+  return 1;
+}
+
+// Anyone who knows the path can ring this socket. With a peer, Linux would
+// refuse every other sender. A name without a file starts with a zero.
+bool has_path(int fd) noexcept {
+  sockaddr_un own{};
+  socklen_t size = sizeof(own);
+  if (::getsockname(fd, reinterpret_cast<sockaddr*>(&own), &size) ||
+      own.sun_family != AF_UNIX || !own.sun_path[0])
+    return false;
+  sockaddr_storage peer{};
+  size = sizeof(peer);
+  return ::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) < 0 &&
+         errno == ENOTCONN;
+}
+#endif
+
 // Signal dispositions are process-wide. Claim the signal before saving the
 // previous action. Release it only after the owner has restored that action.
 struct dedicated_signal {
@@ -446,7 +488,7 @@ struct loop::impl {
   net::signal_set signals{io};
   descriptor interrupt{io};
   owned_fd output, send_end;
-  bool listening{}, replaced{};
+  bool listening{}, replaced{}, named{};
   folder_watch folder_watch_{};
   dedicated_signal owned_signal;
   bool active{}, closing{};
@@ -502,7 +544,10 @@ struct loop::impl {
     // A queued callback on a retired bell uses the same reserved place.
     // Inspect the current socket even if the old operation was cancelled.
     auto& stream = *bell().stream;
-    int const n = ec && !replaced ? -1 : drain_bell(stream.native_handle());
+    int const fd = stream.native_handle();
+    int const n = ec && !replaced ? -1
+                  : named         ? drain_named(fd)
+                                  : drain_bell(fd);
     replaced = false;
     if (n < 0) {
       stream.close(ec);
@@ -526,12 +571,13 @@ struct loop::impl {
     return false;
   }
 
-  auto install_bell(int fd) noexcept -> error {
+  auto install_bell(int fd, bool has_name = false) noexcept -> error {
     code ec;
     descriptor next{io};
     next.assign(fd, ec);
     if (ec) return io_error(ec.value());
     replaced = listening;
+    named = has_name;
     *bell().stream = std::move(next);
     send_end.reset();
     listen();
@@ -944,10 +990,14 @@ auto loop::replace_bell(int fd) noexcept -> error {
   }
   int type{};
   socklen_t size = sizeof(type);
-  if (probe(fd) < 0 || ::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) ||
-      type != SOCK_STREAM)
+  if (probe(fd) < 0 || ::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size))
     return error::bad_handle;
   if (state_->known(fd)) return error::already_waiting;
+#ifndef CPP_CORE_EXEC_NATIVE
+  if (type == SOCK_DGRAM)
+    return has_path(fd) ? state_->install_bell(fd, true) : error::bad_handle;
+#endif
+  if (type != SOCK_STREAM) return error::bad_handle;
   sockaddr_storage peer{};
   size = sizeof(peer);
   if (::getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &size) ||

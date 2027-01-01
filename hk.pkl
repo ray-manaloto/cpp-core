@@ -307,15 +307,16 @@ hooks {
   ["check"] {
     steps {
       ...lockCheck
-      // `hk check` only: a release check wants nothing uncommitted.
+      // Also run after hk fix in the smoke test's scratch checkout.
       ["check-clean-workspace"] {
         check = new CommandSpec {
           effect = "read"
           command =
             """
-            if [ -n "$(git status --porcelain)" ]; then
+            changes=$(git status --porcelain --untracked-files=all) || exit 1
+            if [ -n "$changes" ]; then
               echo "ERROR: Dirty git workspace detected:"
-              git status --short
+              echo "$changes"
               exit 1
             fi
             echo "Git workspace is clean"
