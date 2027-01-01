@@ -144,7 +144,7 @@ The layout rules are right too:
 
 | Rule | The standard | The module |
 |---|---|---|
-| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:491` (`bool`), `:495` (`char`), `:478` (integers), `:518` (floats) |
+| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:491` (`bool`), `:495` (`char`), `:478` (integers), `:514` (floats) |
 | centring puts ⌊n/2⌋ fill characters before and ⌈n/2⌉ after | Table 104 | `format.hpp:237-245` |
 | a fill character is only a fill when the next character is an alignment | Note 3 of [format.string.std]/3 | `format.hpp:548-556` |
 
@@ -220,7 +220,7 @@ The root README also claims, under "What the two paths share":
 > formatted on the calling thread.
 
 That is true of the **catalog path** and false of the **module path**. The module path formats the
-message *on the calling thread* - `logging.cppm:124-127` builds the message in a stack buffer
+message *on the calling thread* - `logging.cppm:124-131` builds the message in a stack buffer
 before `emit()` is called - and then `emit()` copies it into a `std::string`
 (`quill_logger.cpp:126-127`), so **each module-path message costs one copy of its bytes on the calling
 thread, plus a heap allocation for any message longer than the small-string threshold** - 22
@@ -237,7 +237,7 @@ divergences in two.
 
 **Step 5 (fmt in `format_double`) fixes D3 and D4 - in both paths.** The module's float formatting
 already happens *in the implementation translation unit*: `format_value` calls `format_double`
-(`format.hpp:512`), which the module only *declares* (`internal.hpp:57-58`) and the implementation
+(`format.hpp:515-516`), which the module only *declares* (`internal.hpp:57-58`) and the implementation
 *defines* (`quill_logger.cpp:130-183`). So replacing `snprintf` with fmt there changes what the
 **module path** prints as well - "1234567" instead of "1.23457e+06", and "3.500000" instead of
 "3.5" - and the float rows of the table stop being divergences at all. This is DEF-2, and it is

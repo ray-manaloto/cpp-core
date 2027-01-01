@@ -551,7 +551,7 @@ promised the filtering would be a contract the implementation does not keep.
 #### The log functions - what they do with the arguments
 
 - **`log()` formats on the calling thread**, into a **fixed 2,048-byte stack buffer**
-  (`logging.cppm:124-127`, `format.hpp:203-205`), then copies the result into a `std::string`
+  (`logging.cppm:124-131`, `format.hpp:204-209`), then copies the result into a `std::string`
   (`quill_logger.cpp:126-127`). So **each module-path message costs one copy of its bytes on the
   calling thread**, plus a heap allocation for any message longer than the small-string threshold
   (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4), and a message longer than

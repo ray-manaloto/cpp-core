@@ -82,7 +82,7 @@ or read the file in pieces.
 | `format_value`, the `self_formatting` branch | `format.hpp:521-523` | **the project has no such type and no test for it.** The test has to define one - a type with a `constexpr format_to(buffer, capacity)` member - and assert the text it wrote. This is the only way that branch is ever executed |
 | `parse_spec`, every specification | `format.hpp:545-584` | `"{:*>8+#.3x}"` gives its exact rendering, and every single-character case (`<`, `>`, `^`, `+`, `-`, `#`, `0`) gives its own exact output |
 | `format_message`, the `{:spec}` field | `format.hpp:636-642` | any specification produces the specified output - the rows above, together |
-| `format_message`, the `char const *` branch | `format.hpp:497-499` | see above |
+| `format_message`, dispatch to the `char const *` branch of `format_value` | `format.hpp:612-613, 654-655` | see above |
 | `format_message`, an argument index beyond the argument list | `format.hpp:652` | **unreachable by construction** - `format_matches` rejects it at compile time |
 
 ### 1.2 Branches that no test can reach
