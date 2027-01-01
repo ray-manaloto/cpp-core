@@ -854,7 +854,7 @@
       "section_title": "quill's runtime formatting (QUIL)",
       "settled_by": "a run",
       "state": "open",
-      "title": "Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError`..."
+      "title": "Does a message over 2,048 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError`..."
     },
     {
       "category": "compile",

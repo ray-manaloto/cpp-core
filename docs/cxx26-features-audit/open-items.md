@@ -267,7 +267,7 @@ From [quill-runtime-formatting.md](quill-runtime-formatting.md).
 | QUIL-4 | Does fmt render the whole specification cross-product identically to the module's `parse_spec` - in particular `#` with `b`/`x`/`o`, `0` padding combined with a sign, `^` centring, and precision on a string (fmt truncates; the module clamps in `copy_text`, `format.hpp:356-369`)? | a compile and a differential test |
 | QUIL-5 | Can the module's `format_string` hold a compile-time-rewritten template - a struct with a `char[N]` member and no standard-library types - so that the pre-formatted fields become `{}` and the pass-through fields keep their specification? This is what the `self_formatting` path needs | a compile |
 | QUIL-6 | Will the compiler accept a `char const[N]` with no terminator at the `consteval format_string` boundary (`logging.cppm:75-76`)? If it will, option (b) introduces an out-of-bounds read in quill's `safe_strnlen` that is impossible today, and the consteval check would have to require `text[N-1] == '\0'` | a compile |
-| QUIL-7 | Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently truncated today? | a run |
+| QUIL-7 | Does a message over 2,048 bytes behave acceptably on the default `UnboundedBlocking` queue, and would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently truncated today? | a run |
 
 ## 4. The tooling (TOOL)
 
