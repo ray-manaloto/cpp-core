@@ -3,11 +3,11 @@
 # Run a live-host doctor check, or report SKIP when the pre-push hook set
 # DOTFILES_DOCTOR_SCOPE=repo so pushes depend only on the branch under review.
 if [ "$#" -eq 0 ]; then
-	echo "usage: sh tasks/py/host_check.sh <cmd...>" >&2
-	exit 2
+  echo "usage: sh tasks/py/host_check.sh <cmd...>" >&2
+  exit 2
 fi
 if [ "${DOTFILES_DOCTOR_SCOPE:-full}" = "repo" ]; then
-	echo "SKIP: host check (DOTFILES_DOCTOR_SCOPE=repo)"
-	exit 0
+  echo "SKIP: host check (DOTFILES_DOCTOR_SCOPE=repo)"
+  exit 0
 fi
 exec "$@"

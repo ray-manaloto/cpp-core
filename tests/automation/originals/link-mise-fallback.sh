@@ -9,18 +9,18 @@ set -eu
 [ "${MISE_DATA_DIR:-}" = /opt/mise ] || exit 0
 dir="${HOME}/.local/share/mise"
 if [ -L "${dir}" ]; then
-	target="$(readlink -f "${dir}" || true)"
-	[ "${target}" != /opt/mise ] || exit 0
-	echo "link-mise-fallback: ${dir} links to ${target:-nothing}, not to /opt/mise, left alone; see mise run doctor:explain mise-fallback-dir" >&2
-	exit 1
+  target="$(readlink -f "${dir}" || true)"
+  [ "${target}" != /opt/mise ] || exit 0
+  echo "link-mise-fallback: ${dir} links to ${target:-nothing}, not to /opt/mise, left alone; see mise run doctor:explain mise-fallback-dir" >&2
+  exit 1
 fi
 if [ ! -f /etc/mise/miserc.toml ]; then
-	echo "link-mise-fallback: /etc/mise/miserc.toml is missing, ${dir} left alone" >&2
-	exit 1
+  echo "link-mise-fallback: /etc/mise/miserc.toml is missing, ${dir} left alone" >&2
+  exit 1
 fi
 if [ -e "${dir}" ] && ! rmdir "${dir}" 2>/dev/null; then
-	echo "link-mise-fallback: ${dir} is not an empty folder, left alone; see mise run doctor:explain mise-fallback-dir" >&2
-	exit 1
+  echo "link-mise-fallback: ${dir} is not an empty folder, left alone; see mise run doctor:explain mise-fallback-dir" >&2
+  exit 1
 fi
 mkdir -p "${HOME}/.local/share"
 ln -sfn /opt/mise "${dir}"

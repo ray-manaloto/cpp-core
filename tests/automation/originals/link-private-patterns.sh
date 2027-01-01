@@ -10,10 +10,10 @@ src="${1:?usage: link-private-patterns.sh <agent-secrets dir>}/private-patterns"
 [ -n "${HOME:-}" ] || exit 0
 dst="${HOME}/.config/agents/private-patterns.txt"
 if [ -L "${dst}" ]; then
-	[ "$(readlink "${dst}")" = "${src}" ] && exit 0
+  [ "$(readlink "${dst}")" = "${src}" ] && exit 0
 elif [ -e "${dst}" ]; then
-	echo "agent-secrets: keeping the regular file ~/.config/agents/private-patterns.txt (not a link to ${src})" >&2
-	exit 0
+  echo "agent-secrets: keeping the regular file ~/.config/agents/private-patterns.txt (not a link to ${src})" >&2
+  exit 0
 fi
 umask 077
 mkdir -p "${HOME}/.config/agents"
