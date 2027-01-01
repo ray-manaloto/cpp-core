@@ -325,8 +325,9 @@ using lookup = target (*)(void* list, unsigned index) noexcept;
 // Return {} for an unused place. Keep each pair alive through the call.
 // Advance the caller's confirmed counter only on success. On failure,
 // arrange another wake for all readers through the fallback path.
-// false does not say which target failed or why. ring_path tells it for a
-// target with a path, and ring for any other.
+// false does not say which target failed or why. It can also mean an invalid
+// entry or a flag from another lifetime. If the entry is right, ring_path
+// gives the reason for a target with a path, and ring for any other.
 // Another call with the same list is safe: a target that was rung has a
 // cleared flag and is skipped, unless its reader has started a new wait.
 // Targets with a path need a new sending socket for that call. The full buffer

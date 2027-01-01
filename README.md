@@ -293,9 +293,11 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
   ring the loop without a handle from it. The caller creates, replaces and removes the
   path. Anyone who may write to it can ring, so set the permissions of its folder. The
   native engine refuses such a socket.
-- If `bell::notify_all` returns false, `bell::ring_path` tells the reason for a single
-  target with a path, and `bell::ring` for any other. Calling `notify_all` again is safe, because it skips targets that were rung and
-  have not started a new wait. Use a new sending socket for targets with a path.
+- If `bell::notify_all` returns false, a ring failed, an entry is invalid, or a flag
+  belongs to another lifetime. If the entry is right, `bell::ring_path` gives the reason
+  for a target with a path, and `bell::ring` for any other. Calling `notify_all` again is
+  safe, because it skips targets that were rung and have not started a new wait. Use a new
+  sending socket for targets with a path.
 - `process(pid)` uses a handle slot and `folder(path)` uses a dedicated slot. Use
   `read(key)` on either. The loop owns these watches. The caller reaps its child or
   checks the directory contents. An exited child can still be registered until it
