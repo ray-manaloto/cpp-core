@@ -30,6 +30,9 @@ if(TARGET cpp-core::exec)
   add_test(NAME cpp-core-exec-tests COMMAND cpp-core-exec-tests)
   add_executable(cpp-core-loop-tests loop_test.cpp)
   target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
+  if(CPP_CORE_EXEC_NATIVE)
+    target_compile_definitions(cpp-core-loop-tests PRIVATE CPP_CORE_TEST_NATIVE=1)
+  endif()
   if(DEFINED CPP_CORE_EXEC_ADDRESS_WAIT)
     target_compile_definitions(
       cpp-core-loop-tests
