@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <vector>
 
 // These cases use the loop suite's receivers, fault injection and allocation
 // monitor.
@@ -33,7 +35,178 @@ struct workload {
   }
 };
 
+// Ring with several copies of one handle in the message.
+auto ring_with(int writer, int handle, unsigned handles, std::size_t bytes = 1)
+    -> ssize_t {
+  std::vector<int> const list(handles + 1, handle);
+  std::vector<cmsghdr> room(
+      CMSG_SPACE(handles * sizeof(int)) / sizeof(cmsghdr) + 1);
+  char byte = 'w';
+  iovec data{&byte, bytes};
+  msghdr message{};
+  message.msg_iov = &data;
+  message.msg_iovlen = 1;
+  message.msg_control = room.data();
+  message.msg_controllen = CMSG_SPACE(handles * sizeof(int));
+  auto* head = CMSG_FIRSTHDR(&message);
+  head->cmsg_level = SOL_SOCKET;
+  head->cmsg_type = SCM_RIGHTS;
+  head->cmsg_len = CMSG_LEN(handles * sizeof(int));
+  std::memcpy(CMSG_DATA(head), list.data(), handles * sizeof(int));
+  return ::sendmsg(writer, &message, 0);
+}
+
+// New handles get the lowest free numbers, so none is above this range.
+auto open_handles() -> int {
+  int count = 0;
+  for (int fd = 0; fd < 2048; ++fd) count += ::fcntl(fd, F_GETFD) >= 0;
+  return count;
+}
+
+// Send handles to a loop in a process that has two places left for them.
+// Lowering the limit and filling the list give different errors on macOS.
+// Runs in a child and ends it, so that no armed operation dies before its loop.
+[[noreturn]] void crowded_bell(bool lower_limit) {
+  page p;
+  loop reactor({.followers = 1});
+  auto const f = reactor.follow(&p, p.flag).key;
+  rlimit limit{};
+  if (::getrlimit(RLIMIT_NOFILE, &limit)) ::_exit(2);
+  // At least 64 of the numbers below this limit are free, or all that the
+  // system allows.
+  limit.rlim_cur =
+      std::min(static_cast<rlim_t>(open_handles()) + 64, limit.rlim_max);
+  if (::setrlimit(RLIMIT_NOFILE, &limit)) ::_exit(3);
+  std::vector<int> spare;
+  for (int fd; (fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0;)
+    spare.push_back(fd);
+  if (errno != EMFILE || spare.size() <= 42) ::_exit(4);
+  for (int i = lower_limit ? 42 : 2; i; --i) {
+    ::close(spare.back());
+    limit.rlim_cur = static_cast<rlim_t>(spare.back()) + 2;
+    spare.pop_back();
+  }
+  if (lower_limit && ::setrlimit(RLIMIT_NOFILE, &limit)) ::_exit(5);
+  auto const before = open_handles();
+  result out;
+  auto first = ex::connect(waiting(reactor, f), receiver{out});
+  ex::start(first);
+  if (ring_with(reactor.writer(), spare.front(), 5) != 1) ::_exit(6);
+  if (reactor.poll() != error::none || out.calls != 1) ::_exit(7);
+  if (out.value != error::none) ::_exit(8);
+  if (open_handles() != before) ::_exit(9);
+  auto second = ex::connect(waiting(reactor, f, 2), receiver{out});
+  ex::start(second);
+  for (int i = 0; i < 3; ++i)
+    if (ring_with(reactor.writer(), spare.front(), 5, 0) != 0) ::_exit(10);
+  if (::write(reactor.writer(), "x", 1) != 1) ::_exit(11);
+  for (int i = 0; i < 4 && out.calls == 1; ++i)
+    if (reactor.poll() != error::none) ::_exit(12);
+  if (out.calls != 2 || out.value != error::none) ::_exit(13);
+  if (open_handles() != before) ::_exit(14);
+  reactor.close();
+  ::_exit(0);
+}
+
 suite shared_tests = [] {
+  "handles that arrive with a ring do not stay open"_test = [] {
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit)) std::abort();
+    auto wide = limit;
+    wide.rlim_cur =
+        std::min(std::max<rlim_t>(limit.rlim_cur, 1024), limit.rlim_max);
+    if (::setrlimit(RLIMIT_NOFILE, &wide)) std::abort();
+    page p;
+    loop reactor({.followers = 1});
+    auto const f = reactor.follow(&p, p.flag).key;
+    int const null = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    auto const before = open_handles();
+    result out;
+    auto small = ex::connect(waiting(reactor, f), receiver{out});
+    ex::start(small);
+    bool sent = true;
+    for (int i = 0; i < 10; ++i)
+      sent &= ring_with(reactor.writer(), null, 1) == 1;
+    expect(sent && reactor.poll() == error::none && out.calls == 1 &&
+           out.value == error::none);
+    expect(open_handles() == before) << open_handles() - before;
+
+    auto large = ex::connect(waiting(reactor, f, 2), receiver{out});
+    ex::start(large);
+    unsigned most = 300;
+    while (most && ring_with(reactor.writer(), null, most) != 1) --most;
+    // Linux takes 253 handles in one message, macOS 254.
+    expect(most >= 253u) << most;
+    // Without places for the whole list, macOS would refuse it.
+    expect(wide.rlim_cur >= static_cast<rlim_t>(before) + most)
+        << wide.rlim_cur << before;
+    expect(reactor.poll() == error::none && out.calls == 2 &&
+           out.value == error::none);
+    expect(open_handles() == before) << open_handles() - before;
+    reactor.close();
+    ::close(null);
+    if (::setrlimit(RLIMIT_NOFILE, &limit)) std::abort();
+  };
+
+  "handles without a byte do not look like a lost peer"_test = [] {
+    page p;
+    loop reactor({.followers = 1});
+    auto const f = reactor.follow(&p, p.flag).key;
+    int const null = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    auto const before = open_handles();
+    result out;
+    auto op = ex::connect(waiting(reactor, f), receiver{out});
+    ex::start(op);
+    // An empty list of handles counts too.
+    for (unsigned count : {1u, 0u, 2u})
+      expect(ring_with(reactor.writer(), null, count, 0) == 0) << count;
+    expect(::write(reactor.writer(), "x", 1) == 1);
+    for (int i = 0; i < 4 && !out.calls; ++i)
+      expect(reactor.poll() == error::none);
+    expect(out.calls == 1 && out.value == error::none);
+    expect(open_handles() == before);
+    reactor.close();
+    ::close(null);
+  };
+
+  "a bell full of handles still wakes its follower"_test = [] {
+    page p;
+    loop reactor({.followers = 1});
+    auto const f = reactor.follow(&p, p.flag).key;
+    int const null = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+    auto const before = open_handles();
+    result out;
+    auto op = ex::connect(waiting(reactor, f), receiver{out});
+    ex::start(op);
+    for (int i = 0; i < 4096; ++i)
+      if (ring_with(reactor.writer(), null, 1, 0) < 0) break;
+    auto const sent = io::bell::ring(reactor.writer());
+#ifdef __APPLE__
+    expect(sent == io::bell::delivery::full);
+#else
+    // Linux sends no message without a byte.
+    expect(sent == io::bell::delivery::sent);
+#endif
+    expect(reactor.poll() == error::none);
+    expect(out.calls == 1 && out.value == error::none) << out.calls;
+    for (int i = 0; i < 4096 && open_handles() != before; ++i)
+      expect(reactor.poll() == error::none);
+    expect(open_handles() == before);
+    reactor.close();
+    ::close(null);
+  };
+
+  "a ring arrives in a process without places for its handles"_test = [] {
+    for (bool lower_limit : {true, false}) {
+      auto child = spawn();
+      if (!child) crowded_bell(lower_limit);
+      int status{};
+      expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+             !WEXITSTATUS(status))
+          << lower_limit << WEXITSTATUS(status);
+    }
+  };
+
   "a cancellation in the initial sweep satisfies run_one"_test = [] {
     struct raw : io::completion {
       result out;

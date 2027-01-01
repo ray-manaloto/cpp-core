@@ -23,17 +23,16 @@ class Analysis(unittest.TestCase):
             patch.object(
                 debug.subprocess,
                 "run",
-                side_effect=[
-                    subprocess.CompletedProcess([], -6),
-                    subprocess.CompletedProcess([], 1),
-                ],
+                side_effect=lambda command, **_: subprocess.CompletedProcess(
+                    command, {generated: -6, source: 1}[command[-1]], stdout=""
+                ),
             ) as run,
             self.assertRaisesRegex(
                 ValueError, r"generated\.cppm .*signal 6.*app\.cpp .*exit 1"
             ),
         ):
             debug.analyze_sources(driver, build, {source, generated, library}, profile)
-        self.assertEqual(
+        self.assertCountEqual(
             [call.args[0] for call in run.call_args_list],
             [
                 [

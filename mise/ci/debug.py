@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -296,17 +297,25 @@ def analyze_sources(driver: Path, build: Path, sources: set[Path], config: str) 
         raise ValueError("clang-tidy needs project sources and the shared profile")
     # The fork's module files and reflection flags need its own front end.
     tidy = executable(driver.with_name("clang-tidy"))
+
+    def run(unit: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [tidy, "--quiet", "-p", build, "--config=" + config, unit],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
     failures = []
-    for unit in units:
-        # A failed matcher in one translation unit must not hide later findings.
-        name = unit.relative_to(ROOT)
-        print(f"Analyzing {name}", flush=True)
-        code = subprocess.run(
-            [tidy, "--quiet", "-p", build, "--config=" + config, unit], check=False
-        ).returncode
-        if code:
-            reason = f"signal {-code}" if code < 0 else f"exit {code}"
-            failures.append(f"{name} ({reason})")
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        for unit, done in zip(units, pool.map(run, units), strict=True):
+            # A failed matcher in one translation unit must not hide later findings.
+            name = unit.relative_to(ROOT)
+            print(f"Analyzed {name}\n{done.stdout}", end="", flush=True)
+            if code := done.returncode:
+                reason = f"signal {-code}" if code < 0 else f"exit {code}"
+                failures.append(f"{name} ({reason})")
     if failures:
         raise ValueError("clang-tidy failed for " + ", ".join(failures))
 
