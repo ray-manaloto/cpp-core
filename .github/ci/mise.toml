@@ -16,7 +16,7 @@ ninja = "1.13.2"
 "packslip:github.com/ray-manaloto/toolchains/clang-p2996" = { version = "21.20261103.0", workflow = "publish.yml@refs/heads/main" }
 
 betterleaks = "2.0.3"
-hk = "2.19.0"
+hk = "2.20.0"
 # The shared vcpkg-baseline step reads both manifest and registry JSON.
 jq = "1.8.2"
 arbitre = "3.2.0"
