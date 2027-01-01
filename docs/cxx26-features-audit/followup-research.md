@@ -637,7 +637,7 @@ Two of the audit's items become **documentation work rather than research**:
 And one **new** item falls out of it:
 
 - **A test for the contract itself.** `tests/logging_test.cpp` today asserts that the level round-trips
-  (`:83-95`) and that logging does not throw (`:106-112`). It does **not** assert that a message
+  (`:109-121`) and that logging does not throw (`:132-138`). It does **not** assert that a message
   below the threshold is suppressed - because that is DEF-1's test and DEF-1 is unfixed. So the
   suite currently *passes* while the API's most important promise is false.
 
@@ -826,7 +826,7 @@ costs microseconds and varies with whether stdout is a tty at all. Two ways out:
 
 | Shape | What it needs | What it measures |
 |---|---|---|
-| **S1 - redirect stdout** | **nothing.** `dup2` fd 1 onto `/dev/null` before the first log call - the pattern `tests/logging_test.cpp:31-50` already uses | producer cost **plus** the backend's real work (formatting the pattern, the `fwrite`) minus the terminal's cost |
+| **S1 - redirect stdout** | **nothing.** `dup2` fd 1 onto `/dev/null` before the first log call - the pattern `tests/logging_test.cpp:33-52` already uses | producer cost **plus** the backend's real work (formatting the pattern, the `fwrite`) minus the terminal's cost |
 | **S2 - a `NullSink`** | **a source change**: a seam so the benchmark's logger gets a `quill::NullSink` (`quill/sinks/NullSink.h`, header-only, its `write_log` is an inline no-op) | the producer cost **alone** |
 
 **The recommendation is S1 for the first benchmark**, because it needs no source change and the

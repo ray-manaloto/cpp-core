@@ -193,7 +193,7 @@ So a test translation unit would become:
 ```cpp
 import com.rsm.logging;
 import ut;          // which imports std
-#include <cstdio>   // tests/logging_test.cpp:11-17
+#include <cstdio>   // tests/logging_test.cpp:12-19
 #include <string>
 #include <unistd.h>
 ```
@@ -206,7 +206,7 @@ and part 6's matrix already measured what that does on GCC 16:
 > ([import-std.md](import-std.md), "Why")
 
 `tests/logging_test.cpp` needs those headers - it captures stdout through the C API
-(`std::tmpfile`, `::dup`, `::dup2`, `std::fread`, `std::string`, lines 26-69) - so it cannot drop
+(`std::tmpfile`, `::dup`, `::dup2`, `std::fread`, `std::string`, lines 33-74) - so it cannot drop
 them. And `import std;` is not a way out either: on GCC 16, `import std;` **plus** `#include
 <cstdio>` fails as well (`import-std.md:205`).
 

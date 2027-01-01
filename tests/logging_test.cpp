@@ -8,10 +8,12 @@
 
 import com.rsm.logging;
 
+#include <quill/core/LogLevel.h>
 #include <unistd.h>
 
-#include <cpp-core/logging/internal.hpp>
 #include <cpp-core/logging/quill_logger.hpp>
+#include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <initializer_list>
 #include <string>
@@ -78,6 +80,30 @@ class stdout_capture {
 };
 
 }  // namespace
+
+// The module already contains internal.hpp. Including it again redefines
+// the level constants on GCC 16. Only this backend declaration is needed.
+namespace com::rsm::logging::detail {
+auto format_double(double, char, int, char*, unsigned long) -> unsigned long;
+}  // namespace com::rsm::logging::detail
+
+#ifdef CPP_CORE_WRAP_SNPRINTF
+// Only a conversion into this buffer fails. Other calls, including any on
+// the backend thread, still go to the C library.
+namespace {
+char failed_conversion[] = "XX";
+}
+
+extern "C" int __wrap_snprintf(char* out, std::size_t size, char const* format,
+                               ...) {
+  if (out == failed_conversion) return -1;
+  std::va_list args;
+  va_start(args, format);
+  auto const written = std::vsnprintf(out, size, format, args);
+  va_end(args);
+  return written;
+}
+#endif
 
 suite tests = [] {
   "the level can be set and read back"_test = [] {
@@ -236,6 +262,10 @@ suite tests = [] {
     auto* logger = logging::detail::quill_logger();
     logger->set_log_level(quill::LogLevel::TraceL3);
     expect(logging::current_level() == level::trace);
+    logger->set_log_level(quill::LogLevel::TraceL1);
+    expect(logging::current_level() == level::trace);
+    logger->set_log_level(quill::LogLevel::Notice);
+    expect(logging::current_level() == level::info);
     logger->set_log_level(quill::LogLevel::None);
     expect(logging::current_level() == level::info);
     logging::set_level(saved);
@@ -281,6 +311,16 @@ suite tests = [] {
     expect(std::string{out, 4} == "12.5");
     expect(out[4] == '\0');
   };
+
+#ifdef CPP_CORE_WRAP_SNPRINTF
+  "a failed double conversion clears the output"_test = [] {
+    using com::rsm::logging::detail::format_double;
+    failed_conversion[0] = 'X';
+    expect(format_double(1.0, 'f', 1, failed_conversion,
+                         sizeof(failed_conversion)) == 0U);
+    expect(failed_conversion[0] == '\0' && failed_conversion[1] == 'X');
+  };
+#endif
 
   "a truncated double leaves the rest of the message intact"_test = [] {
     namespace logging = com::rsm::logging;

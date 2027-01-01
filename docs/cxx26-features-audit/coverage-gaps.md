@@ -41,21 +41,21 @@ test that can only fail by crashing is not a test.
 
 | Test | Line | What it asserts today | What it must assert |
 |---|---|---|---|
-| "the level can be set and read back" | `logging_test.cpp:83-95` | that `set_level` and `current_level` agree | **that a message below the threshold is not emitted** - the assertion `DEF-1` needs. The round-trip is already asserted |
-| "the levels are ordered from the least to the most severe" | `logging_test.cpp:97-104` | the order of the enum's values | that the order is the one the *sink* uses - `trace` to `TraceL2`, `critical` to `Critical` (`quill_logger.cpp:40-58`). The enum's order is not the mapping's order |
-| "logging a message does not throw" | `logging_test.cpp:106-112` | `expect(true)` | the **text** of the message: `The answer is 42` |
-| "a message can be logged with every kind of value" | `logging_test.cpp:114-126` | `expect(true)` | the text of each of the eight messages - `an integer: 42`, `a negative integer: -42`, `a boolean: true`, `a character: x`, `a double: 3.5`, `a string: hello`, `several values: 1 and 2 and 3`, `an indexed value: second and first`, `an escaped brace: {}`. **This one test is the whole format-dialect checklist** |
-| "a message that is already formatted can be logged" | `logging_test.cpp:128-133` | `expect(true)` | that the raw message reaches the sink unchanged - `raw message` |
-| "the format string is checked at compile time" | `logging_test.cpp:135-140` | `expect(true)` | that the well-formed call produces `1 of 2`. The **negative** cases (`{:s}` on an `int`) cannot be asserted at run time at all - they need the compile-failure harness, which is `FMT-15` |
-| "a formatted log call carries the source location of the call" | `logging_test.cpp:142-159` | that the output contains `logging_test.cpp:<line>` | already right. Add: that the output does **not** contain the module's own line |
-| "a raw log call carries the source location of the call" | `logging_test.cpp:161-179` | that the output contains `logging_test.cpp:<line>` | already right. Add: the same negative assertion |
+| "the level can be set and read back" | `logging_test.cpp:109-121` | that `set_level` and `current_level` agree | **that a message below the threshold is not emitted** - the assertion `DEF-1` needs. The round-trip is already asserted |
+| "the levels are ordered from the least to the most severe" | `logging_test.cpp:123-130` | the order of the enum's values | that the order is the one the *sink* uses - `trace` to `TraceL2`, `critical` to `Critical` (`quill_logger.cpp:40-58`). The enum's order is not the mapping's order |
+| "logging a message does not throw" | `logging_test.cpp:132-138` | `expect(true)` | the **text** of the message: `The answer is 42` |
+| "a message can be logged with every kind of value" | `logging_test.cpp:140-152` | `expect(true)` | the text of each of the eight messages - `an integer: 42`, `a negative integer: -42`, `a boolean: true`, `a character: x`, `a double: 3.5`, `a string: hello`, `several values: 1 and 2 and 3`, `an indexed value: second and first`, `an escaped brace: {}`. **This one test is the whole format-dialect checklist** |
+| "a message that is already formatted can be logged" | `logging_test.cpp:154-159` | `expect(true)` | that the raw message reaches the sink unchanged - `raw message` |
+| "the format string is checked at compile time" | `logging_test.cpp:161-166` | `expect(true)` | that the well-formed call produces `1 of 2`. The **negative** cases (`{:s}` on an `int`) cannot be asserted at run time at all - they need the compile-failure harness, which is `FMT-15` |
+| "a formatted log call carries the source location of the call" | `logging_test.cpp:168-185` | that the output contains `logging_test.cpp:<line>` | already right. Add: that the output does **not** contain the module's own line |
+| "a raw log call carries the source location of the call" | `logging_test.cpp:187-205` | that the output contains `logging_test.cpp:<line>` | already right. Add: the same negative assertion |
 
-**What the capture gives the tests.** `stdout_capture` (`logging_test.cpp:31-78`) redirects the
+**What the capture gives the tests.** `stdout_capture` (`logging_test.cpp:33-80`) redirects the
 **file descriptor** of stdout to a temporary file and restores it in its destructor, so a test
 that fails an assertion still puts stdout back. The framework prints its summary at the very end,
 after every test has run, so nothing is lost. **Every assertion about a message's text needs this
 capture** - there is no other way to see what was logged. The capture reads up to 4095 bytes
-(`logging_test.cpp:70-72`), so a test that logs more than that must either use a shorter message
+(`logging_test.cpp:72-74`), so a test that logs more than that must either use a shorter message
 or read the file in pieces.
 
 ## 1. `modules/logging/format.hpp` - the module's private formatter
@@ -101,13 +101,13 @@ or read the file in pieces.
 |---|---|---|
 | `to_quill_level`, the `trace` / `debug` / `critical` cases | `quill_logger.cpp:42-54` | each message carries its own label, `LOG_TRACE_L2`, `LOG_DEBUG` or `LOG_CRITICAL` |
 | `to_quill_level`, the `default` case | `quill_logger.cpp:54-57` | an unnamed value of the fixed-underlying-type enum such as `static_cast<level>(255)` maps to info |
-| `from_quill_level`, the `TraceL3` / `TraceL1` / `Notice` cases | `quill_logger.cpp:62-68` | quill's own levels, which the module never sets |
+| `from_quill_level`, the `TraceL3` / `TraceL1` / `Notice` cases | `quill_logger.cpp:62-68` | set each threshold on the backend and read back trace, trace and info respectively |
 | `from_quill_level`, the `Backtrace` / `None` cases | `quill_logger.cpp:77-79` | set the backend threshold to `None` and read back info. Quill rejects `Backtrace` as a threshold |
 | `format_double`, the `capacity == 0` case | `quill_logger.cpp:132-134` | a direct call returns zero and leaves the buffer untouched. The module always supplies 1024 bytes |
 | `format_double`, the `'f'` type | `quill_logger.cpp:141-149` | `"{:f}"` of `3.5` gives **`3.500000`** - and this is where the **divergence** is. The test has to pin one of the two answers, and it is the defect `DEF-2` |
 | `format_double`, the `'e'`, `'E'`, `'G'`, `'g'` types | `quill_logger.cpp:150-170` | `"{:e}"`, `"{:E}"`, `"{:G}"`, `"{:g}"` each give their exact text |
 | `format_double`, the explicit-precision branches | `quill_logger.cpp:146-147`, `:151-152`, `:156-157`, `:167-168` | `"{:.2f}"` of `3.14159` gives `3.14` |
-| `format_double`, the `written < 0` case | `quill_logger.cpp:173-176` | a failing `snprintf` - hard to trigger on purpose |
+| `format_double`, the `written < 0` case | `quill_logger.cpp:173-176` | the Linux debug test makes `snprintf` fail for one buffer and checks that the result is empty and the length is zero |
 | `format_double`, the truncation at the capacity | `quill_logger.cpp:178-181` | a double whose text is longer than 1024 bytes - reachable with a large precision - gives **1023** bytes and a terminator |
 
 ### 2.1 The `{:f}` divergence, which a test would expose
@@ -128,9 +128,9 @@ cheapest defect in the project to fix or to pin down with a test.
 
 ## 3. The cib path - `include/cpp-core/logging/cib_quill.hpp`
 
-**Nothing in the cib path is covered by the test suite, and nothing can be.** The tests link
-`cpp-core::logging` and `cpp-core-catalog`, but not `cpp-core-app`, and the cib path's
-instantiations live in `src/app.cpp`. So:
+The `cpp-core-demo` test exercises the cib calls in `src/app.cpp` through the application.
+It checks the text and severity for info, warning and error. The table also lists the
+remaining cases, including the full level mapping and catalog tags.
 
 | What | Line | What the test must assert |
 |---|---|---|
@@ -139,18 +139,8 @@ instantiations live in `src/app.cpp`. So:
 | `to_quill_level`, all eight cib levels | `cib_quill.hpp:81-102` | **the mapping itself, level by level** - and this is the test `DEF-7` needs: `MAX` must not become the least severe quill level, and `TRACE` must not become a more severe one than `USER2` |
 | `quill_config::logger::log`, the whole callback | `cib_quill.hpp:150-194` | the message's **text** comes out as the catalog's text - with the compile-time argument folded in - and the **tags** carry the catalog ID and the module ID: `cpp_core id=<n> mod=<n>` (`cib_quill.hpp:172-176`) |
 
-**This is a scope decision that has to be made explicitly**, not a gap to be closed:
-
-- **Option A** - the coverage denominator is the logging library and the module only. The cib path
-  is excluded with a written reason ("it is the application adapter; the application is not under
-  test"). Honest, but it leaves the level mapping untested - and the level mapping is where
-  `DEF-7` lives.
-- **Option B** - the test suite links `cpp-core-app` and a test drives the cib path, which makes
-  the catalog IDs and the level mapping reachable and testable. More work, and the catalog
-  tooling's `nm` scan has to be checked against the test binary.
-- **Option C** - the level mapping is factored out of the header into something both paths share
-  and that the test can call directly. This is the same refactoring the audit's table lists as
-  "shrink" for row 11.
+Running the application leaves the catalog scan and the unit test executable's link
+dependencies unchanged. The other cib levels in `DEF-7` still need their own inputs.
 
 ## 4. The application - `src/app.cpp` and `src/reflection_demo.cpp`
 
@@ -164,7 +154,7 @@ It checks the level and text of all three catalog messages
 | Area | Reachable by a test | Unreachable by construction | Out of scope by decision |
 |---|---|---|---|
 | `format.hpp` | the format specifications, the alignments, the truncations, the integer bases, the signs, the alternate forms, the zero padding, the `string_like` and `self_formatting` branches, the narrow integer types | the `consteval` scanner, the `volatile` type traits, the final `static_assert` | - |
-| `quill_logger.cpp` | the float types, explicit precisions, level fallbacks, zero capacity and truncation | a failing `snprintf` needs a library error | - |
+| `quill_logger.cpp` | the float types, explicit precisions, level fallbacks, zero capacity, truncation and a simulated conversion failure on Linux debug builds | - | - |
 | `cib_quill.hpp` | the demo's info, warning and error calls | - | - |
 | `src/app.cpp`, `src/reflection_demo.cpp` | all four messages through the demo executable | - | - |
 

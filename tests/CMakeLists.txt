@@ -196,6 +196,13 @@ add_executable(cpp-core-tests)
 target_sources(cpp-core-tests PRIVATE $<TARGET_OBJECTS:cpp-core-test-code>)
 target_link_libraries(cpp-core-tests PRIVATE cpp-core::logging cpp-core-catalog)
 
+# Numeric inputs cannot reliably make snprintf fail. Wrap it only for the
+# Linux debug tests, where the call is not replaced by a fortified builtin.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  target_compile_definitions(cpp-core-test-code PRIVATE CPP_CORE_WRAP_SNPRINTF=1)
+  target_link_options(cpp-core-tests PRIVATE "LINKER:--wrap=snprintf")
+endif()
+
 add_test(NAME cpp-core-tests COMMAND cpp-core-tests)
 add_test(
   NAME cpp-core-demo
