@@ -178,8 +178,12 @@ suite wake_tests = [] {
       ex::start(two);
       finish(reactor, second);
       bool const woke = lock_woke_in_time();
+      // Closing the loop has to wake the helper once more.
+      helper->await(nap::lock);
+      noticed = std::chrono::steady_clock::now();
       reactor.close();
-      return woke && second.calls == 1 && second.value == error::none;
+      return woke && lock_woke_in_time() && second.calls == 1 &&
+             second.value == error::none;
     }));
   };
 
