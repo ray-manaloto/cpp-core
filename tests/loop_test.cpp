@@ -1141,10 +1141,9 @@ suite loop_tests = [] {
 
 #ifndef CPP_CORE_TEST_IDLE_POLL_SLEEPS
   "an idle poll does not put its thread to sleep"_test = [] {
+    pair sockets;
     loop reactor({.handles = 1, .timers = 1});
-    int fd[2];
-    expect(::socketpair(AF_UNIX, SOCK_STREAM, 0, fd) == 0);
-    auto const h = reactor.add(fd[0]);
+    auto const h = reactor.add(sockets.fd[0]);
     pending quiet(reactor.read(h.key));
     expect(reactor.poll() == error::none);
     auto const before = switches();
@@ -1154,8 +1153,6 @@ suite loop_tests = [] {
     expect(slept < 100) << slept;
     expect(!quiet.out.calls);
     reactor.close();
-    ::close(fd[0]);
-    ::close(fd[1]);
   };
 #endif
 
