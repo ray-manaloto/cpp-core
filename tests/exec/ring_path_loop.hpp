@@ -73,7 +73,7 @@ suite named_bells = [] {
     ex::start(op);
     expect(reactor.poll() == error::none && !out.calls);
     start.send();
-    pending guard(reactor.after(5000));
+    pending guard(reactor.after(hang_limit));
     expect(reactor.run_one() == error::none && out.calls == 1 &&
            out.value == error::none);
     int status{};
@@ -171,7 +171,7 @@ suite named_bells = [] {
     loop reactor({.followers = 1, .timers = 1});
     auto const f = reactor.follow(&p, p.flag).key;
     // Without another ring only this timer could end a wait.
-    pending guard(reactor.after(5000));
+    pending guard(reactor.after(hang_limit));
     heap_requests = 0;
     count_allocations = true;
     bool ok = install(reactor, socket);
@@ -250,7 +250,7 @@ suite named_bells = [] {
     expect(install(reactor, socket) && rings(socket.path));
     expect(!::shutdown(same, SHUT_RD));
     // One limit for each of the two waits, in case the loop does spin.
-    pending guard(reactor.after(5000)), other(reactor.after(5000));
+    pending guard(reactor.after(hang_limit)), other(reactor.after(hang_limit));
     result out;
     auto one = ex::connect(waiting(reactor, f), receiver{out});
     ex::start(one);
@@ -276,8 +276,7 @@ suite named_bells = [] {
     named_reader socket(where, "bell");
     auto child = spawn();
     if (!child) {
-      if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(1);
-      ::alarm(5);
+      arm_alarm();
       int const flags = ::fcntl(socket.fd, F_GETFL);
       if (::fcntl(socket.fd, F_SETFL, flags & ~O_NONBLOCK)) _exit(2);
       page p;

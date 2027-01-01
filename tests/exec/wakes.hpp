@@ -113,13 +113,21 @@ bool isolated(bool (*body)()) {
 suite wake_tests = [] {
   "a job that ends while the owner sleeps in close releases it"_test = [] {
     expect(isolated([] {
-      workload job;
+      // Release the job without an atomic. libc++ sorts the atomics into 256
+      // wait entries, and a notification for one wakes the whole entry. It
+      // could wake the owner in place of the notification under test.
+      pair release;
+      auto blocked = [](void* raw) noexcept {
+        char byte;
+        if (::read(static_cast<pair*>(raw)->fd[0], &byte, 1) != 1) std::abort();
+        return error::none;
+      };
       loop reactor({});
       result out;
-      auto op = ex::connect(io::sender{reactor.submit(workload::run, &job)},
+      auto op = ex::connect(io::sender{reactor.submit(blocked, &release)},
                             receiver{out});
       ex::start(op);
-      auto other = once_asleep(nap::lock, [&] { job.unblock(); });
+      auto other = once_asleep(nap::lock, [&] { release.send(); });
       reactor.close();
       other.join();
       return lock_woke_in_time() && out.calls == 1 &&
