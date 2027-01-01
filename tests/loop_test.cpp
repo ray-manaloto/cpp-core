@@ -6,6 +6,7 @@ import com.rsm.exec;
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -1696,6 +1697,7 @@ suite loop_tests = [] {
 #include "exec/address.hpp"
 #include "exec/notifications.hpp"
 #include "exec/protocol.hpp"
+#include "exec/ring_path.hpp"
 #include "exec/wakes.hpp"
 
 int main() {}
