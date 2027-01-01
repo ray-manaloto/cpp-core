@@ -93,10 +93,12 @@ Install rules export the static library, the public headers, and the pilot binar
 
 ## FTLC
 
-Pin: FTLC 0.6.2, asset `ftlc-x64-linux`, SHA-256
-`67616cd9ab90d3e6ac9d6ac946d29fc38cf2ae6886465ee05f58a2b10b506d68`.
-Download the versioned GitHub release asset and check the digest. Do not use the
-`curl | bash` installer.
+`dotfiles-v2` installs every developer tool the other `ray-manaloto` projects use.
+cpp-core does not fetch FTLC, and it does not keep its own install pin. The pin,
+the SHA-256, and the container install live in `dotfiles-v2`. See `ftlc.md`.
+
+An optional compile looks up `ftlc` on `PATH` in that environment. If the binary
+is absent, the optional compile is skipped.
 
 FTLC's role is an optional fast compile for agent iteration on x86-64 Linux. It is not a
 release compiler:
@@ -107,9 +109,12 @@ release compiler:
 - only x86-64 Linux is stable
 - plugins need a custom compiler from `plugins/build.sh`; the plugin API is experimental
 
-Phase 1 compiled the automation sources and unit tests with the pinned FTLC binary, including
-`-fsanitize=undefined`. Plugins were not built. KRAMPUS, ftlc-format, and ftlc-refactor are
-worth a later warning-only trial; they are not on the required path. Code-generating plugins
+Phase 1 compiled the automation sources and unit tests with FTLC 0.6.2, including
+`-fsanitize=undefined`. That binary was checked against the digest that `dotfiles-v2`
+now owns. Plugins were not built in phase 1. `dotfiles-v2` adds `bootstrap:ftlc-plugins`
+for the plugin compiler, built from the pinned source tarball. KRAMPUS and ftlc-format
+have no release assets, so `dotfiles-v2` records their commits and does not install them
+yet. libclang comes from the container's existing LLVM 23 tree. Code-generating plugins
 would need committed headers so Clang and GCC still build.
 
 A go/no-go for wider FTLC use needs identical test results against Clang, a measured cold
