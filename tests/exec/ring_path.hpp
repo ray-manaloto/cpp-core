@@ -265,8 +265,7 @@ suite rings_by_path = [] {
     named_reader hung(where, "hung");
     auto child = spawn();
     if (!child) {
-      if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(1);
-      ::alarm(3);
+      arm_alarm();
       if (!fill_reader(hung.path)) _exit(2);
       datagram sender;
       int const flags = ::fcntl(sender.fd, F_GETFL);

@@ -14,10 +14,20 @@ using address::wake_result;
 
 bool never_ready([[maybe_unused]] void* context) noexcept { return false; }
 
+// A signal or a Darwin page fault can return ready without a publisher.
+// Only the two tests of timeout itself have an unchanged word and no producer.
+bool times_out(unsigned& word, long long ns) {
+  for (int i = 0; i < 100; ++i) {
+    auto result = address::wait(word, nullptr, never_ready, ns);
+    if (result != wait_result::ready) return result == wait_result::timed_out;
+  }
+  return false;
+}
+
 bool received(pair& channel) {
   pollfd p{channel.fd[0], POLLIN, 0};
   char byte{};
-  return ::poll(&p, 1, 4000) == 1 && ::read(p.fd, &byte, 1) == 1;
+  return ::poll(&p, 1, hang_limit) == 1 && ::read(p.fd, &byte, 1) == 1;
 }
 
 bool succeeded(pid_t child) {
@@ -41,25 +51,20 @@ bool interrupted_publisher(bool exits) {
                          MAP_ANONYMOUS | MAP_SHARED, -1, 0);
   if (mapping == MAP_FAILED) return false;
   auto* page = new (mapping) shared{};
-  bool woke = false;
-  bool ok = true;
-  // A legitimate pre-park wake returns idle. Require a real kernel wake too.
-  for (int i = 0; ok && !woke && i < 4; ++i) {
-    pair armed, marked, resume;
-    auto reader = spawn();
-    if (!reader) {
-      auto check = [](void* data) noexcept {
-        static_cast<pair*>(data)->send();
-        return false;
-      };
-      auto result = address::wait(page->word, &armed, check, 2'000'000'000);
-      _exit(result == wait_result::ready ? 0 : 1);
-    }
-    if (!received(armed)) {
-      (void)succeeded(reader);
-      ok = false;
-      break;
-    }
+  pair asleep, marked, resume;
+  auto reader = spawn();
+  if (!reader) {
+    // The check runs before parking, when a wake can still return idle.
+    arm_alarm();
+    auto observer = once_asleep(nap::lock, [&] { asleep.send(); });
+    auto result = address::wait(page->word, nullptr, never_ready,
+                                hang_limit * 1'000'000LL);
+    if (result != wait_result::ready) _exit(1);
+    observer.join();
+    _exit(0);
+  }
+  bool ok = received(asleep);
+  if (ok) {
     auto first = spawn();
     if (!first) {
       unsigned expected = 1;
@@ -77,11 +82,12 @@ bool interrupted_publisher(bool exits) {
       bool resumed = succeeded(first);
       ok = ok && resumed;
     }
-    woke = second == wake_result::sent;
-    ok = ok && (woke || second == wake_result::idle) && done && !page->word &&
+    ok = ok && second == wake_result::sent && done && !page->word &&
          page->neighbor == 37 && page->lifetime == 41;
+  } else {
+    (void)succeeded(reader);
   }
-  return ::munmap(mapping, sizeof(shared)) == 0 && ok && woke;
+  return ::munmap(mapping, sizeof(shared)) == 0 && ok;
 }
 
 suite address_tests = [] {
@@ -129,10 +135,10 @@ suite address_tests = [] {
     count_allocations = true;
     auto idle = address::wake(word);
     auto seen = address::wait(word, &word, check, 1'000'000);
-    auto timeout = address::wait(word, nullptr, never_ready, 1'000'000);
+    bool timeout = times_out(word, 1'000'000);
     count_allocations = false;
     expect(idle == wake_result::idle && seen == wait_result::ready && !word);
-    expect(timeout == wait_result::timed_out && !heap_requests);
+    expect(timeout && !heap_requests);
     expect(address::wait(word, nullptr, never_ready, 0) == wait_result::failed);
     expect(address::wait(word, nullptr, nullptr, 10) == wait_result::failed &&
            !word);
@@ -181,8 +187,7 @@ suite address_tests = [] {
       if ((result != wait_result::ready && result != wait_result::timed_out) ||
           *word)
         _exit(3);
-      auto next = address::wait(*word, nullptr, never_ready, 10'000'000);
-      _exit(next == wait_result::timed_out && !*word ? 0 : 4);
+      _exit(times_out(*word, 10'000'000) && !*word ? 0 : 4);
     }
     expect(succeeded(child));
   };
