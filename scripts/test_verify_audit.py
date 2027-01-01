@@ -1274,28 +1274,40 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
 ]
 
 
+INVARIANTS = (
+    ("measurements and scratch worktree isolation", check_measure_invariants),
+    (
+        "the scratch checkout matches the source index and files",
+        check_scratch_matches_source,
+    ),
+    (
+        "repeated cleanup timeouts preserve unrelated worktrees",
+        check_repeated_cleanup_timeouts,
+    ),
+)
+
+
 def main() -> int:
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, _interrupt)
-    print(f"{len(MUTATIONS)} mutations, each of which must make the verifier fail\n")
+    print(f"{len(INVARIANTS)} invariants\n")
 
     passed = 0
     failures: list[str] = []
     interrupted: Interrupted | None = None
 
     try:
-        invariant_problems = [
-            *check_measure_invariants(),
-            *check_scratch_matches_source(),
-            *check_repeated_cleanup_timeouts(),
-        ]
-        if invariant_problems:
-            for problem in invariant_problems:
-                print(f"  FAIL  measure invariants: {problem}")
-                failures.append(f"measure invariants: {problem}")
-        else:
-            print("  ok    measure and scratch-worktree invariants")
+        for name, check in INVARIANTS:
+            problems = check()
+            if problems:
+                print(f"  FAIL  {name}")
+                failures.extend(f"{name}: {problem}" for problem in problems)
+            else:
+                print(f"  ok    {name}")
 
+        print(
+            f"\n{len(MUTATIONS)} mutations, each of which must make the verifier fail\n"
+        )
         with scratch_worktree(REPO_ROOT) as worktree:
             saved = snapshot_scratch(worktree)
             for expected, mutate, detail in MUTATIONS:
