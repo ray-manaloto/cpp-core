@@ -8,7 +8,10 @@
 
 import com.rsm.logging;
 
+#include <quill/Frontend.h>
 #include <quill/core/LogLevel.h>
+#include <quill/core/QuillError.h>
+#include <quill/sinks/NullSink.h>
 #include <unistd.h>
 
 #include <cpp-core/logging/quill_logger.hpp>
@@ -106,6 +109,30 @@ extern "C" int __wrap_snprintf(char* out, std::size_t size, char const* format,
 #endif
 
 suite tests = [] {
+  // Run first. Once the function-local logger has been initialized, setup
+  // no longer asks Quill for a sink.
+  "setup can retry after a sink name conflict"_test = [] {
+    namespace logging = com::rsm::logging;
+    auto conflict = quill::Frontend::create_or_get_sink<quill::NullSink>(
+        "cpp-core-console");
+    bool rejected = false;
+    try {
+      logging::setup();
+    } catch (quill::QuillError const&) {
+      rejected = true;
+    }
+    expect(rejected) << "setup accepted an incompatible console sink";
+    conflict.reset();
+
+    stdout_capture capture;
+    expect(capture.ok()) << "could not capture stdout";
+    logging::setup();
+    logging::info("logging after a failed setup");
+    logging::flush();
+    auto const output = capture.contents();
+    expect(output.contains("logging after a failed setup")) << output;
+  };
+
   "the level can be set and read back"_test = [] {
     namespace logging = com::rsm::logging;
     using logging::level;

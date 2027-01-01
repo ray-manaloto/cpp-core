@@ -24,7 +24,8 @@ double / string-literal argument kinds, the indexed field, the escaped braces, a
 location of a formatted and a raw call. A ninth test came with
 [#135](https://github.com/ray-manaloto/cpp-core/issues/135): `log`, `trace`, `debug` and `critical`, each
 with its level and its message. The tests for #136 check all six labels and round trips,
-fallback levels, floating-point output and buffer limits. The demo has its own CTest.
+fallback levels, setup after a sink name conflict, floating-point output and buffer limits.
+The demo has its own CTest.
 
 **What this part now says, and why it changed.** Part 20 read the test file line by line, and the
 finding changed the shape of the plan: **four of the eight tests assert `expect(true)`**. The
@@ -41,21 +42,21 @@ test that can only fail by crashing is not a test.
 
 | Test | Line | What it asserts today | What it must assert |
 |---|---|---|---|
-| "the level can be set and read back" | `logging_test.cpp:109-121` | that `set_level` and `current_level` agree | **that a message below the threshold is not emitted** - the assertion `DEF-1` needs. The round-trip is already asserted |
-| "the levels are ordered from the least to the most severe" | `logging_test.cpp:123-130` | the order of the enum's values | that the order is the one the *sink* uses - `trace` to `TraceL2`, `critical` to `Critical` (`quill_logger.cpp:40-58`). The enum's order is not the mapping's order |
-| "logging a message does not throw" | `logging_test.cpp:132-138` | `expect(true)` | the **text** of the message: `The answer is 42` |
-| "a message can be logged with every kind of value" | `logging_test.cpp:140-152` | `expect(true)` | the text of each of the eight messages - `an integer: 42`, `a negative integer: -42`, `a boolean: true`, `a character: x`, `a double: 3.5`, `a string: hello`, `several values: 1 and 2 and 3`, `an indexed value: second and first`, `an escaped brace: {}`. **This one test is the whole format-dialect checklist** |
-| "a message that is already formatted can be logged" | `logging_test.cpp:154-159` | `expect(true)` | that the raw message reaches the sink unchanged - `raw message` |
-| "the format string is checked at compile time" | `logging_test.cpp:161-166` | `expect(true)` | that the well-formed call produces `1 of 2`. The **negative** cases (`{:s}` on an `int`) cannot be asserted at run time at all - they need the compile-failure harness, which is `FMT-15` |
-| "a formatted log call carries the source location of the call" | `logging_test.cpp:168-185` | that the output contains `logging_test.cpp:<line>` | already right. Add: that the output does **not** contain the module's own line |
-| "a raw log call carries the source location of the call" | `logging_test.cpp:187-205` | that the output contains `logging_test.cpp:<line>` | already right. Add: the same negative assertion |
+| "the level can be set and read back" | `logging_test.cpp:136-148` | that `set_level` and `current_level` agree | **that a message below the threshold is not emitted** - the assertion `DEF-1` needs. The round-trip is already asserted |
+| "the levels are ordered from the least to the most severe" | `logging_test.cpp:150-157` | the order of the enum's values | that the order is the one the *sink* uses - `trace` to `TraceL2`, `critical` to `Critical` (`quill_logger.cpp:40-58`). The enum's order is not the mapping's order |
+| "logging a message does not throw" | `logging_test.cpp:159-165` | `expect(true)` | the **text** of the message: `The answer is 42` |
+| "a message can be logged with every kind of value" | `logging_test.cpp:167-179` | `expect(true)` | the text of each of the eight messages - `an integer: 42`, `a negative integer: -42`, `a boolean: true`, `a character: x`, `a double: 3.5`, `a string: hello`, `several values: 1 and 2 and 3`, `an indexed value: second and first`, `an escaped brace: {}`. **This one test is the whole format-dialect checklist** |
+| "a message that is already formatted can be logged" | `logging_test.cpp:181-186` | `expect(true)` | that the raw message reaches the sink unchanged - `raw message` |
+| "the format string is checked at compile time" | `logging_test.cpp:188-193` | `expect(true)` | that the well-formed call produces `1 of 2`. The **negative** cases (`{:s}` on an `int`) cannot be asserted at run time at all - they need the compile-failure harness, which is `FMT-15` |
+| "a formatted log call carries the source location of the call" | `logging_test.cpp:195-212` | that the output contains `logging_test.cpp:<line>` | already right. Add: that the output does **not** contain the module's own line |
+| "a raw log call carries the source location of the call" | `logging_test.cpp:214-232` | that the output contains `logging_test.cpp:<line>` | already right. Add: the same negative assertion |
 
-**What the capture gives the tests.** `stdout_capture` (`logging_test.cpp:33-80`) redirects the
+**What the capture gives the tests.** `stdout_capture` (`logging_test.cpp:36-83`) redirects the
 **file descriptor** of stdout to a temporary file and restores it in its destructor, so a test
 that fails an assertion still puts stdout back. The framework prints its summary at the very end,
 after every test has run, so nothing is lost. **Every assertion about a message's text needs this
 capture** - there is no other way to see what was logged. The capture reads up to 4095 bytes
-(`logging_test.cpp:72-74`), so a test that logs more than that must either use a shorter message
+(`logging_test.cpp:75-77`), so a test that logs more than that must either use a shorter message
 or read the file in pieces.
 
 ## 1. `modules/logging/format.hpp` - the module's private formatter
