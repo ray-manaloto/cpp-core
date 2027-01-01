@@ -203,14 +203,21 @@ class Evidence(unittest.TestCase):
                     },
                     {"name": "gcc16-debug"},
                     {"name": "gcc16-asan", "inherits": "checks", "environment": asan},
+                    {"name": "asan-only", "environment": asan},
                 ],
                 "CMakePresets.json": [
                     {"name": "gcc16-address-debug", "inherits": "gcc16-debug"},
-                    {"name": "gcc16-mixed-asan", "inherits": ["gcc16-asan", "checks"]},
+                    {"name": "gcc16-mixed-asan", "inherits": "gcc16-asan"},
+                    {"name": "two-parents", "inherits": ["asan-only", "checks"]},
                 ],
             }.items():
                 (root / file).write_text(json.dumps({"testPresets": tests}))
             suppressions = {"LSAN_OPTIONS": f"suppressions={root}/known"}
+            # The first parent wins on ASAN_OPTIONS. Only the second supplies LSAN_OPTIONS.
+            with patch.object(debug, "ROOT", root):
+                self.assertEqual(
+                    debug.sanitizer_options("two-parents"), asan | suppressions
+                )
             # These must not reach the cases that run outside CTest.
             shell = dict.fromkeys(("ASAN_OPTIONS", "TSAN_OPTIONS"), "from the shell")
             compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")
