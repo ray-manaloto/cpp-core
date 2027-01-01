@@ -275,8 +275,8 @@ ctest --test-dir out/native --no-tests=error --output-on-failure
 - Use a `std::uint64_t` flag for both `loop::follow` and `bell::target`.
   On Linux, callers using `unsigned long long` may need to change the declaration
   and rebuild. The flag still holds a 24-bit lifetime and a 40-bit wait number.
-- On macOS, set `O_NONBLOCK` on the sending end when you create a socket pair
-  for `bell::ring` or `bell::notify_all`. A blocking writer can wait for space
+- On macOS, set `O_NONBLOCK` on every socket that you send with, for `bell::ring`,
+  `bell::ring_path` and `bell::notify_all`. A blocking writer can wait for space
   despite `MSG_DONTWAIT`, so the publisher rejects it. Keep the flags stable
   across duplicates. The loop sets this flag on its own pair.
 - `bell::ring_path` rings a reader by the path of its datagram socket, so one socket
