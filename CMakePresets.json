@@ -170,12 +170,30 @@
       "configurePreset": "p2996-bench-native",
       "targets": ["cpp-core-exec-bench"]
     },
-    { "name": "gcc16-automation-debug", "configurePreset": "gcc16-automation-debug" },
-    { "name": "gcc16-automation-asan", "configurePreset": "gcc16-automation-asan" },
-    { "name": "p2996-automation-debug", "configurePreset": "p2996-automation-debug" },
-    { "name": "p2996-automation-asan", "configurePreset": "p2996-automation-asan" },
-    { "name": "host-automation-debug", "configurePreset": "host-automation-debug" },
-    { "name": "host-automation-asan", "configurePreset": "host-automation-asan" }
+    {
+      "name": "gcc16-automation-debug",
+      "configurePreset": "gcc16-automation-debug"
+    },
+    {
+      "name": "gcc16-automation-asan",
+      "configurePreset": "gcc16-automation-asan"
+    },
+    {
+      "name": "p2996-automation-debug",
+      "configurePreset": "p2996-automation-debug"
+    },
+    {
+      "name": "p2996-automation-asan",
+      "configurePreset": "p2996-automation-asan"
+    },
+    {
+      "name": "host-automation-debug",
+      "configurePreset": "host-automation-debug"
+    },
+    {
+      "name": "host-automation-asan",
+      "configurePreset": "host-automation-asan"
+    }
   ],
   "testPresets": [
     {
