@@ -55,7 +55,7 @@ Evidence (all URLs verified during this research):
 
 ### 1.2 Can clang-tidy check a module interface unit at all?
 
-**No, not for this project.** Corrected 2026-12-31: yes, with the clang-tidy that ships with clang-p2996, run by hand on the compile commands of a finished clang-p2996 build (see the end of 1.3). The rest of this section, the config comment in 1.3, the output note in 1.4 and open questions 2 and 3 are about Homebrew's clang-tidy. Three independent blockers (in our configuration):
+**No, not for this project.** Corrected 2026-12-31: yes, with the clang-tidy that ships with clang-p2996, on the compile commands of a finished clang-p2996 build (see the end of 1.3). CI checks the includes that way. The rest of this section, the config comment in 1.3, the output note in 1.4 and open questions 2 and 3 are about Homebrew's clang-tidy. Three independent blockers (in our configuration):
 
 - **(a) Invocation**: CMAKE_CXX_CLANG_TIDY/co_compile cannot be consumed by clang-tidy (finding 2, 3).
 - **(b) BMI version lock**: clang-tidy only understands BMIs produced by *the same clang build it is linked against*. clang-tidy 23.1.5 (Homebrew) cannot read BMIs from clang-p2996 (Bloomberg's clang 21.0.0git fork), and **GCC's `.gcm` BMIs are not readable by clang at all**. Making importers checkable would require BMIs built by clang-tidy's own clang build with exactly the same flags as the project - p2996 is not that compiler, and there is no preset that uses Homebrew clang to build the project.

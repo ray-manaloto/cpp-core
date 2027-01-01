@@ -1,6 +1,7 @@
 # clang-tidy configuration for the CI step that checks the includes (#126). It covers the source
-# files and module interfaces of the p2996-mixed-debug build. Not covered: what stands inside our
-# own headers, code for other presets or systems, bench/, tests/consumer/ and tests/realtime.cpp.
+# files and module interfaces of the p2996-mixed-debug build. Not covered: an unneeded or missing
+# import, what stands inside our own headers, code for other presets or systems, bench/,
+# tests/consumer/ and tests/realtime.cpp.
 ---
 Checks: "-*,misc-include-cleaner"
 WarningsAsErrors: "*"
