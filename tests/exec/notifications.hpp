@@ -65,44 +65,47 @@ auto open_handles() -> int {
 
 // Send handles to a loop in a process that has two places left for them.
 // Lowering the limit and filling the list give different errors on macOS.
-int crowded_bell(bool lower_limit) {
+// Runs in a child and ends it, so that no armed operation dies before its loop.
+[[noreturn]] void crowded_bell(bool lower_limit) {
   page p;
   loop reactor({.followers = 1});
   auto const f = reactor.follow(&p, p.flag).key;
   rlimit limit{};
-  if (::getrlimit(RLIMIT_NOFILE, &limit)) return 2;
-  // At least 64 of the numbers below this limit are free.
-  limit.rlim_cur = static_cast<rlim_t>(open_handles()) + 64;
-  if (::setrlimit(RLIMIT_NOFILE, &limit)) return 3;
+  if (::getrlimit(RLIMIT_NOFILE, &limit)) ::_exit(2);
+  // At least 64 of the numbers below this limit are free, or all that the
+  // system allows.
+  limit.rlim_cur =
+      std::min(static_cast<rlim_t>(open_handles()) + 64, limit.rlim_max);
+  if (::setrlimit(RLIMIT_NOFILE, &limit)) ::_exit(3);
   std::vector<int> spare;
   for (int fd; (fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0;)
     spare.push_back(fd);
-  if (errno != EMFILE || spare.size() < 42) return 4;
+  if (errno != EMFILE || spare.size() <= 42) ::_exit(4);
   for (int i = lower_limit ? 42 : 2; i; --i) {
     ::close(spare.back());
     limit.rlim_cur = static_cast<rlim_t>(spare.back()) + 2;
     spare.pop_back();
   }
-  if (lower_limit && ::setrlimit(RLIMIT_NOFILE, &limit)) return 5;
+  if (lower_limit && ::setrlimit(RLIMIT_NOFILE, &limit)) ::_exit(5);
   auto const before = open_handles();
   result out;
   auto first = ex::connect(waiting(reactor, f), receiver{out});
   ex::start(first);
-  if (ring_with(reactor.writer(), spare.front(), 5) != 1) return 6;
-  if (reactor.poll() != error::none || out.calls != 1) return 7;
-  if (out.value != error::none) return 8;
-  if (open_handles() != before) return 9;
+  if (ring_with(reactor.writer(), spare.front(), 5) != 1) ::_exit(6);
+  if (reactor.poll() != error::none || out.calls != 1) ::_exit(7);
+  if (out.value != error::none) ::_exit(8);
+  if (open_handles() != before) ::_exit(9);
   auto second = ex::connect(waiting(reactor, f, 2), receiver{out});
   ex::start(second);
   for (int i = 0; i < 3; ++i)
-    if (ring_with(reactor.writer(), spare.front(), 5, 0) != 0) return 10;
-  if (::write(reactor.writer(), "x", 1) != 1) return 11;
+    if (ring_with(reactor.writer(), spare.front(), 5, 0) != 0) ::_exit(10);
+  if (::write(reactor.writer(), "x", 1) != 1) ::_exit(11);
   for (int i = 0; i < 4 && out.calls == 1; ++i)
-    if (reactor.poll() != error::none) return 12;
-  if (out.calls != 2 || out.value != error::none) return 13;
-  if (open_handles() != before) return 14;
+    if (reactor.poll() != error::none) ::_exit(12);
+  if (out.calls != 2 || out.value != error::none) ::_exit(13);
+  if (open_handles() != before) ::_exit(14);
   reactor.close();
-  return 0;
+  ::_exit(0);
 }
 
 suite shared_tests = [] {
@@ -134,6 +137,9 @@ suite shared_tests = [] {
     while (most && ring_with(reactor.writer(), null, most) != 1) --most;
     // Linux takes 253 handles in one message, macOS 254.
     expect(most >= 253u) << most;
+    // Without places for the whole list, macOS would refuse it.
+    expect(wide.rlim_cur >= static_cast<rlim_t>(before) + most)
+        << wide.rlim_cur << before;
     expect(reactor.poll() == error::none && out.calls == 2 &&
            out.value == error::none);
     expect(open_handles() == before) << open_handles() - before;
@@ -166,7 +172,7 @@ suite shared_tests = [] {
   "a ring arrives in a process without places for its handles"_test = [] {
     for (bool lower_limit : {true, false}) {
       auto child = spawn();
-      if (!child) _exit(crowded_bell(lower_limit));
+      if (!child) crowded_bell(lower_limit);
       int status{};
       expect(::waitpid(child, &status, 0) == child && WIFEXITED(status) &&
              !WEXITSTATUS(status))
