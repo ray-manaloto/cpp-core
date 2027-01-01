@@ -1,0 +1,21 @@
+# clang-tidy configuration for the CI step that checks the includes (#126). It covers the source
+# files and module interfaces of the p2996-mixed-debug build. Not covered: an unneeded or missing
+# import, what stands inside our own headers, code for other presets or systems, bench/,
+# tests/consumer/ and tests/realtime.cpp.
+---
+Checks: "-*,misc-include-cleaner"
+WarningsAsErrors: "*"
+# fmt 12.2.1 turns its compile-time strings off when it sees the macro that clang-tidy defines, and
+# src/app.cpp then does not compile. Remove this line once fmt has a release with commit 60ccad51.
+ExtraArgs: ["-U__clang_analyzer__"]
+CheckOptions:
+  # The check neither asks for these headers nor reports them as unneeded. In this order: imported
+  # modules, headers of the system and of libc++ whose names come from several files, libraries that
+  # are included through one main header, and test files that only add cases.
+  misc-include-cleaner.IgnoreHeaders: >-
+    .*\.cppm;
+    /usr/include/(.*/)?(bits|asm|asm-generic|linux|sys)/.*;
+    /usr/include/(.*/)?(poll|signal|pthread|sched|stdlib|stdio|string|unistd|fcntl)\.h;
+    .*/include/c\+\+/v1/(stdlib|stdio|string)\.h;
+    .*/vcpkg_installed/[^/]+/include/(stdexec|exec|glaze|ut|boost|log_binary)/.*;
+    .*/tests/exec/[^/]+\.hpp
