@@ -48,11 +48,17 @@ constexpr long long half_hour_ms = 1'800'000;
 
 struct waited : io::completion {
   int calls{};
+  io::error result{};
   waited()
-      : io::completion{[](io::completion* op, io::error) noexcept {
-                         ++static_cast<waited*>(op)->calls;
+      : io::completion{[](io::completion* op, io::error code) noexcept {
+                         auto& self = *static_cast<waited*>(op);
+                         ++self.calls;
+                         self.result = code;
                        },
                        [](io::completion*) noexcept { return false; }} {}
+  bool ended(io::error expected) const {
+    return calls == 1 && result == expected;
+  }
 };
 
 template <class Done>
@@ -82,7 +88,8 @@ suite clock_tests = [] {
     reactor.safety_after(50).start(safety);
     wall_clock_jump = -hour;
     poll_until(reactor, [&] { return ordinary.calls && safety.calls; });
-    expect(ordinary.calls == 1 && safety.calls == 1);
+    expect(ordinary.ended(io::error::none));
+    expect(safety.ended(io::error::none));
     reactor.close();
     wall_clock_jump = 0;
   };
@@ -97,9 +104,11 @@ suite clock_tests = [] {
     reactor.safety_after(half_hour_ms).start(safety);
     wall_clock_jump = hour;
     poll_until(reactor, [&] { return brief.calls != 0; });
-    expect(brief.calls == 1 && !ordinary.calls && !safety.calls);
+    expect(brief.ended(io::error::none));
+    expect(!ordinary.calls && !safety.calls);
     reactor.close();
-    expect(ordinary.calls == 1 && safety.calls == 1);
+    expect(ordinary.ended(io::error::cancelled));
+    expect(safety.ended(io::error::cancelled));
     wall_clock_jump = 0;
   };
 };

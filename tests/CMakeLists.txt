@@ -29,6 +29,8 @@ if(TARGET cpp-core::threads)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     foreach(
       _fn
+      fopen
+      fopen64
       pthread_getname_np
       pthread_setname_np
       pthread_setschedparam
@@ -54,6 +56,10 @@ if(TARGET cpp-core::exec)
       cpp-core-loop-tests
       PRIVATE "CPP_CORE_TEST_ADDRESS_WAIT=$<BOOL:${CPP_CORE_EXEC_ADDRESS_WAIT}>"
     )
+  endif()
+  if(APPLE AND CPP_CORE_EXEC_NATIVE)
+    # The native loop still sleeps there (#133).
+    target_compile_definitions(cpp-core-loop-tests PRIVATE CPP_CORE_TEST_IDLE_POLL_SLEEPS=1)
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(CPP_CORE_SANITIZER STREQUAL "tsan" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")

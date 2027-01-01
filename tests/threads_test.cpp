@@ -33,6 +33,8 @@ enum class call {
   read_budget,
   read_mode,
   write_budget,
+  read_quality,
+  confirm_quality,
   write_quality,
   count
 };
@@ -42,6 +44,8 @@ struct fault {
   int next{};        // The error of the call after that one, or 0.
 };
 thread_local fault faults[static_cast<int>(call::count)]{};
+// The first schedule that a worker asked for since the last reset.
+[[maybe_unused]] thread_local int asked_policy{-1}, asked_priority{};
 
 // Returns the error if this is the call to break.
 auto broken(call c) -> std::optional<int> {
@@ -57,10 +61,29 @@ void fail(call c, int code, int nth = 1, int next = 0) {
 [[maybe_unused]] void heal() {
   for (auto& f : faults) f = {};
 }
+
+// Rename after the real fopen succeeds, before Glaze can size the file.
+struct replacement {
+  char const* path;
+  char const* next;
+  bool done{};
+};
+thread_local replacement* replace_after_open{};
+
+auto opened(std::FILE* file, char const* path) -> std::FILE* {
+  auto* change = replace_after_open;
+  if (file && change && std::strcmp(path, change->path) == 0) {
+    replace_after_open = nullptr;
+    change->done = std::rename(change->next, path) == 0;
+  }
+  return file;
+}
 }  // namespace
 
 #ifdef __linux__
 extern "C" {
+std::FILE* __real_fopen(char const*, char const*);
+std::FILE* __real_fopen64(char const*, char const*);
 int __real_pthread_getname_np(pthread_t, char*, size_t);
 int __real_pthread_setname_np(pthread_t, char const*);
 int __real_sched_getaffinity(pid_t, size_t, cpu_set_t*);
@@ -69,6 +92,12 @@ int __real_sched_getscheduler(pid_t);
 int __real_sched_getparam(pid_t, sched_param*);
 int __real_pthread_setschedparam(pthread_t, int, sched_param const*);
 
+std::FILE* __wrap_fopen(char const* path, char const* mode) {
+  return opened(__real_fopen(path, mode), path);
+}
+std::FILE* __wrap_fopen64(char const* path, char const* mode) {
+  return opened(__real_fopen64(path, mode), path);
+}
 int __wrap_pthread_getname_np(pthread_t id, char* s, size_t n) {
   if (auto f = broken(call::read_name)) return *f;
   return __real_pthread_getname_np(id, s, n);
@@ -111,6 +140,10 @@ int __wrap_sched_getparam(pid_t id, sched_param* out) {
 int __wrap_pthread_setschedparam(pthread_t id, int policy,
                                  sched_param const* param) {
   // Code 0 pretends that the change worked.
+  if (asked_policy < 0) {
+    asked_policy = policy;
+    asked_priority = param->sched_priority;
+  }
   if (auto f = broken(call::write_schedule)) return *f;
   return __real_pthread_setschedparam(id, policy, param);
 }
@@ -122,6 +155,10 @@ auto system_call(F*, char const* name) -> F* {
   return reinterpret_cast<F*>(::dlsym(RTLD_NEXT, name));
 }
 extern "C" {
+std::FILE* fopen(char const* path, char const* mode) {
+  static auto const real = system_call(&fopen, "fopen");
+  return opened(real(path, mode), path);
+}
 kern_return_t thread_policy_get(thread_inspect_t id,
                                 thread_policy_flavor_t kind,
                                 thread_policy_t out,
@@ -142,6 +179,20 @@ kern_return_t thread_policy_set(thread_act_t id, thread_policy_flavor_t kind,
   if (auto f = broken(call::write_budget)) return *f;
   return real(id, kind, in, count);
 }
+// Code 0 reports no class in the next two.
+int pthread_get_qos_class_np(pthread_t id, qos_class_t* kind, int* relative) {
+  static auto const real =
+      system_call(&pthread_get_qos_class_np, "pthread_get_qos_class_np");
+  auto f = broken(call::read_quality);
+  if (f && *f) return *f;
+  auto const result = real(id, kind, relative);
+  if (f) *kind = QOS_CLASS_UNSPECIFIED;
+  return result;
+}
+qos_class_t qos_class_self() {
+  static auto const real = system_call(&qos_class_self, "qos_class_self");
+  return broken(call::confirm_quality) ? QOS_CLASS_UNSPECIFIED : real();
+}
 int pthread_set_qos_class_self_np(qos_class_t kind, int relative) {
   static auto const real = system_call(&pthread_set_qos_class_self_np,
                                        "pthread_set_qos_class_self_np");
@@ -156,49 +207,93 @@ using namespace ut;
 namespace threads = com::rsm::threads;
 using threads::error;
 
+auto write_profile(char* path, std::string const& json) -> bool {
+  int fd = ::mkstemp(path);
+  expect(fd >= 0);
+  if (fd < 0) return false;
+  auto const written = ::write(fd, json.data(), json.size());
+  auto const closed = ::close(fd);
+  bool const ready = written == static_cast<ssize_t>(json.size()) && !closed;
+  expect(ready);
+  if (!ready) expect(::unlink(path) == 0);
+  return ready;
+}
+
 // The file disappears before any worker starts.
 auto load(threads::configuration& config, std::string const& json) {
   char path[] = "threads-XXXXXX";
-  int fd = ::mkstemp(path);
-  expect(fd >= 0);
-  expect(::write(fd, json.data(), json.size()) ==
-         static_cast<ssize_t>(json.size()));
-  expect(::close(fd) == 0);
+  if (!write_profile(path, json)) return error::file;
   auto result = config.load(path);
   expect(::unlink(path) == 0);
   return result.failure;
 }
 
 suite thread_tests = [] {
+  "a load finishes reading the profile it opened after a rename"_test = [] {
+    char path[] = "threads-XXXXXX";
+    char next[] = "threads-XXXXXX";
+    if (!write_profile(path, R"([{"name":"one"},{"name":"two"}])")) return;
+    if (!write_profile(next, R"([{"name":"new"}])")) {
+      expect(::unlink(path) == 0);
+      return;
+    }
+
+    threads::configuration config;
+    replacement change{path, next};
+    replace_after_open = &change;
+    auto const first = config.load(path);
+    replace_after_open = nullptr;
+    expect(change.done);
+    expect(first.failure == error::none)
+        << (first.failure == error::bad_json ? "bad_json" : "load failed");
+    expect(config.check("one") == error::none);
+    expect(config.check("two") == error::none);
+    expect(config.check("new") == error::missing);
+
+    expect(config.load(path).failure == error::none);
+    expect(config.check("one") == error::missing);
+    expect(config.check("two") == error::missing);
+    expect(config.check("new") == error::none);
+    if (!change.done) expect(::unlink(next) == 0);
+    expect(::unlink(path) == 0);
+  };
+
   "the entire startup file must be valid before any thread starts"_test = [] {
     threads::configuration config;
     expect(config.load(nullptr).failure == error::file);
     expect(config.load("missing-directory/file").failure == error::file);
     expect(load(config, R"([{"name":"a"},{"name":"a"}])") ==
            error::duplicate_name);
-    for (auto json :
-         {R"([{"name":"a","name":"b"}])",
-          R"([{"name":"a","core":null}])",
-          "",
-          "[]",
-          "[{}]",
-          R"([{"name":"a"},{}])",
-          R"([{"name":"a\u0000b"}])",
-          R"([{"name":"a","typo":1}])",
-          R"([{"name":"a"}]junk)",
-          R"([{"name":"a","core":-1}])",
-          R"([{"name":"a","core":0.5}])",
-          R"([{"name":"a","core":4294967296}])",
-          R"([{"name":""}])",
-          "[{\"name\":\"\xff\"}]",
-          R"([{"name":"a","fifo":null}])",
-          R"([{"name":"a","fifo":-1}])",
-          R"([{"name":"a","fifo":1,"fifo":2}])",
-          R"([{"name":"a","qos":7}])",
-          R"([{"name":"a","realtime":null}])",
-          R"([{"name":"a","realtime":{"typo":1}}])",
-          R"([{"name":"a"},{"name":"b","fifo":100,"qos":"typo"}])"}) {
-      expect(load(config, json) != error::none);
+    struct row {
+      char const* json;
+      error failure;
+    };
+    for (auto [json, failure] : {
+             row{R"([{"name":"a","name":"b"}])", error::bad_json},
+             {R"([{"name":"a","core":null}])", error::bad_json},
+             {"", error::bad_json},
+             {"[]", error::bad_json},
+             {"[{}]", error::bad_name},
+             {R"([{"name":"a"},{}])", error::bad_name},
+             {R"([{"name":"a\u0000b"}])", error::bad_name},
+             {R"([{"name":""}])", error::bad_name},
+             {R"([{"name":"a","typo":1}])", error::bad_json},
+             {R"([{"name":"a"}]junk)", error::bad_json},
+             {R"([{"name":"a","core":-1}])", error::bad_json},
+             {R"([{"name":"a","core":0.5}])", error::bad_json},
+             {R"([{"name":"a","core":4294967296}])", error::bad_json},
+             {"[{\"name\":\"\xff\"}]", error::bad_json},
+             {R"([{"name":"a","fifo":null}])", error::bad_json},
+             {R"([{"name":"a","fifo":-1}])", error::bad_json},
+             {R"([{"name":"a","fifo":1,"fifo":2}])", error::bad_json},
+             {R"([{"name":"a","qos":7}])", error::bad_json},
+             {R"([{"name":"a","realtime":null}])", error::bad_json},
+             {R"([{"name":"a","realtime":{"typo":1}}])", error::bad_json},
+             {R"([{"name":"a"},{"name":"b","fifo":100,"qos":"typo"}])",
+              error::unsupported},
+         }) {
+      auto const got = load(config, json);
+      expect(got == failure) << json << static_cast<int>(got);
       expect(config.apply("a").failure == error::missing);
     }
   };
@@ -313,7 +408,9 @@ suite thread_tests = [] {
             sched_param param{};
             expect(::sched_setscheduler(0, SCHED_OTHER | flag, &param) == 0);
             auto before = threads::current();
+            asked_policy = -1;
             auto result = config.apply("rt");
+            expect(asked_policy == (SCHED_FIFO | flag) && asked_priority == 1);
             auto after = threads::current();
             int const policy = ::sched_getscheduler(0);
             expect(::sched_getparam(0, &param) == 0);
@@ -347,7 +444,11 @@ suite thread_tests = [] {
                             std::to_string(::sched_getcpu()) + "}]") ==
            error::none);
     std::thread([&] {
+      // Not the default, so that an undo to a fixed policy is noticed.
+      sched_param none{};
+      expect(::sched_setscheduler(0, SCHED_BATCH, &none) == 0);
       auto const before = threads::current();
+      expect(before.policy == SCHED_BATCH);
       cpu_set_t mask{};
       expect(::sched_getaffinity(0, sizeof mask, &mask) == 0);
       struct attempt {
@@ -391,7 +492,14 @@ suite thread_tests = [] {
         fail(where, EIO, 2);
         auto result = config.apply("rt");
         heal();
-        expect(result.failure == error::system && result.native == EIO);
+        expect(result.failure == error::system && result.native == EIO &&
+               !result.restore);
+        auto after = threads::current();
+        cpu_set_t now{};
+        expect(::sched_getaffinity(0, sizeof now, &now) == 0);
+        expect(!std::strcmp(after.name, before.name) &&
+               CPU_EQUAL(&mask, &now) && after.policy == before.policy &&
+               after.priority == before.priority);
       }
       for (auto where : {call::read_policy, call::read_priority}) {
         fail(where, EIO);
@@ -416,6 +524,17 @@ suite thread_tests = [] {
         auto result = config.apply("rt");
         expect(result.failure == error::permission_denied &&
                result.native == EPERM && result.restore == EIO);
+      }).join();
+    // apply() reads the mask before the change, after it and after the undo.
+    for (int code : {EIO, 0})
+      std::thread([&] {
+        fail(call::write_schedule, EPERM);
+        fail(call::read_mask, code, 3);
+        auto result = config.apply("rt");
+        expect(result.failure == error::permission_denied &&
+               result.native == EPERM &&
+               result.restore == (code ? code : EINVAL))
+            << code << result.restore;
       }).join();
     std::thread([&] {
       auto const before = threads::current();
@@ -492,6 +611,31 @@ suite thread_tests = [] {
       expect(!after.native && after.quality == QOS_CLASS_UTILITY &&
              ::qos_class_self() == QOS_CLASS_UTILITY &&
              !after.budget.computation_ns);
+    }).join();
+    std::thread([&] {
+      // The class is really set here, so only the undo can bring the old one
+      // and its relative priority back.
+      expect(::pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, -3) ==
+             0);
+      fail(call::read_quality, EIO);
+      auto result = config.apply("q");
+      expect(result.failure == error::system && result.native == EIO &&
+             !result.restore);
+      fail(call::confirm_quality, 0);
+      result = config.apply("q");
+      expect(result.failure == error::not_confirmed && !result.restore);
+      qos_class_t kind{};
+      int relative{};
+      expect(::pthread_get_qos_class_np(::pthread_self(), &kind, &relative) ==
+                 0 &&
+             kind == QOS_CLASS_USER_INITIATED && relative == -3)
+          << static_cast<int>(kind) << relative;
+      // A thread cannot go back to having no class, and the result says so.
+      fail(call::read_quality, 0);
+      fail(call::confirm_quality, 0);
+      result = config.apply("q");
+      expect(result.failure == error::not_confirmed && result.restore == EINVAL)
+          << result.restore;
     }).join();
     std::thread([&] {
       // This call takes a thread out of the QoS system for good.
