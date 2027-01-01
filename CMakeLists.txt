@@ -7,7 +7,7 @@ set(
   CPP_CORE_COMPONENTS
   "logging"
   CACHE STRING
-  "Components to build (logging, exec, threads or a semicolon-separated list)"
+  "Components to build (logging, exec, threads, automation or a semicolon-separated list)"
 )
 if(NOT CPP_CORE_COMPONENTS)
   message(FATAL_ERROR "Select at least one cpp-core component")
@@ -32,6 +32,9 @@ endif()
 
 # The modular libraries: each library is a C++ module.
 add_subdirectory(modules)
+if("automation" IN_LIST CPP_CORE_COMPONENTS)
+  include(cmake/automation.cmake)
+endif()
 if(TARGET cpp-core-logging)
   get_target_property(CPP_CORE_LOGGING_ASSEMBLED_MODULE cpp-core-logging CPP_CORE_ASSEMBLED_MODULE)
 
@@ -64,6 +67,24 @@ include(CMakePackageConfigHelpers)
 
 set(_targets ${CPP_CORE_COMPONENTS})
 list(TRANSFORM _targets PREPEND "cpp-core-")
+if("automation" IN_LIST CPP_CORE_COMPONENTS)
+  install(
+    TARGETS cpp-core-automation
+      cpp-core-host-check
+      cpp-core-link-private-patterns
+      cpp-core-retry-download
+      cpp-core-link-mise-fallback
+    EXPORT CoreTargets
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  )
+  install(
+    DIRECTORY include/cpp-core/automation
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cpp-core"
+  )
+  list(REMOVE_ITEM _targets cpp-core-automation)
+endif()
+if(_targets)
 install(
   TARGETS ${_targets}
   EXPORT CoreTargets
@@ -71,6 +92,7 @@ install(
   FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_DATADIR}/cpp-core/modules"
   CXX_MODULES_BMI DESTINATION "${CMAKE_INSTALL_LIBDIR}/cpp-core/bmi/$<CONFIG>"
 )
+endif()
 
 install(
   EXPORT CoreTargets

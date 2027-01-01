@@ -354,6 +354,8 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         "release": ("logging", "Release"),
         "asan": ("logging", "Debug"),
         "mixed-asan": ("logging;exec;threads", "Debug"),
+        "automation-debug": ("automation", "Debug"),
+        "automation-asan": ("automation", "Debug"),
     }
     if family == "p2996":
         variants["tsan"] = ("logging", "Debug")
@@ -362,7 +364,7 @@ def run_preset(preset: str, *, analyze: bool = False) -> None:
         raise ValueError(f"unsupported preset {preset}")
     components, build_type = variants[variant]
     target = triplet(family)
-    sanitizer = variant.removeprefix("mixed-")
+    sanitizer = variant.removeprefix("mixed-").removeprefix("automation-")
     if sanitizer in {"asan", "tsan"}:
         target += f"-{sanitizer}"
     shared_waits = variant in {"address-debug", "mixed-asan", "mixed-tsan"}

@@ -192,9 +192,7 @@ if(TARGET cpp-core::exec)
   endif()
 endif()
 
-if(NOT TARGET cpp-core-logging)
-  return()
-endif()
+if(TARGET cpp-core-logging)
 
 # The test code is an object library, so that the string catalog tooling can scan it for the
 # messages that need a catalog ID (see cmake/catalog.cmake).
@@ -232,5 +230,27 @@ if(CPP_CORE_SANITIZER STREQUAL "rtsan")
     PROPERTIES
       PASS_REGULAR_EXPRESSION
         "RealtimeSanitizer: unsafe-library-call[\r\n]+Intercepted call to real-time unsafe function .malloc."
+  )
+endif()
+endif()
+
+if(TARGET cpp-core::automation)
+  add_executable(cpp-core-automation-tests automation/unit_tests.cpp)
+  target_compile_features(cpp-core-automation-tests PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-automation-tests PRIVATE cpp-core::automation)
+  add_test(NAME cpp-core-automation-tests COMMAND cpp-core-automation-tests)
+
+  add_executable(cpp-core-automation-parity automation/parity.cpp)
+  target_compile_features(cpp-core-automation-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-automation-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-automation-parity
+    COMMAND
+      cpp-core-automation-parity
+      "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals"
+      "$<TARGET_FILE:cpp-core-host-check>"
+      "$<TARGET_FILE:cpp-core-link-private-patterns>"
+      "$<TARGET_FILE:cpp-core-retry-download>"
+      "$<TARGET_FILE:cpp-core-link-mise-fallback>"
   )
 endif()

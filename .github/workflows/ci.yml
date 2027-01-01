@@ -163,6 +163,7 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-automation-debug"
       - name: Check the includes of the source files in the mixed build
         if: matrix.preset == 'p2996-debug'
         run: |
@@ -203,6 +204,7 @@ jobs:
             python3 -I -B mise/ci/debug.py --preset "$family-$variant"
             mise run audit:package "$family-$variant"
           done
+          python3 -I -B mise/ci/debug.py --preset "$family-automation-asan"
 
   ci:
     name: ci

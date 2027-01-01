@@ -25,6 +25,10 @@
     "benchmarks": {
       "description": "The event loop benchmark in bench/",
       "dependencies": ["benchmark"]
+    },
+    "automation": {
+      "description": "Stdlib-only process, filesystem, git and CLI helpers for script migration",
+      "dependencies": []
     }
   }
 }
