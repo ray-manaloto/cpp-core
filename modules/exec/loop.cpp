@@ -386,8 +386,8 @@ int drain_named(int fd) noexcept {
   return 1;
 }
 
-// Anyone who knows the path can ring this socket. With a peer, the kernel
-// would refuse every other sender. A name without a file starts with a zero.
+// Anyone who knows the path can ring this socket. With a peer, Linux would
+// refuse every other sender. A name without a file starts with a zero.
 bool has_path(int fd) noexcept {
   sockaddr_un own{};
   socklen_t size = sizeof(own);

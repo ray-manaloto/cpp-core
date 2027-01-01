@@ -35,6 +35,24 @@ bool has_ring(int fd) {
   return ::recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) >= 0;
 }
 
+// Put more rings into a named socket than a loop takes in one turn.
+auto fill(named_reader const& socket) -> unsigned {
+  int const room = 1 << 17;
+#ifdef __linux__
+  // A new network namespace, such as a container's, lets only eleven messages
+  // wait in a socket. That limit does not apply to messages from itself.
+  expect(!::setsockopt(socket.fd, SOL_SOCKET, SO_SNDBUF, &room, sizeof(room)));
+  unsigned count = 0;
+  while (bell::ring_path(socket.fd, socket.path) == bell::delivery::sent)
+    ++count;
+  return count;
+#else
+  // macOS counts bytes and holds fewer than 64 rings without this.
+  expect(!::setsockopt(socket.fd, SOL_SOCKET, SO_RCVBUF, &room, sizeof(room)));
+  return fill_reader(socket.path);
+#endif
+}
+
 suite named_bells = [] {
   "another program wakes the loop by path"_test = [] {
     folder where;
@@ -146,12 +164,8 @@ suite named_bells = [] {
   "a loop takes the rings of a full named bell in turns of 64"_test = [] {
     folder where;
     named_reader socket(where, "bell");
-    // macOS counts bytes and holds fewer than 64 rings without this.
-    int const room = 1 << 17;
-    expect(
-        !::setsockopt(socket.fd, SOL_SOCKET, SO_RCVBUF, &room, sizeof(room)));
-    auto const count = fill_reader(socket.path);
-    expect(count > 64u) << count << "rings fit, check max_dgram_qlen";
+    auto const count = fill(socket);
+    expect(count > 64u) << count;
     int const same = ::dup(socket.fd);
     page p;
     loop reactor({.followers = 1, .timers = 1});
