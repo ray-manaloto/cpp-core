@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "boost-asio",
   "version": "1.92.0",
-  "port-version": 2,
+  "port-version": 3,
   "description": "Boost asio module",
   "homepage": "https://www.boost.org/library/latest/asio/",
   "documentation": "https://www.boost.org/libs/asio",
