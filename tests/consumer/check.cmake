@@ -104,6 +104,7 @@ _read_cache_var(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
 _read_cache_var(_build_type CMAKE_BUILD_TYPE)
 _read_cache_var(_configured_components CPP_CORE_COMPONENTS)
 _read_cache_var(_address_wait CPP_CORE_EXEC_ADDRESS_WAIT)
+_read_cache_var(_native CPP_CORE_EXEC_NATIVE)
 _read_cache_var(_vcpkg_triplet VCPKG_TARGET_TRIPLET)
 _read_cache_var(_vcpkg_installed_dir VCPKG_INSTALLED_DIR)
 _read_cache_var(_clang_scan_deps CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS)
@@ -422,6 +423,8 @@ set(
 if(_component STREQUAL "exec")
   # The installed suite compares this with what the moved archive can do.
   list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_ADDRESS_WAIT=${_address_wait}")
+  # It leaves out a case that the native loop does not pass on macOS.
+  list(APPEND _base_cmake_args "-DCPP_CORE_EXEC_NATIVE=${_native}")
 endif()
 if(NOT "${_c_compiler}" STREQUAL "")
   list(APPEND _base_cmake_args "-DCMAKE_C_COMPILER=${_c_compiler}")
