@@ -830,4 +830,3 @@ Forks and archived repositories were skipped.
 | `dotfiles-v2/tasks/lib/link-private-patterns.sh` | `cpp-core-link-private-patterns` | create, idempotent, keep regular file |
 | `dotfiles-v2/unix/home/.config/mise/lib/retry-on-download-mismatch.sh` | `cpp-core-retry-download` | retry signatures, fail-closed, invalid env |
 | `dotfiles-v2/tasks/lib/link-mise-fallback.sh` | `cpp-core-link-mise-fallback` | empty dir becomes the link |
-
