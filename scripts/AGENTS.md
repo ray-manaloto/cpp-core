@@ -10,7 +10,7 @@ All are stdlib-only Python, none invokes a compiler.
 |--------|---------|
 | `scripts/audit_index.py` | Parses `open-items.md` into registry (`--write`, `--check`) |
 | `scripts/citations.py` | Finds citations the audit makes, and what file each names |
-| `scripts/anchor_citations.py` | Hashes every source line the audit cites, checks it still says what it said (`--write`, `--check`) |
+| `scripts/anchor_citations.py` | Checks cited source lines with `--check`. After correcting misplaced citations, use `--write`. Add `--accept-drift` only for reviewed changes to the cited text. |
 | `scripts/verify_audit.py` | Every check that does not need a compiler |
 | `scripts/test_verify_audit.py` | Breaks the tree in many ways and checks measure invariants, asserts checker catches each one |
 | `scripts/audit_summary.py` | Registry sliced — answer without the reading |

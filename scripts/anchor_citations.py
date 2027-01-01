@@ -9,13 +9,14 @@ citations were stale after one reformat, and two of them named lines the file di
 
 This records what every cited line says, and checks that it still says it.
 
-    python3 scripts/anchor_citations.py --write     regenerate the baseline
+    python3 scripts/anchor_citations.py --write     regenerate the baseline after fixing citations
     python3 scripts/anchor_citations.py --check     compare the tree with the baseline
     python3 scripts/anchor_citations.py             report what the baseline holds
 
 THE BASELINE IS DERIVED. Like audit-index.json, it is never hand-edited.
-Regenerating it is a deliberate act, and `--write` prints what drifted before it overwrites the
-file, so blessing a drift is something you can see you have done.
+If a line still cited at the same number has changed, `--write` reports the drift and stops.
+Correct misplaced references first. Use `--write --accept-drift` only after checking that the
+remaining citations still describe the changed lines.
 
 THE HASH IS WHITESPACE-INSENSITIVE. A re-indent does not change what a line says. Moving a
 line does: the content at the cited line number is different, and the hash says so.
@@ -111,9 +112,10 @@ def load() -> dict:
         return {}
 
 
-def drift_report(before: dict, after: dict) -> list[str]:
-    """What changed between two baselines."""
+def drift_report(before: dict, after: dict) -> tuple[list[str], bool]:
+    """Report all changes and flag changed text at a line both baselines cite."""
     report: list[str] = []
+    shifted = False
     old_files = before.get("files", {})
     for name in sorted(set(old_files) | set(after)):
         old_lines = old_files.get(name, {})
@@ -124,21 +126,29 @@ def drift_report(before: dict, after: dict) -> list[str]:
             elif number not in new_lines:
                 report.append(f"{name}:{number} is no longer cited")
             elif old_lines[number] != new_lines[number]:
+                shifted = True
                 report.append(f"{name}:{number} no longer says what it said")
-    return report
+    return report, shifted
 
 
-def write() -> int:
-    """Regenerate the baseline, and say what drifted."""
+def write(*, accept_drift: bool = False) -> int:
+    """Regenerate the baseline without silently accepting changed source lines."""
     before = load()
     anchors = current()
-    report = drift_report(before, anchors)
+    report, shifted = drift_report(before, anchors)
     if report:
         print(f"{len(report)} change(s) since the last baseline:")
         for line in report:
             print(f"  drift: {line}")
     else:
         print("nothing has drifted since the last baseline")
+    if shifted and not accept_drift:
+        print(
+            "Baseline unchanged. Check the cited lines and fix misplaced references. "
+            "To accept reviewed changes, run with --write --accept-drift.",
+            file=sys.stderr,
+        )
+        return 1
     BASELINE.write_text(render(anchors), encoding="utf-8")
     lines = sum(len(values) for values in anchors.values())
     print(
@@ -241,16 +251,25 @@ def report() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n")[0], allow_abbrev=False
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--write", action="store_true", help="regenerate the baseline")
     group.add_argument(
         "--check", action="store_true", help="compare the tree with the baseline"
     )
+    parser.add_argument(
+        "--accept-drift",
+        action="store_true",
+        help="with --write, accept reviewed changes to previously cited lines",
+    )
     args = parser.parse_args(argv)
 
+    if args.accept_drift and not args.write:
+        parser.error("--accept-drift requires --write")
     if args.write:
-        return write()
+        return write(accept_drift=args.accept_drift)
     if args.check:
         return check()
     return report()
