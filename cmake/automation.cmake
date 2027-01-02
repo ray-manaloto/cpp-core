@@ -40,6 +40,16 @@ function(cpp_core_add_pilot name source)
   endif()
 endfunction()
 
+add_executable(cpp-core-audit src/cli/audit.cpp src/audit/sha256.cpp)
+target_compile_features(cpp-core-audit PRIVATE cxx_std_26)
+target_link_libraries(cpp-core-audit PRIVATE cpp-core::automation)
+if(cpp_core_DEVELOPER_MODE)
+  target_compile_options(
+    cpp-core-audit
+    PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
+  )
+endif()
+
 cpp_core_add_pilot(cpp-core-host-check src/cli/host_check.cpp)
 cpp_core_add_pilot(cpp-core-link-private-patterns src/cli/link_private_patterns.cpp)
 cpp_core_add_pilot(cpp-core-retry-download src/cli/retry_download.cpp)

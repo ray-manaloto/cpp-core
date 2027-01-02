@@ -198,6 +198,14 @@ if(TARGET cpp-core::automation)
   target_link_libraries(cpp-core-automation-tests PRIVATE cpp-core::automation)
   add_test(NAME cpp-core-automation-tests COMMAND cpp-core-automation-tests)
 
+  add_executable(cpp-core-audit-parity automation/audit_parity.cpp)
+  target_compile_features(cpp-core-audit-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-audit-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-audit-parity
+    COMMAND cpp-core-audit-parity "${PROJECT_SOURCE_DIR}" "$<TARGET_FILE:cpp-core-audit>"
+  )
+
   add_executable(cpp-core-automation-parity automation/parity.cpp)
   target_compile_features(cpp-core-automation-parity PRIVATE cxx_std_26)
   target_link_libraries(cpp-core-automation-parity PRIVATE cpp-core::automation)

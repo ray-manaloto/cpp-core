@@ -4,7 +4,10 @@
 check. The test breaks the tree in many ways and asserts that each one is caught. If you add a
 check, add a mutation for it.
 
-All are stdlib-only Python, none invokes a compiler.
+The checkers are being converted to `cpp-core-audit`, built by cpp-core on the
+`automation` component. The Python versions stay until the C++ binaries pass in CI.
+Parity tests compare the C++ citation check, the registry check, and `verify` with
+the Python output. None of these checks invokes a compiler.
 
 | Script | Purpose |
 |--------|---------|

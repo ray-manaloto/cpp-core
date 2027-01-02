@@ -808,8 +808,9 @@ Target: one `pc-hub` CLI on automation modules. Docker entrypoints stay shell.
 
 ## cpp-core
 
-Audit scripts in `scripts/*.py` and `mise/ci/debug.py` stay Python: they are research checkers,
-and AGENTS.md requires them to stay stdlib-only. Repro shell scripts under `docs/` stay as recorded runs.
+Audit scripts in `scripts/*.py` and `mise/ci/debug.py` are converted to `cpp-core-audit`.
+The Python versions stay until the C++ binaries pass in CI, then CI, hk, and the mise
+tasks switch to the C++ binaries. Repro shell scripts under `docs/` stay as recorded runs.
 
 ## knowledge-base-v2 and opencode-free-models
 

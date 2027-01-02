@@ -45,6 +45,8 @@ and it is deliberately conservative about what enters the module interface.
 
 - Run `mise run audit:test` before trusting the checker. Before every commit, `mise run audit:verify` must pass (hk `audit-verify` in check, fix, pre-commit and pre-push).
 
+- The audit checkers are C++ binaries built by cpp-core (`cpp-core-audit`). The Python scripts stay until those binaries pass in CI, then CI, hk, and the mise tasks call the C++ binaries.
+
 - Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. The main ruleset and `.shipkit.toml` (for READY) both require the aggregate `ci` check.
 
 - Every change goes through a pull request. Use the **cpp-core-ship** skill before starting work in a new clone or worktree, committing, shipping or merging. Check the merging account's `users.noreply.github.com` address before the first commit or merge in a new clone. Agents use `shipkit worktree new <slug>` and `wt/*`, report the local gate in the PR and ship with the sanctioned `pr:ship` command. At READY, record the `post-task-learn` review and stop. Only the lead runs `pr:finish` (dotfiles-v2 D103, D167 and D205). Never push to `main`. The owner decides repository deletion, rewriting or force-pushing `main`, changing visibility and removing a protection.
