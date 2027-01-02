@@ -187,6 +187,8 @@ class SanitizerChecks(unittest.TestCase):
 
             tsan = "-fsanitize=thread"
             disabled = tsan + " -fno-sanitize=thread"
+            reset = tsan + " -fno-sanitize=all"
+            restored = "-fsanitize=alignment -fno-sanitize=all " + tsan
             address = "-fsanitize=address"
             asan = address + ",undefined"
             split = address + " -fsanitize=undefined"
@@ -195,11 +197,14 @@ class SanitizerChecks(unittest.TestCase):
                 ("p2996-mixed-tsan", "none", "", "", "CPP_CORE_SANITIZER=tsan"),
                 ("p2996-mixed-tsan", "tsan", "", tsan, "CMAKE_CXX_FLAGS"),
                 ("p2996-mixed-tsan", "tsan", disabled, tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", reset, tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", tsan, reset, "CMAKE_EXE_LINKER_FLAGS"),
                 ("p2996-mixed-tsan", "tsan", tsan, "", "CMAKE_EXE_LINKER_FLAGS"),
                 ("gcc16-mixed-asan", "asan", address, asan, "CMAKE_CXX_FLAGS"),
                 ("gcc16-mixed-debug", "none", tsan, "", "CMAKE_CXX_FLAGS"),
                 ("gcc16-mixed-debug", "asan", asan, asan, "CPP_CORE_SANITIZER=none"),
                 ("p2996-mixed-tsan", "tsan", tsan, tsan, "Missing stdexec"),
+                ("p2996-mixed-tsan", "tsan", restored, tsan, "Missing stdexec"),
                 ("gcc16-mixed-asan", "asan", asan, asan, "Missing stdexec"),
                 ("gcc16-mixed-asan", "asan", split, asan, "Missing stdexec"),
             ):
