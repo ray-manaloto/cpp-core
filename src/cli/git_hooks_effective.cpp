@@ -66,8 +66,8 @@ static auto shorten_home(std::string text) -> std::string {
 }
 
 static auto fail(std::string const& message) -> void {
-  auto line =
-      shorten_home("FAIL git-hooks-effective: " + current_dir() + ": " + message);
+  auto line = shorten_home("FAIL git-hooks-effective: " + current_dir() + ": " +
+                           message);
   std::fprintf(stderr, "%s\n", line.c_str());
   g_failed = 1;
 }

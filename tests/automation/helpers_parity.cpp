@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "cpp-core/automation/cli.hpp"
 #include "cpp-core/automation/process.hpp"
 
 using cpp_core::automation::process_spec;
