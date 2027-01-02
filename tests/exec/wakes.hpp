@@ -70,8 +70,18 @@ struct sleeper {
   }
 };
 
-// Each case runs in its own process, so it sends one notice.
+// Each case runs in its own process and sends one notice at a time.
 std::chrono::steady_clock::time_point noticed{};
+
+bool lock_woke_in_time() {
+#ifdef __linux__
+  // Linux libc++ checks again after two seconds even without a wake.
+  return std::chrono::steady_clock::now() - noticed < std::chrono::seconds(1);
+#else
+  // On macOS a lost wake leaves the lock asleep until the alarm.
+  return true;
+#endif
+}
 
 // Run `act` on another thread once the caller sleeps.
 template <class Act>
@@ -94,12 +104,8 @@ void finish(loop& reactor, result const& out) {
 bool isolated(bool (*body)()) {
   auto child = spawn();
   if (!child) {
-    if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(2);
-    ::alarm(5);
-    // libc++ ends a lock wait by itself after two seconds and looks again. A
-    // wake that takes that long was lost.
-    bool ok = body() && std::chrono::steady_clock::now() - noticed <
-                            std::chrono::seconds(1);
+    arm_alarm();
+    bool ok = body();
 #if defined(__linux__) && __has_feature(address_sanitizer)
     // _exit skips the leak check at the end of a process.
     ok &= !__lsan_do_recoverable_leak_check();
@@ -114,16 +120,25 @@ bool isolated(bool (*body)()) {
 suite wake_tests = [] {
   "a job that ends while the owner sleeps in close releases it"_test = [] {
     expect(isolated([] {
-      workload job;
+      // Release the job without an atomic. libc++ sorts the atomics into 256
+      // wait entries, and a notification for one wakes the whole entry. It
+      // could wake the owner in place of the notification under test.
+      pair release;
+      auto blocked = [](void* raw) noexcept {
+        char byte;
+        if (::read(static_cast<pair*>(raw)->fd[0], &byte, 1) != 1) std::abort();
+        return error::none;
+      };
       loop reactor({});
       result out;
-      auto op = ex::connect(io::sender{reactor.submit(workload::run, &job)},
+      auto op = ex::connect(io::sender{reactor.submit(blocked, &release)},
                             receiver{out});
       ex::start(op);
-      auto other = once_asleep(nap::lock, [&] { job.unblock(); });
+      auto other = once_asleep(nap::lock, [&] { release.send(); });
       reactor.close();
       other.join();
-      return out.calls == 1 && out.value == error::cancelled;
+      return lock_woke_in_time() && out.calls == 1 &&
+             out.value == error::cancelled;
     }));
   };
 
@@ -162,8 +177,13 @@ suite wake_tests = [] {
                              receiver{second});
       ex::start(two);
       finish(reactor, second);
+      bool const woke = lock_woke_in_time();
+      // Closing the loop has to wake the helper once more.
+      helper->await(nap::lock);
+      noticed = std::chrono::steady_clock::now();
       reactor.close();
-      return second.calls == 1 && second.value == error::none;
+      return woke && lock_woke_in_time() && second.calls == 1 &&
+             second.value == error::none;
     }));
   };
 

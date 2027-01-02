@@ -216,8 +216,7 @@ suite notification_protocol = [] {
       [] {
         auto child = spawn();
         if (!child) {
-          if (std::signal(SIGALRM, SIG_DFL) == SIG_ERR) _exit(1);
-          ::alarm(3);
+          arm_alarm();
           nonblocking_pair full, live;
           if (!fill_writer(full.fd[1])) _exit(2);
           int alias = ::dup(full.fd[1]);

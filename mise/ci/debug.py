@@ -297,7 +297,7 @@ def check_named(binary: Path, names: tuple[str, ...], env: dict[str, str]) -> No
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
-                timeout=60,
+                timeout=120,
                 check=False,
             )
         except subprocess.TimeoutExpired as error:

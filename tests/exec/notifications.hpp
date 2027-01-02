@@ -747,8 +747,10 @@ suite shared_tests = [] {
                              // Bound the failure if the only wake was already
                              // consumed.
                              if (!self.helper.calls) {
-                               self.guard.emplace(self.reactor.after(0));
-                               if (self.reactor.run_one() != error::none)
+                               self.guard.emplace(
+                                   self.reactor.safety_after(hang_limit));
+                               if (self.reactor.run_one() != error::none ||
+                                   self.guard->out.calls)
                                  return;
                              }
                              self.seen = e == error::cancelled &&

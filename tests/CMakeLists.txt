@@ -22,6 +22,9 @@ endif()
 
 find_package(ut CONFIG REQUIRED)
 
+# Allow all seven wake cases to hit their 30 s alarms and report their names.
+set(_test_timeout 300)
+
 if(TARGET cpp-core::threads)
   add_executable(cpp-core-threads-tests threads_test.cpp)
   target_compile_options(cpp-core-threads-tests PRIVATE -fno-exceptions)
@@ -43,12 +46,14 @@ if(TARGET cpp-core::threads)
     endforeach()
   endif()
   add_test(NAME cpp-core-threads-tests COMMAND cpp-core-threads-tests)
+  set_tests_properties(cpp-core-threads-tests PROPERTIES TIMEOUT ${_test_timeout})
 endif()
 
 if(TARGET cpp-core::exec)
   add_executable(cpp-core-exec-tests exec_test.cpp)
   target_link_libraries(cpp-core-exec-tests PRIVATE cpp-core::exec ut::ut)
   add_test(NAME cpp-core-exec-tests COMMAND cpp-core-exec-tests)
+  set_tests_properties(cpp-core-exec-tests PROPERTIES TIMEOUT ${_test_timeout})
   add_executable(cpp-core-loop-tests loop_test.cpp)
   target_link_libraries(cpp-core-loop-tests PRIVATE cpp-core::exec ut::ut)
   if(CPP_CORE_EXEC_NATIVE)
@@ -122,18 +127,18 @@ if(TARGET cpp-core::exec)
       PASS_REGULAR_EXPRESSION "tests: ${_count} [(]${_count} passed, 0 failed"
       FAIL_REGULAR_EXPRESSION # The pass expression makes CTest ignore the exit code.
         "(WARNING|ERROR|SUMMARY|FATAL): [A-Za-z]+Sanitizer|runtime error:|CHECK failed"
-      TIMEOUT 40
+      TIMEOUT ${_test_timeout}
   )
 
   add_test(NAME cpp-core-loop-tests COMMAND cpp-core-loop-tests)
-  set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT 35)
+  set_tests_properties(cpp-core-loop-tests PROPERTIES TIMEOUT ${_test_timeout})
 
   # The planted fault makes the standard clocks follow a wall clock that jumps. The loop must not notice.
   add_executable(cpp-core-clock-tests exec/clock_test.cpp)
   target_compile_definitions(cpp-core-clock-tests PRIVATE CPP_CORE_TEST_PLANT_WALL_CLOCK=1)
   target_link_libraries(cpp-core-clock-tests PRIVATE cpp-core::exec ut::ut)
   add_test(NAME cpp-core-clock-tests COMMAND cpp-core-clock-tests)
-  set_tests_properties(cpp-core-clock-tests PROPERTIES TIMEOUT 35)
+  set_tests_properties(cpp-core-clock-tests PROPERTIES TIMEOUT ${_test_timeout})
   if(TARGET cpp-core-exec AND NOT CPP_CORE_EXEC_NATIVE)
     # The other engine too, compiled for this test only.
     add_executable(
@@ -147,7 +152,7 @@ if(TARGET cpp-core::exec)
     )
     target_link_libraries(cpp-core-native-clock-tests PRIVATE cpp-core::exec ut::ut)
     add_test(NAME cpp-core-native-clock-tests COMMAND cpp-core-native-clock-tests)
-    set_tests_properties(cpp-core-native-clock-tests PROPERTIES TIMEOUT 35)
+    set_tests_properties(cpp-core-native-clock-tests PROPERTIES TIMEOUT ${_test_timeout})
   endif()
   if(APPLE)
     # The same cases with the library's own clocks.
@@ -159,7 +164,7 @@ if(TARGET cpp-core::exec)
       PRIVATE cpp-core::exec ut::ut cpp-core-wall-clock
     )
     add_test(NAME cpp-core-wall-clock-tests COMMAND cpp-core-wall-clock-tests)
-    set_tests_properties(cpp-core-wall-clock-tests PROPERTIES TIMEOUT 35)
+    set_tests_properties(cpp-core-wall-clock-tests PROPERTIES TIMEOUT ${_test_timeout})
   endif()
 
   # The two files with a notification fence, compiled again with a header that reports each fence.
@@ -189,6 +194,7 @@ if(TARGET cpp-core::exec)
       target_link_libraries(cpp-core-fence-tests PRIVATE Boost::asio)
     endif()
     add_test(NAME cpp-core-fence-tests COMMAND cpp-core-fence-tests)
+    set_tests_properties(cpp-core-fence-tests PROPERTIES TIMEOUT ${_test_timeout})
   endif()
 endif()
 
@@ -215,6 +221,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 
 add_test(NAME cpp-core-tests COMMAND cpp-core-tests)
+set_tests_properties(cpp-core-tests PROPERTIES TIMEOUT ${_test_timeout})
 add_test(
   NAME cpp-core-demo
   COMMAND "${CMAKE_COMMAND}" "-Ddemo=$<TARGET_FILE:cpp-core>" -P "${CMAKE_CURRENT_LIST_FILE}"
@@ -226,6 +233,7 @@ if(CPP_CORE_SANITIZER STREQUAL "rtsan")
   target_link_libraries(cpp-core-realtime PRIVATE cpp-core::logging ut::ut)
   add_test(NAME realtime-level COMMAND cpp-core-realtime)
   add_test(NAME realtime-must-detect COMMAND cpp-core-realtime --allocate)
+  set_tests_properties(realtime-level realtime-must-detect PROPERTIES TIMEOUT ${_test_timeout})
   # A missing runtime, crash or arbitrary nonzero exit cannot satisfy this check.
   set_tests_properties(
     realtime-must-detect

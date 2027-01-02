@@ -34,6 +34,8 @@ import com.rsm.exec;
 #include <sys/inotify.h>
 #endif
 
+#include "exec/limits.hpp"
+
 namespace {
 thread_local bool count_allocations = false;
 thread_local unsigned heap_requests{};
@@ -549,7 +551,7 @@ suite loop_tests = [] {
     if (reactor.status() != error::none ||
         ::pthread_sigmask(SIG_UNBLOCK, &mask, nullptr))
       std::abort();
-    pending hint(reactor.signal()), guard(reactor.safety_after(1000));
+    pending hint(reactor.signal()), guard(reactor.safety_after(hang_limit));
     heap_requests = 0;
     count_allocations = true;
     int sent = ::pthread_kill(::pthread_self(), SIGUSR1);
@@ -614,7 +616,12 @@ suite loop_tests = [] {
       result = ::waitpid(child, &status, 0);
     } while (result < 0 && errno == EINTR);
     expect(result == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
-    expect(reactor.poll() == error::none && hint.ended());
+    // On macOS waitpid can return before the kernel posts SIGCHLD.
+    pending guard(reactor.safety_after(hang_limit));
+    auto e = error::none;
+    while (!hint.out.calls && !guard.out.calls && e == error::none)
+      e = reactor.run_one();
+    expect(e == error::none && hint.ended() && !guard.out.calls);
     reactor.close();
     if (::pthread_sigmask(SIG_SETMASK, &prior, nullptr)) std::abort();
   };
@@ -982,7 +989,7 @@ suite loop_tests = [] {
                     read.emplace(reactor.read(h.key));
                     // If the immediate error is hidden, this timer bounds the
                     // regression.
-                    fallback.emplace(reactor.safety_after(50));
+                    fallback.emplace(reactor.safety_after(hang_limit));
                     visible = reactor.run_one() == error::none &&
                               read->ended(error::bad_handle) &&
                               !fallback->out.calls;
@@ -1088,7 +1095,7 @@ suite loop_tests = [] {
     loop reactor({.handles = 1});
     pair p;
     auto const source = reactor.read(reactor.add(p.fd[0]).key);
-    pending wait(source), guard(reactor.safety_after(5000));
+    pending wait(source), guard(reactor.safety_after(hang_limit));
     refills = 0;
     replenish = &source;
     source.wake();
@@ -1612,7 +1619,7 @@ suite loop_tests = [] {
     expect(st.st_nlink == 0);
 #endif
     expect(::stat(path, &st) < 0 && errno == ENOENT);
-    pending guard(reactor.safety_after(150));
+    pending guard(reactor.safety_after(hang_limit));
     expect(reactor.run_one() == error::none);
     expect(wait.ended(error::bad_handle) && !guard.out.calls);
     ::close(held);
@@ -1729,11 +1736,13 @@ suite loop_tests = [] {
 
 }  // namespace
 
-#include "exec/address.hpp"
 #include "exec/notifications.hpp"
 #include "exec/protocol.hpp"
 #include "exec/ring_path.hpp"
 #include "exec/ring_path_loop.hpp"
 #include "exec/wakes.hpp"
+
+// The address tests use the sleep observer from wakes.hpp.
+#include "exec/address.hpp"
 
 int main() {}
