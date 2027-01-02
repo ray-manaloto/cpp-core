@@ -12,6 +12,11 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   linux:
     name: linux ${{ matrix.platform }}
