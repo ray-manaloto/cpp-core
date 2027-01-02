@@ -179,7 +179,7 @@ module path's function and nothing at all for the catalog path. Part 6's option 
 
 - **Pro:** the formatting work leaves the caller entirely - no per-call `std::string`, no 3 KiB of
   stack, no caller-side truncation, no code in the importing translation unit; one formatting engine
-  for both paths; the silent 2047-byte cap disappears.
+  for both paths. The module's silent 2,048-byte cap disappears.
 - **Con:** it depends on a custom `quill::Codec` that pushes *N* arguments from one pack element -
   an extrapolation of a documented extension point, not documented practice. The `self_formatting`
   path (a type with its own `format_to` member) cannot be pushed as a fmt argument at all, because
@@ -190,7 +190,7 @@ module path's function and nothing at all for the catalog path. Part 6's option 
 - **Risk:** the highest of the three. The multi-argument codec is unverified. The float rendering
   changes for the default specification - the module's `%g` gives six significant digits, fmt gives
   the shortest round-trip, so `0.1`, `1.0/3.0`, `1e-7`, `1e20` and the infinities all render
-  differently. And messages over 2047 bytes would go from silently truncated to emitted in full.
+  differently. The module would no longer silently truncate messages over 2,048 bytes.
 - **Work:** roughly 300-380 new lines in the implementation (the blob, the codec, the decode
   walker), roughly 330-400 lines deleted from `format.hpp`, and roughly 90 lines changed in the
   module and the internal interface. Net LOC-neutral, but it *moves* that code out of every
@@ -244,7 +244,7 @@ trade-off, and the fix is three lines in each of the two call sites.
    boundary (`logging.cppm:75-76`)? If it will, option (b) introduces an out-of-bounds read in
    quill's `safe_strnlen` that is impossible today, and the consteval check would have to require
    `text[N-1] == '\0'`.
-7. Does a message over 2047 bytes behave acceptably on the default `UnboundedBlocking` queue, and
+7. Does a message over 2,048 bytes behave acceptably on the default `UnboundedBlocking` queue, and
    would a bounded queue throw `QuillError` (`Logger.h:871-882`) where the message is silently
    truncated today?
 8. `emit()` hard-codes `<true>` for the immediate-flush template parameter

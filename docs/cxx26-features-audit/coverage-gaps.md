@@ -78,11 +78,11 @@ or read the file in pieces.
 | `format_integer`, the zero padding | `format.hpp:454-457`, `:466-468` | `"{:08}"` of `42` gives `00000042` - and `"{:08}"` of `-42` gives `-0000042`, the sign **before** the zeros |
 | **the truncation at the capacity** | `format.hpp:458-460` | **corrected by part 20: this branch does nothing.** `total` is clamped and never read again; the real bound is the `at < capacity` guards at `format.hpp:463`, `:466`, `:469`. The test to write is "an integer wider than the 1024-byte argument buffer" → assert the message is cut at 1024 bytes and does not overrun |
 | `format_value`, the `char const *` / `char *` branch | `format.hpp:497-499` | a `char const *` **variable** holding `hello` gives `hello` - a string *literal* takes the array branch instead |
-| `format_value`, the `string_like` branch | `format.hpp:517-520` | a `std::string` and a `std::string_view` holding the same text give the same output |
+| `format_value`, the `string_like` branch | `format.hpp:517-520` | a `std::string` and a `char const *` with the same text give the same output |
 | `format_value`, the `self_formatting` branch | `format.hpp:521-523` | **the project has no such type and no test for it.** The test has to define one - a type with a `constexpr format_to(buffer, capacity)` member - and assert the text it wrote. This is the only way that branch is ever executed |
 | `parse_spec`, every specification | `format.hpp:545-584` | `"{:*>8+#.3x}"` gives its exact rendering, and every single-character case (`<`, `>`, `^`, `+`, `-`, `#`, `0`) gives its own exact output |
 | `format_message`, the `{:spec}` field | `format.hpp:636-642` | any specification produces the specified output - the rows above, together |
-| `format_message`, the `char const *` branch | `format.hpp:497-499` | see above |
+| `format_message`, dispatch to the `char const *` branch of `format_value` | `format.hpp:612-613, 654-655` | see above |
 | `format_message`, an argument index beyond the argument list | `format.hpp:652` | **unreachable by construction** - `format_matches` rejects it at compile time |
 
 ### 1.2 Branches that no test can reach
@@ -102,12 +102,12 @@ or read the file in pieces.
 |---|---|---|
 | `to_quill_level`, the `trace` / `debug` / `critical` cases | `quill_logger.cpp:42-54` | each message carries its own label, `LOG_TRACE_L2`, `LOG_DEBUG` or `LOG_CRITICAL` |
 | `to_quill_level`, the `default` case | `quill_logger.cpp:54-57` | an unnamed value of the fixed-underlying-type enum such as `static_cast<level>(255)` maps to info |
-| `from_quill_level`, the `TraceL3` / `TraceL1` / `Notice` cases | `quill_logger.cpp:62-68` | set each threshold on the backend and read back trace, trace and info respectively |
-| `from_quill_level`, the `Backtrace` / `None` cases | `quill_logger.cpp:77-79` | set the backend threshold to `None` and read back info. Quill rejects `Backtrace` as a threshold |
+| `from_quill_level`, the `TraceL3` / `TraceL1` / `Notice` cases | `quill_logger.cpp:62-70` | set each threshold on the backend and read back trace, trace and info respectively |
+| `from_quill_level`, the `Backtrace` / `None` cases | `quill_logger.cpp:77-81` | set the backend threshold to `None` and read back info. Quill rejects `Backtrace` as a threshold |
 | `format_double`, the `capacity == 0` case | `quill_logger.cpp:132-134` | a direct call returns zero and leaves the buffer untouched. The module always supplies 1024 bytes |
 | `format_double`, the `'f'` type | `quill_logger.cpp:141-149` | `"{:f}"` of `3.5` gives **`3.500000`** - and this is where the **divergence** is. The test has to pin one of the two answers, and it is the defect `DEF-2` |
 | `format_double`, the `'e'`, `'E'`, `'G'`, `'g'` types | `quill_logger.cpp:150-170` | `"{:e}"`, `"{:E}"`, `"{:G}"`, `"{:g}"` each give their exact text |
-| `format_double`, the explicit-precision branches | `quill_logger.cpp:146-147`, `:151-152`, `:156-157`, `:167-168` | `"{:.2f}"` of `3.14159` gives `3.14` |
+| `format_double`, the explicit-precision branches | `quill_logger.cpp:146-147`, `:151-152`, `:156-157`, `:161-162`, `:167-168` | `"{:.2f}"` of `3.14159` gives `3.14` |
 | `format_double`, the `written < 0` case | `quill_logger.cpp:173-176` | the Linux debug test makes `snprintf` fail for one buffer and checks that the result is empty and the length is zero |
 | `format_double`, the truncation at the capacity | `quill_logger.cpp:178-181` | a double whose text is longer than 1024 bytes - reachable with a large precision - gives **1023** bytes and a terminator |
 

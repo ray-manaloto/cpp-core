@@ -217,7 +217,7 @@ These counts are **historical**: they were measured at e95d316, before 7b27aeb r
 
 At **100 cols** (as measured at e95d316):
 
-- **C0301 line too long (19 at e95d316)**: `cmake/cpp-core-check.cmake:14,22-27,42-43,50-54` (108/115/110/125 chars then), `cmake/toolchains/cpp-core.cmake:1,11,14,24-29,41-48,69-72,88,108,110,125-128,148-151,156-159,163-168,175,184-187` (101-150 chars then). After the gersemi reformat, 10 lines over 100 columns remain in these files: comments and long string literals, which gersemi does not break. [source: basic_checker.py counts physical lines; comment lines count too]
+- **C0301 line too long (19 at e95d316)**: `cmake/cpp-core-check.cmake:14,22-27,42-43,77-81` (108/115/110/125 chars then), `cmake/toolchains/cpp-core.cmake:1,11,14,24-29,41-48,69-72,88,108,110,125-128,148-151,156-159,163-168,175,184-187` (101-150 chars then). After the gersemi reformat, 10 lines over 100 columns remain in these files: comments and long string literals, which gersemi does not break. [source: basic_checker.py counts physical lines; comment lines count too]
 - **C0103 invalid name (9)**:
   - *directory-scope* vars must match `[A-Z][0-9A-Z_]+` (public) or `_[0-9a-z_]+` (private); the repo has lower-case directory-scope names → `variables.cmake:35,44` `warning_guard`; `iwyu.cmake:69,70,77,78` `skipped_count`, `reason_count`, `skipped_source`, `skipped_reason`; `catalog.cmake:24` `cpp_core_catalog_inputs`. [source: get_scope_of_assignment → DIRECTORY → public|private pattern]
   - *loop* vars must match `[a-z][a-z0-9_]+`; `cpp-core-check.cmake:74` `_flag`; `toolchains/cpp-core.cmake:210` `_kind`. [source: check_foreach → argument_var_pattern]

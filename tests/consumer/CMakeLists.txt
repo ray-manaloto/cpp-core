@@ -112,8 +112,8 @@ if(_component STREQUAL "exec")
       installed-both
       PROPERTIES
         PASS_REGULAR_EXPRESSION "installed components work together: calls=1"
-        # CTest ignores the exit code here, so a report after that line would go unnoticed.
-        FAIL_REGULAR_EXPRESSION "(WARNING|ERROR|SUMMARY): [A-Za-z]+Sanitizer|runtime error:"
+        FAIL_REGULAR_EXPRESSION # The pass expression makes CTest ignore the exit code.
+          "(WARNING|ERROR|SUMMARY|FATAL): [A-Za-z]+Sanitizer|runtime error:|CHECK failed"
     )
   endif()
 endif()
