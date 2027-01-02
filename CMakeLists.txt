@@ -77,6 +77,15 @@ if("automation" IN_LIST CPP_CORE_COMPONENTS)
       cpp-core-link-mise-fallback
       cpp-core-shared-checkout
       cpp-core-project-checkout-ff
+      cpp-core-venv
+      cpp-core-pc-host
+      cpp-core-guest-run-flags
+      cpp-core-apt-cache-url
+      cpp-core-agentsview-bin
+      cpp-core-secret-helpers
+      cpp-core-guest-rc
+      cpp-core-container-mise-rollback
+      cpp-core-host-role
     EXPORT CoreTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
