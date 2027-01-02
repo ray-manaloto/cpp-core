@@ -179,9 +179,249 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  if (cmd == "start-helper" && args.positionals.size() >= 3) {
+    auto image = args.positionals[1];
+    auto helper_name =
+        args.positionals.size() >= 4 && args.positionals[2] != "--"
+            ? args.positionals[2]
+            : std::string{};
+    std::size_t docker_at = helper_name.empty() ? 2 : 3;
+    if (args.positionals[docker_at] == "--") {
+      ++docker_at;
+    }
+    std::vector<std::string> docker(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(docker_at),
+        args.positionals.end());
+    auto name = cpp_core::automation::env_or("name", "");
+    auto ttl =
+        cpp_core::automation::env_or("DOTFILES_WORKSPACE_HELPER_TTL", "1800");
+    std::vector<std::string> run = docker;
+    run.insert(run.end(), {"run", "-d", "--init", "-e", "container=docker",
+                           "--ipc", "private"});
+    if (!helper_name.empty()) {
+      run.emplace_back("--name");
+      run.push_back(helper_name);
+    }
+    run.emplace_back("--mount");
+    run.push_back("type=volume,src=" + name +
+                  "-workspace,dst=/workspace,volume-driver=local,volume-opt="
+                  "dotfiles-v2.require-existing=true");
+    run.insert(run.end(), {"-w", "/workspace", image, "/bin/sleep", ttl});
+    cpp_core::automation::process_spec spec;
+    spec.argv = {"timeout", "--foreground", "-k", "5", "180"};
+    spec.argv.insert(spec.argv.end(), run.begin(), run.end());
+    auto started = cpp_core::automation::run(spec);
+    auto id = trim(started.stdout_str);
+    if (started.exit_code != 0 ||
+        !std::regex_match(id, std::regex{"^[0-9a-f]{64}$"})) {
+      if (started.exit_code == 124 || started.exit_code == 137) {
+        std::fprintf(stderr,
+                     "container:sync: helper-start timed out after 180s (%s)\n",
+                     helper_name.c_str());
+        return 124;
+      }
+      if (started.exit_code != 0) {
+        return started.exit_code;
+      }
+      std::fputs("project guest: invalid workspace helper ID\n", stderr);
+      return 1;
+    }
+    std::printf("%s\n", id.c_str());
+    return 0;
+  }
+  if (cmd == "stop-helper" && args.positionals.size() >= 2) {
+    auto id = cpp_core::automation::env_or("project_workspace_helper", "");
+    auto pending =
+        cpp_core::automation::env_or("project_workspace_helper_name", "");
+    int killed = 0;
+    std::size_t docker_at = 1;
+    for (std::size_t i = 1; i < args.positionals.size(); ++i) {
+      if (args.positionals[i] == "--id" && i + 1 < args.positionals.size()) {
+        id = args.positionals[++i];
+      } else if (args.positionals[i] == "--pending" &&
+                 i + 1 < args.positionals.size()) {
+        pending = args.positionals[++i];
+      } else if (args.positionals[i] == "--killed" &&
+                 i + 1 < args.positionals.size()) {
+        killed = std::atoi(args.positionals[++i].c_str());
+      } else if (args.positionals[i] == "--") {
+        docker_at = i + 1;
+        break;
+      }
+    }
+    std::vector<std::string> docker(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(docker_at),
+        args.positionals.end());
+    std::vector<std::string> control{"timeout", "--foreground", "-k", "5",
+                                     "30"};
+    control.insert(control.end(), docker.begin(), docker.end());
+    if (id.empty() && !pending.empty()) {
+      auto inspected = docker_run(
+          control, {"container", "inspect", "--format", "{{.Id}}", pending});
+      id = trim(inspected.stdout_str);
+      if (inspected.exit_code != 0 ||
+          !std::regex_match(id, std::regex{"^[0-9a-f]{64}$"})) {
+        std::fprintf(
+            stderr,
+            "project guest: could not inspect pending workspace helper "
+            "%s\n",
+            pending.c_str());
+        return 1;
+      }
+    }
+    if (id.empty()) {
+      return 0;
+    }
+    int drain = 15;
+    try {
+      drain = std::stoi(cpp_core::automation::env_or(
+          "DOTFILES_WORKSPACE_HELPER_DRAIN_TRIES", "15"));
+    } catch (...) {
+      drain = 15;
+    }
+    if (drain < 1) {
+      drain = 15;
+    }
+    std::string running;
+    std::string execs;
+    for (int attempt = 0; attempt < drain; ++attempt) {
+      auto state =
+          docker_run(control, {"container", "inspect", "--format",
+                               "{{.State.Running}}|{{len .ExecIDs}}", id});
+      if (state.exit_code != 0) {
+        auto err = trim(state.stderr_str);
+        bool missing =
+            err == "Error: No such container: " + id ||
+            err == "Error response from daemon: No such container: " + id;
+        if (state.exit_code == 1 && trim(state.stdout_str).empty() && missing) {
+          std::puts("dead");
+          return 0;
+        }
+        std::fprintf(
+            stderr,
+            "project guest: could not inspect workspace helper %s: %s\n",
+            id.c_str(), err.empty() ? "inspect failed" : err.c_str());
+        return state.exit_code;
+      }
+      auto text = trim(state.stdout_str);
+      auto bar = text.find('|');
+      if (bar == std::string::npos) {
+        std::fprintf(stderr,
+                     "project guest: unreadable workspace helper state for %s: "
+                     "%s\n",
+                     id.c_str(), text.c_str());
+        return 1;
+      }
+      running = text.substr(0, bar);
+      execs = text.substr(bar + 1);
+      if (killed == 137 && running == "true") {
+        std::fprintf(stderr,
+                     "project guest: workspace helper request killed while %s "
+                     "is still running\n",
+                     id.c_str());
+        return 1;
+      }
+      if (running == "false" || execs == "0") {
+        break;
+      }
+      if (attempt + 1 < drain) {
+        sleep(1);
+      }
+    }
+    if (running == "true" && execs != "0") {
+      std::fprintf(
+          stderr,
+          "project guest: workspace helper %s still has %s active exec "
+          "session(s); refusing to kill in-flight git work\n",
+          id.c_str(), execs.c_str());
+      return 1;
+    }
+    if (running == "false") {
+      std::puts("dead");
+    } else {
+      docker_run(control, {"stop", "-t", "5", id});
+    }
+    auto removed = docker_run(control, {"rm", id});
+    if (removed.exit_code != 0) {
+      auto err = trim(removed.stderr_str);
+      bool missing =
+          err == "Error: No such container: " + id ||
+          err == "Error response from daemon: No such container: " + id;
+      if (!(removed.exit_code == 1 && trim(removed.stdout_str).empty() &&
+            missing)) {
+        std::fprintf(
+            stderr, "project guest: could not remove workspace helper %s: %s\n",
+            id.c_str(), err.c_str());
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (cmd == "require-owner" && args.positionals.size() >= 3) {
+    auto project = cpp_core::automation::env_or("project_repo", "");
+    if (project.empty()) {
+      return 0;
+    }
+    auto expected = args.positionals[1];
+    auto bar = expected.find('|');
+    auto id = bar == std::string::npos ? expected : expected.substr(0, bar);
+    if (id == "none") {
+      return 0;
+    }
+    std::vector<std::string> docker(args.positionals.begin() + 2,
+                                    args.positionals.end());
+    auto label = docker_run(
+        docker, {"container", "inspect", "--format",
+                 "{{index .Config.Labels \"io.dotfiles-v2.project\"}}", id});
+    if (label.exit_code != 0) {
+      std::fputs(
+          "project guest: could not inspect the guest; nothing changed\n",
+          stderr);
+      return 1;
+    }
+    auto text = trim(label.stdout_str);
+    if (text != project) {
+      auto name = cpp_core::automation::env_or("name", id);
+      std::fprintf(
+          stderr,
+          "project guest: %s exists but is not labelled "
+          "io.dotfiles-v2.project=%s (has '%s'); leaving it untouched\n",
+          name.c_str(), project.c_str(), text.c_str());
+      return 1;
+    }
+    return 0;
+  }
+  if (cmd == "check-checkout" && args.positionals.size() >= 3) {
+    auto guest = cpp_core::automation::env_or("guest_id", "");
+    auto project = cpp_core::automation::env_or("project_repo", "");
+    std::vector<std::string> docker(args.positionals.begin() + 1,
+                                    args.positionals.end());
+    auto script =
+        "top=\"$(git -C /project rev-parse --show-toplevel)\" || { echo "
+        "\"cannot resolve /project top level\" >&2; exit 1; }\n"
+        "url=\"$(git -C /project remote get-url origin)\" || { echo \"cannot "
+        "resolve /project origin\" >&2; exit 1; }\n"
+        "url=\"$(printf \"%s\" \"${url%.git}\" | tr \"[:upper:]\" "
+        "\"[:lower:]\")\"\n"
+        "if [ \"${top}\" != /project ] || [ \"${url}\" != "
+        "\"https://github.com/$1\" ]; then\n"
+        "echo \"project guest: /project is not a checkout of "
+        "https://github.com/$1 (top-level ${top:-none}); fix or move it inside "
+        "the guest\" >&2\n"
+        "exit 1\n"
+        "fi\n";
+    docker.insert(docker.end(),
+                  {"exec", "-w", "/project", guest, "/bin/bash", "-euo",
+                   "pipefail", "-c", script, "bash", project});
+    cpp_core::automation::process_spec spec;
+    spec.argv = std::move(docker);
+    spec.inherit_stdio = true;
+    return cpp_core::automation::run(spec).exit_code;
+  }
   std::fputs(
       "usage: cpp-core-project-workspace identity|ssh-dropped|"
-      "helper-missing|helper-image|require-volume\n",
+      "helper-missing|helper-image|require-volume|start-helper|stop-helper|"
+      "require-owner|check-checkout\n",
       stderr);
   return 2;
 }
