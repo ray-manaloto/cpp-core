@@ -186,12 +186,14 @@ int main(int argc, char** argv) {
                 {"DOWNLOAD_RETRY_DELAY", "0"},
                 {"DOWNLOAD_RETRY_ATTEMPTS", attempts}});
     auto cpp_calls = slurp(counter);
-    if (o.exit_code != c.exit_code || orig_calls != cpp_calls) {
-      std::fprintf(stderr,
-                   "PARITY FAIL %s orig rc=%d calls=%s cpp rc=%d "
-                   "calls=%s\norig err=%s\ncpp err=%s\n",
-                   name, o.exit_code, orig_calls.c_str(), c.exit_code,
-                   cpp_calls.c_str(), o.err.c_str(), c.err.c_str());
+    if (o.exit_code != c.exit_code || orig_calls != cpp_calls ||
+        o.out != c.out || o.err != c.err) {
+      std::fprintf(
+          stderr,
+          "PARITY FAIL %s orig rc=%d calls=%s cpp rc=%d "
+          "calls=%s\norig out=%s\ncpp out=%s\norig err=%s\ncpp err=%s\n",
+          name, o.exit_code, orig_calls.c_str(), c.exit_code, cpp_calls.c_str(),
+          o.out.c_str(), c.out.c_str(), o.err.c_str(), c.err.c_str());
       ++g_fails;
     } else {
       std::printf("parity ok: %s\n", name);
@@ -267,6 +269,157 @@ int main(int argc, char** argv) {
       ++g_fails;
     } else {
       std::puts("parity ok: link-mise-fallback empty dir");
+    }
+  }
+
+  // Error cases: missing argument, absent source, wrong data dir, missing
+  // miserc, and a non-empty fallback directory.
+  {
+    auto o = invoke({"sh", (orig / "link-private-patterns.sh").string()},
+                    {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
+    auto c = invoke({link_patterns.string()},
+                    {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
+    // dash prefixes its ${1:?} diagnostic with the script path and line.
+    // The binary prints the usage sentence and uses the same exit code.
+    auto usage =
+        std::string{"usage: link-private-patterns.sh <agent-secrets dir>\n"};
+    if (o.exit_code != c.exit_code || o.out != c.out || c.err != usage ||
+        o.err.find(usage) == std::string::npos) {
+      std::fprintf(stderr,
+                   "PARITY FAIL link-private-patterns missing argument\n"
+                   "  orig rc=%d cpp rc=%d\n  orig err=[%s]\n  cpp err=[%s]\n",
+                   o.exit_code, c.exit_code, o.err.c_str(), c.err.c_str());
+      ++g_fails;
+    } else {
+      std::puts("parity ok: link-private-patterns missing argument");
+    }
+  }
+  {
+    auto empty = tmp / "empty-secrets";
+    fs::create_directories(empty);
+    auto miss_home = tmp / "home-miss";
+    fs::create_directories(miss_home);
+    auto o = invoke(
+        {"sh", (orig / "link-private-patterns.sh").string(), empty.string()},
+        {{"HOME", miss_home.string()}, {"PATH", "/usr/bin:/bin"}});
+    auto c = invoke({link_patterns.string(), empty.string()},
+                    {{"HOME", miss_home.string()}, {"PATH", "/usr/bin:/bin"}});
+    auto linked = fs::exists(miss_home / ".config/agents/private-patterns.txt");
+    if (o.exit_code != c.exit_code || o.out != c.out || o.err != c.err ||
+        linked) {
+      std::fprintf(stderr, "PARITY FAIL link-private-patterns absent source\n");
+      ++g_fails;
+    } else {
+      std::puts("parity ok: link-private-patterns absent source");
+    }
+  }
+  {
+    auto guest = tmp / "guest-skip";
+    auto ghome = guest / "home";
+    fs::create_directories(ghome);
+    auto script = slurp(orig / "link-mise-fallback.sh");
+    auto rewritten = guest / "link-mise-fallback.sh";
+    write_file(rewritten, script, true);
+    auto o = invoke({"sh", rewritten.string()},
+                    {{"HOME", ghome.string()},
+                     {"PATH", "/usr/bin:/bin"},
+                     {"MISE_DATA_DIR", "/somewhere-else"}});
+    auto c =
+        invoke({link_mise.string()}, {{"HOME", ghome.string()},
+                                      {"PATH", "/usr/bin:/bin"},
+                                      {"MISE_DATA_DIR", "/somewhere-else"},
+                                      {"CPP_CORE_MISE_DATA_DIR", "/opt/mise"}});
+    same("link-mise-fallback other data dir", o, c);
+  }
+  {
+    auto guest = tmp / "guest-nomiserc";
+    auto ghome = guest / "home";
+    auto opt = guest / "opt";
+    auto etc = guest / "etc";
+    fs::create_directories(ghome / ".local/share/mise");
+    fs::create_directories(opt);
+    fs::create_directories(etc);
+    auto script = slurp(orig / "link-mise-fallback.sh");
+    auto replace_all = [](std::string text, std::string const& from,
+                          std::string const& to) {
+      std::size_t pos = 0;
+      while ((pos = text.find(from, pos)) != std::string::npos) {
+        text.replace(pos, from.size(), to);
+        pos += to.size();
+      }
+      return text;
+    };
+    script = replace_all(script, "/opt/mise", opt.string());
+    script = replace_all(script, "/etc/mise", etc.string());
+    auto rewritten = guest / "link-mise-fallback.sh";
+    write_file(rewritten, script, true);
+    auto o =
+        invoke({"sh", rewritten.string()}, {{"HOME", ghome.string()},
+                                            {"PATH", "/usr/bin:/bin"},
+                                            {"MISE_DATA_DIR", opt.string()}});
+    auto c =
+        invoke({link_mise.string()}, {{"HOME", ghome.string()},
+                                      {"PATH", "/usr/bin:/bin"},
+                                      {"MISE_DATA_DIR", opt.string()},
+                                      {"CPP_CORE_MISE_DATA_DIR", opt.string()},
+                                      {"CPP_CORE_MISE_ETC", etc.string()}});
+    auto still_dir = fs::is_directory(ghome / ".local/share/mise") &&
+                     !fs::is_symlink(ghome / ".local/share/mise");
+    if (o.exit_code != c.exit_code || o.out != c.out || o.err != c.err ||
+        !still_dir) {
+      std::fprintf(stderr,
+                   "PARITY FAIL link-mise-fallback missing miserc\n"
+                   "orig rc=%d cpp rc=%d\norig err=%s\ncpp err=%s\n",
+                   o.exit_code, c.exit_code, o.err.c_str(), c.err.c_str());
+      ++g_fails;
+    } else {
+      std::puts("parity ok: link-mise-fallback missing miserc");
+    }
+  }
+  {
+    auto guest = tmp / "guest-full";
+    auto ghome = guest / "home";
+    auto opt = guest / "opt";
+    auto etc = guest / "etc";
+    fs::create_directories(ghome / ".local/share/mise");
+    write_file(ghome / ".local/share/mise/kept", "x\n");
+    fs::create_directories(opt);
+    fs::create_directories(etc);
+    write_file(etc / "miserc.toml", "env = [\"container\"]\n");
+    auto script = slurp(orig / "link-mise-fallback.sh");
+    auto replace_all = [](std::string text, std::string const& from,
+                          std::string const& to) {
+      std::size_t pos = 0;
+      while ((pos = text.find(from, pos)) != std::string::npos) {
+        text.replace(pos, from.size(), to);
+        pos += to.size();
+      }
+      return text;
+    };
+    script = replace_all(script, "/opt/mise", opt.string());
+    script = replace_all(script, "/etc/mise", etc.string());
+    auto rewritten = guest / "link-mise-fallback.sh";
+    write_file(rewritten, script, true);
+    auto o =
+        invoke({"sh", rewritten.string()}, {{"HOME", ghome.string()},
+                                            {"PATH", "/usr/bin:/bin"},
+                                            {"MISE_DATA_DIR", opt.string()}});
+    auto c =
+        invoke({link_mise.string()}, {{"HOME", ghome.string()},
+                                      {"PATH", "/usr/bin:/bin"},
+                                      {"MISE_DATA_DIR", opt.string()},
+                                      {"CPP_CORE_MISE_DATA_DIR", opt.string()},
+                                      {"CPP_CORE_MISE_ETC", etc.string()}});
+    auto kept = fs::exists(ghome / ".local/share/mise/kept");
+    if (o.exit_code != c.exit_code || o.out != c.out || o.err != c.err ||
+        !kept) {
+      std::fprintf(stderr,
+                   "PARITY FAIL link-mise-fallback non-empty dir\n"
+                   "orig rc=%d cpp rc=%d\norig err=%s\ncpp err=%s\n",
+                   o.exit_code, c.exit_code, o.err.c_str(), c.err.c_str());
+      ++g_fails;
+    } else {
+      std::puts("parity ok: link-mise-fallback non-empty dir");
     }
   }
 

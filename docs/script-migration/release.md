@@ -1,41 +1,36 @@
 # Release and install path
 
-cpp-core builds the converted CLI binaries. `dotfiles-v2` installs them.
-Other repositories call the installed binaries and do not download cpp-core.
+The home of the converted code is open: cpp-core, shipkit, or a new project.
+The owner decides after seeing a map of the projects. No release and no
+install pin are defined until that choice.
 
-## Artifacts
+## What is on hold
 
-A cpp-core tag `vX.Y.Z` publishes one tarball per platform:
+- No tag and no release.
+- No release workflow in this change.
+- No binary pin in `dotfiles-v2`.
 
-- `cpp-core-automation-X.Y.Z-linux-x64.tar.gz`
-- `cpp-core-automation-X.Y.Z-linux-arm64.tar.gz`
-- `cpp-core-automation-X.Y.Z-macos-arm64.tar.gz`
-- `SHA256SUMS`
+## Proposal, after the home is chosen
 
-Each tarball contains the `cpp-core-*` CLI binaries for that release. The
-required release compilers are GCC 16 on Linux and the macOS C++26 toolchain
-already used by this repository. The binaries are built from the same sources
-as the `gcc16-automation` and `p2996-automation` presets.
+This section is a proposal, not an owner decision.
 
-cpp-core has no release yet. The first tag happens after the automation
-component and the first converted batch are on `main`. Until that tag exists,
-`dotfiles-v2` does not pin a cpp-core tool, and mise tasks keep calling the
-original scripts.
+1. The chosen home builds the converted binaries with FTLC on linux/x64,
+   linux/arm64 and macOS arm64.
+2. GCC 16 and clang-p2996 check the same sources. They are not the release
+   compiler unless the owner later says so.
+3. An install pin, if one is needed, records the version and the SHA-256.
+4. The original script stays until the installed binary has passed on that
+   platform.
 
-## Install
+## Three homes
 
-After the first release, `dotfiles-v2` adds a mise pin for
-`github:ray-manaloto/cpp-core` at that version, on every platform the release
-ships. `mise lock` records the asset URL and SHA-256. The install lands in the
-mise data directory, `/opt/mise` in a container and `~/.local/share/mise` on a
-host, and the binaries are on `PATH` through mise shims.
+| Home | Release consequence |
+|---|---|
+| cpp-core | This repository would publish the binaries. It already uses shipkit in its checks, so moving shipkit here would make the two repositories depend on each other. |
+| shipkit | The ship CLI repository would publish the binaries. Its current sources are C++26, and the pilots are C++23. |
+| A new project | A new repository would publish the binaries and would need its own install path. |
 
-A version bump updates the pin, the lock checksums, and nothing in the
-consuming repositories except the task that already calls the binary.
+## What a consuming repository does today
 
-## What consuming repositories do
-
-1. Call the binary name that mise installed.
-2. Keep the original script only until the consuming repository's CI is green
-   on the binary.
-3. Do not vendor the binary and do not fetch the release themselves.
+The original scripts stay in use. A pilot binary is evidence for the FTLC
+build. It is not an installed replacement.

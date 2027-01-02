@@ -32,10 +32,11 @@ int main(int argc, char** argv) {
       return 0;
     }
     std::fprintf(stderr,
-                 "link-mise-fallback: %s links to %s, not to /opt/mise, left "
+                 "link-mise-fallback: %s links to %s, not to %s, left "
                  "alone; see mise run "
                  "doctor:explain mise-fallback-dir\n",
-                 dir.string().c_str(), target.string().c_str());
+                 dir.string().c_str(), target.string().c_str(),
+                 expected.c_str());
     return 1;
   }
   fs::path miserc =
@@ -43,10 +44,8 @@ int main(int argc, char** argv) {
       "miserc.toml";
   std::error_code miserc_ec;
   if (!fs::is_regular_file(miserc, miserc_ec)) {
-    std::fprintf(
-        stderr,
-        "link-mise-fallback: /etc/mise/miserc.toml is missing, %s left alone\n",
-        dir.string().c_str());
+    std::fprintf(stderr, "link-mise-fallback: %s is missing, %s left alone\n",
+                 miserc.string().c_str(), dir.string().c_str());
     return 1;
   }
   std::error_code ec;
@@ -66,7 +65,7 @@ int main(int argc, char** argv) {
   if (!cpp_core::automation::replace_symlink(expected, dir)) {
     return 1;
   }
-  std::fprintf(stderr, "link-mise-fallback: linked %s to /opt/mise\n",
-               dir.string().c_str());
+  std::fprintf(stderr, "link-mise-fallback: linked %s to %s\n",
+               dir.string().c_str(), expected.c_str());
   return 0;
 }

@@ -194,12 +194,12 @@ endif()
 
 if(TARGET cpp-core::automation)
   add_executable(cpp-core-automation-tests automation/unit_tests.cpp)
-  target_compile_features(cpp-core-automation-tests PRIVATE cxx_std_26)
+  target_compile_features(cpp-core-automation-tests PRIVATE cxx_std_23)
   target_link_libraries(cpp-core-automation-tests PRIVATE cpp-core::automation)
   add_test(NAME cpp-core-automation-tests COMMAND cpp-core-automation-tests)
 
   add_executable(cpp-core-automation-parity automation/parity.cpp)
-  target_compile_features(cpp-core-automation-parity PRIVATE cxx_std_26)
+  target_compile_features(cpp-core-automation-parity PRIVATE cxx_std_23)
   target_link_libraries(cpp-core-automation-parity PRIVATE cpp-core::automation)
   add_test(
     NAME cpp-core-automation-parity

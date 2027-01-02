@@ -13,14 +13,9 @@ Dates are 2027-01-01. Commit SHAs are the default-branch tips read for this inve
 | `skills` | `92c203faef0dff20371d93a76d6ca69e050724a6` | public |
 | `toolchains` | `620a2e34640cd6ccf21606b30cd5e237bce2bb1a` | public |
 | `shipkit` | `712c72d2b7c7e81dc350892ce7daed871f323463` | public |
-| `herdr-mods` | `82c4f8b68eedc18716a57e6ca0f6dc47d2de91d7` | private |
-| `opencode-utils` | `82c27e71dd9f40ee4bf4c77ecd5c1e02a8f4c9c2` | private |
 | `renovate-config` | `f9475b1318060400c4cd7910746370aac97f4256` | public |
-| `shared-memory-utils` | `b4ed17ebe1609340946807b3765f1578b606c124` | private |
 | `cpp-utilities` | `4f575170a284371a2084c45dda7732da48fb4fd6` | public |
-| `pc-hub` | `22a47dc8500a64c63f7b3ab1146c515b409e7c8a` | private |
-| `opencode-free-models` | `1e4397d0430ae5b5686bfbb45e43e7cbbdf57893` | private |
-| `knowledge-base-v2` | `b49b69034aa4446c03c844fa10e19da0cddb2ca3` | private |
+| six private repositories | names omitted | private |
 
 Archived or inactive repositories (`dotfiles-legacy`, `cpp-standard`, `macos-development-environment`,
 `claude-code-marketplace` sunset) are out of scope. Older `dotfiles` is superseded by `dotfiles-v2`.
@@ -37,22 +32,16 @@ converted tool has its own C++ tests.
 | skills | 9 scripts | Catalog, publish, skill checks |
 | toolchains | 8 scripts | clang-p2996 build/pack/smoke |
 | shipkit | 1 leftover Python test helper + JS Actions | Already a C++26 CLI/library |
-| herdr-mods | ~90 JS/Python helpers + 9 mise tasks | Herdr UI mods stay JavaScript |
-| opencode-utils | large TS/Python packages | Plugins must stay in the host language |
 | renovate-config | 2 test helpers | Policy lives in JSON |
-| shared-memory-utils | 13 mise/CMake/shell tasks | Already C++26 modules |
 | cpp-utilities | 8 tools | Fixture/registry shell and CMake |
-| pc-hub | ~15 Python modules + docker entrypoints | Hub lifecycle |
 | cpp-core | 13 audit Python scripts + mise tasks | Research checkers |
-| knowledge-base-v2 | prototype Python package | Product code, not glue |
-| opencode-free-models | 8 scripts | Catalog/probe tooling |
 
-Every script becomes C++. The exceptions are listed in [Do not convert](#do-not-convert).
+Each script is sorted into drop, mise, hk, or convert. Only convert becomes C++. The sort below is a proposal.
 
 ## Proposed target modules
 
-Shared modules live in cpp-core as the `automation` component. The library may use C++26
-named modules and reflection. Repo-specific CLIs stay thin and are installed by `dotfiles-v2`.
+Shared modules are the `automation` component: C++23 headers and `.cpp` files that FTLC
+0.6.2 can build. The home of those modules is open. Repo-specific CLIs stay thin.
 
 | Module | Role |
 |---|---|
@@ -67,24 +56,24 @@ named modules and reflection. Repo-specific CLIs stay thin and are installed by 
 | `dotfiles-link-private-patterns` | pilot CLI |
 | `dotfiles-retry-download` | pilot CLI |
 | `dotfiles-link-mise-fallback` | pilot CLI |
-| `shipkit` (existing) | PR/worktree workflows; consume automation later |
+| `shipkit` (existing) | PR/worktree workflows; not moved onto this pilot |
 
 ## Do not convert
 
-These are the only exceptions. Everything else in this inventory is converted to C++.
+Proposal: these items are drop, mise, or hk. They are not converted to C++. Every other
+listed script still needs a sort. Only a script sorted as convert becomes C++.
 
 | Item | Reason |
 |---|---|
-| Bootstrap installers (`tasks/bootstrap/*`, `host/mise-install`, container first-run, `host_check` is not in this set) | They must run before a compiler or a released cpp-core binary exists |
-| hk-config `helpers.pkl` / `presets.pkl` / `reuse.pkl` | hk loads Pkl. The files become thin shims that call the C++ CLIs where a hook step can exec a binary |
-| Herdr mods (`mods/**/*.js`) | The Herdr host loads JavaScript. A mod becomes a thin shim that calls the C++ CLI where the host allows an external command |
-| OpenCode plugins and other host-loaded JS/TS/Python plugins | The app loads that language from a fixed path. The plugin becomes a thin shim that calls the C++ CLI where the host allows an external command |
-| mise task TOML | mise is the task runner. The task file stays and calls the installed C++ binary |
-| Dockerfiles and compose files | They are image definitions, not programs a compiler can replace |
-| Vendored and offline trees | Third-party or generated files, not first-party automation |
-| Test files | They stay until the replacement CLI has C++ tests and parity |
+| Bootstrap installers (`tasks/bootstrap/*`, `host/mise-install`, container first-run) | mise. They run before a compiler exists. |
+| hk-config `helpers.pkl` / `presets.pkl` / `reuse.pkl` | hk. hk loads Pkl. |
+| Host-loaded JavaScript, TypeScript, and Python plugins | drop from the C++ conversion. The host loads that language. |
+| mise task TOML | mise. The task file stays. |
+| Dockerfiles and compose files | drop. They are image definitions. |
+| Vendored and offline trees | drop. They are third-party or generated. |
+| Test files | drop from this conversion. They stay with the original tool. |
 
-`host_check.sh` is converted. Tiny glue is not an exception.
+`host_check.sh` is one of the four pilots. It is sorted as convert.
 
 ## dotfiles-v2
 
@@ -364,7 +353,7 @@ Each file is a Python 3 program invoked by mise tasks or doctor checks. Default 
 | `unix/home/.config/mise/tasks/bootstrap/gwscli` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
 | `unix/home/.config/mise/tasks/bootstrap/herdr-app` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
 | `unix/home/.config/mise/tasks/bootstrap/herdr-core` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
-| `unix/home/.config/mise/tasks/bootstrap/herdr-mods` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
+| one bootstrap task whose path names a private repository | mise task script | bootstrap | mise, host tools | mise: bootstrap stays a mise task |
 | `unix/home/.config/mise/tasks/bootstrap/opencode` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
 | `unix/home/.config/mise/tasks/bootstrap/repowise-guard` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
 | `unix/home/.config/mise/tasks/bootstrap/reviewer-plugins` | mise task script | bootstrap | mise, host tools | do not convert: bootstrap |
@@ -640,7 +629,7 @@ Convert the Python/shell bodies they call; leave the TOML as the doctor registry
 - `doctor-config.toml` (6): `doctor-check-timeouts`, `hk-config-triggers`, `launchd-agent-wrappers`, `disk-watch-config`, `managed-mise-config`, `py39-targets`
 - `doctor-container.toml` (10): `container-sync-allow`, `container-home-folder-owner`, `dockerignore-secret-guard`, `image-build-cache`, `ci-queue-gates`, `ci-image-warnings`, `cpp26-core`, `pc-cdi-userns-proc`, `guest-image-present`, `guest-mise-not-below-pin`
 - `doctor-guest.toml` (5): `guest-lease-permissions`, `guest-harness-tasks`, `guest-tailscale-ports`, `guest-state-ledger`, `guest-ship-gh-preflight`
-- `doctor-host.toml` (15): `host-option-a`, `host-hygiene`, `zsh-completion-stubs`, `disk-pressure`, `fleet-drift`, `drive-quota`, `mac-compose-current`, `mac-build-disk-guard`, `api-spend`, `host-gemini-sync`, `host-dns`, `host-load`, `herdr-mods-drift`, `console-balance-job`, `allowance-watch-job`
+- `doctor-host.toml` (15): `host-option-a`, `host-hygiene`, `zsh-completion-stubs`, `disk-pressure`, `fleet-drift`, `drive-quota`, `mac-compose-current`, `mac-build-disk-guard`, `api-spend`, `host-gemini-sync`, `host-dns`, `host-load`, one drift check whose name is omitted, `console-balance-job`, `allowance-watch-job`
 - `doctor-mise.toml` (23): `no-project-tools`, `py-deps-fresh`, `mise-lock-integrity`, `mise-lock-cacheable`, `mise-lock-fresh`, `mise-doctor-clean`, `mise-prune-health`, `uv-env-integrity`, `usage-lint`, `pitchfork-config`, `pitchfork-mise-guard`, `mise-version-parity`, `mise-host-floor`, `mise-sanctioned-path`, `config-hygiene`, `mise-task-validate`, `mise-binary-integrity`, `dcg-policy-verdicts`, `mise-outdated-coverage`, `python-ca-bundle`, `doctor-check-names-unique`, `image-mise-locks`, `mise-install-locked`
 - `doctor-pc.toml` (7): `hub-managed-paths`, `vercel-board-config`, `board-pc-only`, `agentsview-pc-only`, `pc-updates-current`, `pc-snapshot-limit`, `buildkit-gc-policy`
 - `doctor-plugin.toml` (9): `native-harnesses`, `zcode-config`, `plugin-drift`, `foreign-agent-hooks`, `harness-trust`, `plugin-load-health`, `native-status-coverage`, `skills-6harness-parity`, `agents-skills-upstream`
@@ -762,21 +751,8 @@ That is the consumption shape to copy. Remaining scripts:
 | `tests/self_land.py` | Python | Self-land integration test | shipkit | keep as a test |
 | `.github/actions/*.mjs` | JavaScript | CI retry and vcpkg merge policy | GitHub Actions | stays JavaScript; the Actions host loads it. The action calls a C++ CLI where the step can exec a binary |
 
-Later, shipkit can depend on cpp-core `automation/process` instead of its own runner, after an API review.
-
-## herdr-mods
-
-JavaScript mods are loaded by Herdr and stay JavaScript. Python collectors and shell/awk helpers
-under `mods/usage-limits/helpers` and `mods/session-tree` are conversion candidates after the
-foundation exists. `src/herdr_roll/*.py` is a Python package (~150 kB) and should become one CLI,
-not a pile of scripts. mise tasks: `test`, `lint`, `fmt`, `py:codegen`, plus `tasks/mods/*` and `tasks/roll/*`.
-
-## opencode-utils
-
-OpenCode plugins (`.opencode/plugins/*.ts`) stay TypeScript. `packages/opencode-picker` and
-`packages/typescript` are host plugins. `packages/python/src/offline_archive` is a real application
-(capture, crawl, git adapters) and is a later C++ candidate only if the owner wants that product in C++.
-`offline/` is a vendored tree and is out of scope. jq tools under `tools/` stay jq.
+shipkit stays on its own process runner. Moving shipkit onto cpp-core is not part of this pilot.
+cpp-core already uses shipkit in its checks, so that move would make each repository depend on the other.
 
 ## renovate-config
 
@@ -784,13 +760,6 @@ OpenCode plugins (`.opencode/plugins/*.ts`) stay TypeScript. `packages/opencode-
 |---|---|---|---|---|
 | `test/lookup.sh` | shell | Renovate local lookup dry-run | renovate, node | keep: invokes Renovate |
 | `test/assert-lookup.mjs` | JavaScript | Assert lookup report policy | node | later, low value |
-
-## shared-memory-utils
-
-Already C++26 named modules. Remaining automation is mise/CMake task scripts:
-`.mise/run-folder.sh`, `.mise/mac-kit/run.sh`, `.mise/tasks/cpp/{analyze,crash,deps,lint,mac-kit,package,pairs,test,verify}`,
-`.mise/tasks/docs/{links,status}`, `.mise/tasks/check`, `tests/mac-kit.sh`, `tests/run-folder.sh`,
-`tests/system/isolated.sh`, `tests/system/without.py`. Keep test harnesses; convert long task scripts after shipkit-style process helpers exist.
 
 ## cpp-utilities
 
@@ -800,22 +769,17 @@ Already C++26 named modules. Remaining automation is mise/CMake task scripts:
 | `tools/overrides-test.cmake` | CMake | Override tests | cmake | keep |
 | `tools/registry-*.sh` | shell | Registry check/consume/test | cmake | later |
 
-## pc-hub
-
-Python package `unix/home/.config/mise/lib/pc_hub/{cli,config,lifecycle,backup,remote}.py` plus
-`mise_config_files.py` and docker entrypoints `lgtm/entrypoint.sh`, `lgtm/guard.sh`.
-Target: one `pc-hub` CLI on automation modules. Docker entrypoints stay shell.
-
 ## cpp-core
 
-Audit scripts in `scripts/*.py` and `mise/ci/debug.py` stay Python: they are research checkers,
-and AGENTS.md requires them to stay stdlib-only. Repro shell scripts under `docs/` stay as recorded runs.
+Audit scripts in `scripts/*.py` and `mise/ci/debug.py` stay Python until they are sorted.
+This pilot does not convert them. Repro shell scripts under `docs/` stay as recorded runs.
 
-## knowledge-base-v2 and opencode-free-models
+## Private repositories
 
-`knowledge-base-v2/prototype/kb` is a product prototype, not repo glue. Convert only if that product
-is adopted. `opencode-free-models/scripts/*.py` and `run.sh` / `run-keyed.sh` are catalog probes;
-later CLIs if the catalog stays in use.
+Six private repositories were included in the snapshot. Their names, paths, and issue links
+are omitted from this public document. GitHub reports each of those repositories as private.
+Their scripts still need a sort into drop, mise, hk, or convert. Host-loaded plugins stay in
+the host language.
 
 ## Other repositories checked
 

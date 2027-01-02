@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   auto args = cpp_core::automation::parse_cli(argc, argv);
   if (args.positionals.size() != 1) {
     std::fputs("usage: link-private-patterns.sh <agent-secrets dir>\n", stderr);
-    return 1;
+    return 2;
   }
   namespace fs = std::filesystem;
   fs::path src = fs::path{args.positionals[0]} / "private-patterns";

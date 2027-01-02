@@ -206,9 +206,97 @@ jobs:
           done
           python3 -I -B mise/ci/debug.py --preset "$family-automation-asan"
 
+  # Required. A missing ftlc fails the job. The asset and SHA-256 are the
+  # dotfiles-v2 pin for FTLC 0.6.2. This job does not use the curl installer.
+  ftlc:
+    name: ftlc pilots
+    needs: audit
+    if: needs.audit.outputs.full == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install FTLC 0.6.2 from the pinned asset
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          case "$arch" in
+            x86_64)
+              asset=ftlc-x64-linux
+              sha=67616cd9ab90d3e6ac9d6ac946d29fc38cf2ae6886465ee05f58a2b10b506d68
+              ;;
+            aarch64|arm64)
+              asset=ftlc-a64-linux
+              sha=6d856ee44332223061b4c559b2f54d5510e0407d660e20d5649019a7e4adeed6
+              ;;
+            *)
+              echo "ftlc: no pin for $arch"
+              exit 1
+              ;;
+          esac
+          curl -fsSL -o /tmp/ftlc "https://github.com/rysana-os/ftlc/releases/download/0.6.2/${asset}"
+          echo "${sha}  /tmp/ftlc" | sha256sum -c
+          chmod +x /tmp/ftlc
+          /tmp/ftlc --version | grep -F "ftlc 0.6.2"
+          test -x /tmp/ftlc
+      - name: Build each pilot with FTLC and run the tests
+        run: |
+          set -euo pipefail
+          if ! test -x /tmp/ftlc; then
+            echo "ftlc is missing"
+            exit 1
+          fi
+          srcs="src/automation/cli.cpp src/automation/fs.cpp src/automation/gh.cpp src/automation/git.cpp src/automation/log.cpp src/automation/process.cpp src/automation/toml.cpp"
+          build() {
+            local out=$1
+            shift
+            # shellcheck disable=SC2086
+            /tmp/ftlc -std=c++23 -O0 -I include $srcs "$@" -o "$out"
+          }
+          mkdir -p /tmp/ftlc-build
+          build /tmp/ftlc-build/cpp-core-host-check src/cli/host_check.cpp
+          build /tmp/ftlc-build/cpp-core-link-private-patterns src/cli/link_private_patterns.cpp
+          build /tmp/ftlc-build/cpp-core-retry-download src/cli/retry_download.cpp
+          build /tmp/ftlc-build/cpp-core-link-mise-fallback src/cli/link_mise_fallback.cpp
+          build /tmp/ftlc-build/cpp-core-automation-tests tests/automation/unit_tests.cpp
+          build /tmp/ftlc-build/cpp-core-automation-parity tests/automation/parity.cpp
+          /tmp/ftlc-build/cpp-core-automation-tests
+          /tmp/ftlc-build/cpp-core-automation-parity tests/automation/originals \
+            /tmp/ftlc-build/cpp-core-host-check \
+            /tmp/ftlc-build/cpp-core-link-private-patterns \
+            /tmp/ftlc-build/cpp-core-retry-download \
+            /tmp/ftlc-build/cpp-core-link-mise-fallback
+      - name: Rebuild with undefined-behavior sanitizer and rerun the tests
+        run: |
+          set -euo pipefail
+          srcs="src/automation/cli.cpp src/automation/fs.cpp src/automation/gh.cpp src/automation/git.cpp src/automation/log.cpp src/automation/process.cpp src/automation/toml.cpp"
+          build() {
+            local out=$1
+            shift
+            # shellcheck disable=SC2086
+            /tmp/ftlc -std=c++23 -fsanitize=undefined -O0 -I include $srcs "$@" -o "$out"
+          }
+          mkdir -p /tmp/ftlc-ubsan
+          build /tmp/ftlc-ubsan/cpp-core-host-check src/cli/host_check.cpp
+          build /tmp/ftlc-ubsan/cpp-core-link-private-patterns src/cli/link_private_patterns.cpp
+          build /tmp/ftlc-ubsan/cpp-core-retry-download src/cli/retry_download.cpp
+          build /tmp/ftlc-ubsan/cpp-core-link-mise-fallback src/cli/link_mise_fallback.cpp
+          build /tmp/ftlc-ubsan/cpp-core-automation-tests tests/automation/unit_tests.cpp
+          build /tmp/ftlc-ubsan/cpp-core-automation-parity tests/automation/parity.cpp
+          /tmp/ftlc-ubsan/cpp-core-automation-tests
+          /tmp/ftlc-ubsan/cpp-core-automation-parity tests/automation/originals \
+            /tmp/ftlc-ubsan/cpp-core-host-check \
+            /tmp/ftlc-ubsan/cpp-core-link-private-patterns \
+            /tmp/ftlc-ubsan/cpp-core-retry-download \
+            /tmp/ftlc-ubsan/cpp-core-link-mise-fallback
+
   ci:
     name: ci
-    needs: [audit, hk, build]
+    needs: [audit, hk, build, ftlc]
     if: always()
     # No container: this job only reads the other jobs' results, and pulling the image would
     # cost more than the job.
