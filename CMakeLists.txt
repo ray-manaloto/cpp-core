@@ -86,6 +86,8 @@ if("automation" IN_LIST CPP_CORE_COMPONENTS)
       cpp-core-guest-rc
       cpp-core-container-mise-rollback
       cpp-core-host-role
+      cpp-core-guest-state
+      cpp-core-pc-docker
     EXPORT CoreTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"

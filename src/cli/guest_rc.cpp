@@ -39,6 +39,40 @@ int main(int argc, char** argv) {
     std::fputs(shell_quote(args.positionals[1]).c_str(), stdout);
     return 0;
   }
+  if (args.positionals.size() == 1 && args.positionals[0] == "login-probe") {
+    auto filter =
+        "if length == 1 and (.[0] | type == \"object\" and (.loggedIn | type) "
+        "== "
+        "\"boolean\") then .[0] as $s | if $rc == 0 and $s.loggedIn == true "
+        "and "
+        "$s.authMethod == \"claude.ai\" and $s.apiProvider == \"firstParty\" "
+        "then "
+        "true elif $s.loggedIn == false then (null | halt_error(42)) elif $rc "
+        "== 0 "
+        "and $s.loggedIn == true and (($s.authMethod == \"none\" or "
+        "$s.authMethod "
+        "== \"oauth_token\" or $s.authMethod == \"api_key\" or $s.authMethod "
+        "== "
+        "\"api_key_helper\" or $s.authMethod == \"third_party\") or "
+        "($s.authMethod == \"claude.ai\" and ($s.apiProvider == \"bedrock\" or "
+        "$s.apiProvider == \"vertex\" or $s.apiProvider == \"foundry\" or "
+        "$s.apiProvider == \"anthropicAws\" or $s.apiProvider == "
+        "\"anthropicGoogleCloud\" or $s.apiProvider == \"mantle\" or "
+        "$s.apiProvider == \"gateway\"))) then (null | halt_error(42)) else "
+        "(null "
+        "| halt_error(3)) end else (null | halt_error(3)) end";
+    std::printf(
+        "{ rc=0; out=\"$(env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY "
+        "-u "
+        "ANTHROPIC_AUTH_TOKEN \"${HOME}/.local/bin/claude\" auth status "
+        "2>/dev/null)\" || rc=$?; [ \"$rc\" -eq 0 ] || [ \"$rc\" -eq 1 ] || { "
+        "[ "
+        "\"$rc\" -eq 42 ] && exit 3 || exit \"$rc\"; }; printf \"%%s\" "
+        "\"$out\" | "
+        "(cd / && jq -se --argjson rc \"$rc\" '%s') >/dev/null; }",
+        filter);
+    return 0;
+  }
   if ((args.positionals.size() == 2 || args.positionals.size() == 3) &&
       args.positionals[0] == "launch") {
     auto line =
@@ -51,7 +85,9 @@ int main(int argc, char** argv) {
     std::fputs(line.c_str(), stdout);
     return 0;
   }
-  std::fputs("usage: cpp-core-guest-rc check-name|shell-quote|launch ...\n",
-             stderr);
+  std::fputs(
+      "usage: cpp-core-guest-rc check-name|shell-quote|launch|login-probe "
+      "...\n",
+      stderr);
   return 2;
 }

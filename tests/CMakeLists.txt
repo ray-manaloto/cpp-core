@@ -230,7 +230,8 @@ if(TARGET cpp-core::automation)
       "$<TARGET_FILE:cpp-core-guest-run-flags>" "$<TARGET_FILE:cpp-core-apt-cache-url>"
       "$<TARGET_FILE:cpp-core-agentsview-bin>" "$<TARGET_FILE:cpp-core-secret-helpers>"
       "$<TARGET_FILE:cpp-core-guest-rc>" "$<TARGET_FILE:cpp-core-container-mise-rollback>"
-      "$<TARGET_FILE:cpp-core-host-role>"
+      "$<TARGET_FILE:cpp-core-host-role>" "$<TARGET_FILE:cpp-core-guest-state>"
+      "$<TARGET_FILE:cpp-core-pc-docker>"
   )
 endif()
 

@@ -76,6 +76,17 @@ int main() {
   }
 
   {
+    process_spec spec;
+    spec.argv = {"/bin/cat"};
+    spec.stdin_str = "hello-stdin";
+    auto result = run(spec);
+    check(static_cast<bool>(result.exit_code == 0), "stdin exit_code == 0",
+          __LINE__);
+    check(static_cast<bool>(result.stdout_str == "hello-stdin"),
+          "stdin stdout matches", __LINE__);
+  }
+
+  {
     auto dir = tmp_dir();
     auto target = dir / "target";
     auto link = dir / "link";

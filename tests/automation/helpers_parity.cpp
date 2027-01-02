@@ -1,6 +1,10 @@
 // Parity for the smaller phase-2 batch 1 helpers.
 
+#include <unistd.h>
+
 #include <cstdio>
+#include <filesystem>  // NOLINT(build/c++17)
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -41,10 +45,11 @@ static auto same(char const* name,
 }
 
 int main(int argc, char** argv) {
-  if (argc != 11) {
+  if (argc != 13) {
     std::fputs(
         "usage: helpers-parity <orig> <venv> <pc-host> <flags> <apt> "
-        "<agentsview> <secret> <guest-rc> <rollback>\n",
+        "<agentsview> <secret> <guest-rc> <rollback> <host-role> "
+        "<guest-state> <pc-docker>\n",
         stderr);
     return 2;
   }
@@ -111,6 +116,46 @@ int main(int argc, char** argv) {
               {{"PATH", "/usr/bin:/bin"}, {"HOME", "/tmp"}}),
        invoke({argv[10], "demo"},
               {{"PATH", "/usr/bin:/bin"}, {"HOME", "/tmp"}}));
+
+  same("guest rc login probe",
+       invoke({"bash", "-c", "source \"$1\"; guest_rc_login_probe", "rc",
+               orig + "/guest-rc.sh"}),
+       invoke({argv[8], "login-probe"}));
+
+  same("guest applied binds empty",
+       invoke({"bash", "-c",
+               "printf '%s' '{}' | { source \"$1\"; guest_applied_binds; }",
+               "gs", orig + "/guest-state.sh"}),
+       invoke({"bash", "-c", "printf '%s' '{}' | \"$1\" applied-binds", "gs",
+               argv[11]}));
+
+  {
+    auto dir = std::filesystem::temp_directory_path() /
+               ("cpp-core-pc-docker-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    auto docker = dir / "docker";
+    {
+      std::ofstream out{docker};
+      out << "#!/bin/sh\n"
+             "printf '%s\\n' "
+             "'{\"Id\":"
+             "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+             "aaaaaaa\",\"Name\":\"/proj-demo\",\"Running\":true,\"Project\":"
+             "\"org/demo\",\"Mounts\":[{\"Destination\":\"/guest/.claude\","
+             "\"Type\":\"volume\",\"RW\":true,\"Name\":\"proj-demo-claude\"}]}'"
+             "\n";
+    }
+    std::filesystem::permissions(docker, std::filesystem::perms::owner_all);
+    auto path = dir.string() + ":/usr/bin:/bin";
+    same("pc docker login id",
+         invoke({"bash", "-c",
+                 "host=pc; source \"$1\"; project_login_id org/demo claude",
+                 "pd", orig + "/pc-docker-home.sh"},
+                {{"PATH", path}, {"GUEST_HOME", "/guest"}}),
+         invoke({argv[12], "login-id", "pc", "org/demo", "claude", "/guest"},
+                {{"PATH", path}}));
+    std::filesystem::remove_all(dir);
+  }
 
   same("guest rc bad name",
        invoke({"bash", "-c",

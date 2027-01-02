@@ -118,7 +118,16 @@ auto run(process_spec const& spec) -> process_result {
 
   int out_pipe[2] = {-1, -1};
   int err_pipe[2] = {-1, -1};
+  int in_pipe[2] = {-1, -1};
   bool capture = !spec.inherit_stdio;
+  if (spec.stdin_str && ::pipe(in_pipe) != 0) {
+    result.exit_code = 127;
+    return result;
+  }
+  if (spec.stdin_str) {
+    set_cloexec(in_pipe[0]);
+    set_cloexec(in_pipe[1]);
+  }
   if (capture) {
     if (::pipe(out_pipe) != 0) {
       result.exit_code = 127;
@@ -144,11 +153,18 @@ auto run(process_spec const& spec) -> process_result {
     close_fd(out_pipe[1]);
     close_fd(err_pipe[0]);
     close_fd(err_pipe[1]);
+    close_fd(in_pipe[0]);
+    close_fd(in_pipe[1]);
     result.exit_code = 127;
     return result;
   }
 
   if (pid == 0) {
+    if (spec.stdin_str) {
+      ::dup2(in_pipe[0], STDIN_FILENO);
+      close_fd(in_pipe[0]);
+      close_fd(in_pipe[1]);
+    }
     if (spec.cwd) {
       if (::chdir(spec.cwd->c_str()) != 0) {
         std::_Exit(127);
@@ -184,15 +200,27 @@ auto run(process_spec const& spec) -> process_result {
 
   close_fd(out_pipe[1]);
   close_fd(err_pipe[1]);
+  close_fd(in_pipe[0]);
+  std::size_t stdin_off = 0;
+  bool in_open = in_pipe[1] >= 0;
+  if (in_open) {
+    int flags = ::fcntl(in_pipe[1], F_GETFL);
+    if (flags >= 0) {
+      ::fcntl(in_pipe[1], F_SETFL, flags | O_NONBLOCK);
+    }
+  }
+  auto const* stdin_data = spec.stdin_str ? spec.stdin_str->data() : "";
+  auto stdin_size = spec.stdin_str ? spec.stdin_str->size() : 0;
 
-  if (capture) {
-    bool out_open = out_pipe[0] >= 0;
-    bool err_open = err_pipe[0] >= 0;
-    while (out_open || err_open) {
-      pollfd fds[2];
+  if (capture || in_open) {
+    bool out_open = capture && out_pipe[0] >= 0;
+    bool err_open = capture && err_pipe[0] >= 0;
+    while (out_open || err_open || in_open) {
+      pollfd fds[3];
       int nfds = 0;
       int out_idx = -1;
       int err_idx = -1;
+      int in_idx = -1;
       if (out_open) {
         out_idx = nfds;
         fds[nfds++] = pollfd{out_pipe[0], POLLIN, 0};
@@ -200,6 +228,10 @@ auto run(process_spec const& spec) -> process_result {
       if (err_open) {
         err_idx = nfds;
         fds[nfds++] = pollfd{err_pipe[0], POLLIN, 0};
+      }
+      if (in_open) {
+        in_idx = nfds;
+        fds[nfds++] = pollfd{in_pipe[1], POLLOUT, 0};
       }
       int pr = ::poll(fds, static_cast<nfds_t>(nfds), 200);
       if (pr < 0 && errno != EINTR) {
@@ -234,9 +266,26 @@ auto run(process_spec const& spec) -> process_result {
           err_open = false;
         }
       }
+      if (in_open && (fds[in_idx].revents & (POLLOUT | POLLERR | POLLHUP))) {
+        if (stdin_off < stdin_size) {
+          ssize_t n = ::write(in_pipe[1], stdin_data + stdin_off,
+                              stdin_size - stdin_off);
+          if (n > 0) {
+            stdin_off += static_cast<std::size_t>(n);
+          } else if (n < 0 && errno != EAGAIN && errno != EINTR) {
+            close_fd(in_pipe[1]);
+            in_open = false;
+          }
+        }
+        if (in_open && stdin_off >= stdin_size) {
+          close_fd(in_pipe[1]);
+          in_open = false;
+        }
+      }
     }
     close_fd(out_pipe[0]);
     close_fd(err_pipe[0]);
+    close_fd(in_pipe[1]);
   }
 
   int status = 0;
