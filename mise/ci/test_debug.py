@@ -64,7 +64,7 @@ class Commands(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="two words ")
         self.addCleanup(folder.cleanup)
-        self.directory = Path(folder.name)
+        self.directory = Path(folder.name).resolve()
         self.driver = self.directory / "clang++"
         self.driver.touch()
         self.source = self.directory / "a module.cppm"
