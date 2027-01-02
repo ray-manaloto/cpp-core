@@ -391,6 +391,164 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  if (cmd == "git" && args.positionals.size() >= 3) {
+    std::size_t split = 1;
+    while (split < args.positionals.size() && args.positionals[split] != "--") {
+      ++split;
+    }
+    if (split == args.positionals.size()) {
+      return 2;
+    }
+    std::vector<std::string> docker(
+        args.positionals.begin() + 1,
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(split));
+    std::vector<std::string> git_args(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(split + 1),
+        args.positionals.end());
+    auto helper = cpp_core::automation::env_or("project_workspace_helper", "");
+    std::vector<std::string> argv{"timeout", "--foreground", "-k", "5", "600"};
+    argv.insert(argv.end(), docker.begin(), docker.end());
+    if (!helper.empty()) {
+      argv.insert(argv.end(), {"exec", "-w", "/workspace", helper, "git", "-c",
+                               "core.hooksPath=/dev/null", "-c", "gc.auto=0",
+                               "-c", "maintenance.auto=false"});
+    } else {
+      auto name = cpp_core::automation::env_or("name", "");
+      auto image = cpp_core::automation::env_or("rollback_image", "");
+      argv.insert(
+          argv.end(),
+          {"run", "--rm", "--init", "-e", "container=docker", "--ipc",
+           "private", "--mount",
+           "type=volume,src=" + name +
+               "-workspace,dst=/workspace,volume-driver=local,"
+               "volume-opt=dotfiles-v2.require-existing=true",
+           "-w", "/workspace", image, "git", "-c", "core.hooksPath=/dev/null",
+           "-c", "gc.auto=0", "-c", "maintenance.auto=false"});
+    }
+    argv.insert(argv.end(), git_args.begin(), git_args.end());
+    cpp_core::automation::process_spec spec;
+    spec.argv = std::move(argv);
+    spec.inherit_stdio = true;
+    return cpp_core::automation::run(spec).exit_code;
+  }
+  if (cmd == "sync" && args.positionals.size() >= 4) {
+    auto mode = args.positionals[1];
+    auto image = args.positionals[2];
+    std::size_t docker_at = 3;
+    if (args.positionals[docker_at] == "--") {
+      ++docker_at;
+    }
+    std::vector<std::string> docker(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(docker_at),
+        args.positionals.end());
+    auto helper = cpp_core::automation::env_or("project_workspace_helper", "");
+    auto name = cpp_core::automation::env_or("name", "");
+    if (mode != "check") {
+      cpp_core::automation::process_spec chown;
+      chown.argv = docker;
+      if (!helper.empty()) {
+        chown.argv.insert(
+            chown.argv.end(),
+            {"exec", "-u", "0", "-e", "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+             helper, "/bin/sh", "-euc",
+             "[ \"$(/usr/bin/stat -c %U /workspace)\" = dev ] || "
+             "/usr/bin/chown dev:dev /workspace"});
+      } else {
+        chown.argv.insert(
+            chown.argv.end(),
+            {"run", "--rm", "--init", "-e", "container=docker", "--ipc",
+             "private", "--mount",
+             "type=volume,src=" + name +
+                 "-workspace,dst=/workspace,volume-driver=local,volume-opt="
+                 "dotfiles-v2.require-existing=true",
+             "-u", "0", "-e", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", image,
+             "/bin/sh", "-euc",
+             "[ \"$(/usr/bin/stat -c %U /workspace)\" = dev ] || "
+             "/usr/bin/chown dev:dev /workspace"});
+      }
+      chown.inherit_stdio = true;
+      auto owned = cpp_core::automation::run(chown);
+      if (owned.exit_code != 0) {
+        return owned.exit_code;
+      }
+    }
+    constexpr char script[] = R"sync(
+g() { git -c core.hooksPath=/dev/null -c gc.auto=0 -c maintenance.auto=false "$@"; }
+if [ -d /workspace/.git ]; then
+  if [ "$4" != true ]; then
+    hidden="$(g -C /workspace ls-files -v | awk "/^[[:lower:]S] / {found=1} END {print found+0}")"
+    if [ "${hidden}" != 0 ]; then
+      echo "project guest: clear assume-unchanged and skip-worktree flags before syncing /workspace" >&2
+      exit 1
+    fi
+    dirty="$(g -C /workspace status --porcelain --untracked-files=all)"
+    local_mise="$(g -C /workspace ls-files --others --ignored --exclude-standard -- "*mise.local.toml" "*mise.*.local.toml" "*.mise.local.toml")"
+    if [ -n "${dirty}${local_mise}" ]; then
+      echo "project guest: the guest /workspace has local changes; resolve them inside the guest before retrying:" >&2
+      printf "%s\n" "${dirty}" "${local_mise}" | sed "/^$/d" >&2
+      exit 1
+    fi
+  fi
+  if [ "$6" != true ]; then g -C /workspace fetch -q --no-auto-maintenance "$1" "$2"; fi
+  target="${3:-$(g -C /workspace rev-parse FETCH_HEAD)}"
+  if [ "$4" != true ]; then
+    for r in HEAD "refs/heads/$2"; do
+      if [ "$r" != HEAD ]; then
+        lookup_rc=0
+        g -C /workspace show-ref --exists "$r" || lookup_rc=$?
+        case "$lookup_rc" in
+          0) ;;
+          2) continue ;;
+          *) echo "could not inspect workspace ref $r" >&2; exit 1 ;;
+        esac
+      fi
+      ahead="$(g -C /workspace rev-list -n 1 "$target..$r")"
+      if [ -n "$ahead" ]; then
+        echo "project guest: the guest /workspace $r has commits that $target lacks; preserve them before moving the branch and retrying" >&2
+        exit 1
+      fi
+    done
+  fi
+  [ "$5" = check ] && exit 0
+  g -C /workspace checkout --no-overwrite-ignore -q -B "$2" "$target"
+elif [ "$6" = true ]; then
+  echo "project guest: expected an existing /workspace checkout" >&2
+  exit 1
+elif [ -n "$(ls -A /workspace)" ]; then
+  echo "project guest: /workspace volume is not empty and not a checkout" >&2
+  exit 1
+elif [ "$5" = check ]; then
+  exit 0
+else
+  g clone -q -b "$2" "$1" /workspace
+fi
+[ -z "$3" ] || g -C /workspace checkout --no-overwrite-ignore -q -B "$2" "$3"
+)sync";
+    cpp_core::automation::process_spec spec;
+    spec.argv = docker;
+    if (!helper.empty()) {
+      spec.argv.insert(spec.argv.end(), {"exec", "-w", "/workspace", helper});
+    } else {
+      spec.argv.insert(
+          spec.argv.end(),
+          {"run", "--rm", "--init", "-e", "container=docker", "--ipc",
+           "private", "--mount",
+           "type=volume,src=" + name +
+               "-workspace,dst=/workspace,volume-driver=local,volume-opt="
+               "dotfiles-v2.require-existing=true",
+           image});
+    }
+    spec.argv.insert(
+        spec.argv.end(),
+        {"/bin/bash", "-euo", "pipefail", "-c", script, "bash",
+         cpp_core::automation::env_or("repo_url", ""),
+         cpp_core::automation::env_or("ref", ""),
+         cpp_core::automation::env_or("workspace_sha", ""),
+         cpp_core::automation::env_or("usage_allow_drift", "false"), mode,
+         cpp_core::automation::env_or("workspace_offline", "false")});
+    spec.inherit_stdio = true;
+    return cpp_core::automation::run(spec).exit_code;
+  }
   if (cmd == "check-checkout" && args.positionals.size() >= 3) {
     auto guest = cpp_core::automation::env_or("guest_id", "");
     auto project = cpp_core::automation::env_or("project_repo", "");
@@ -421,7 +579,7 @@ int main(int argc, char** argv) {
   std::fputs(
       "usage: cpp-core-project-workspace identity|ssh-dropped|"
       "helper-missing|helper-image|require-volume|start-helper|stop-helper|"
-      "require-owner|check-checkout\n",
+      "git|sync|require-owner|check-checkout\n",
       stderr);
   return 2;
 }
