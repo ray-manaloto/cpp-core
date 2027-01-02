@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 pc_apt_cache_url() {
   local host="$1" url
   case "${host}" in '['*) ;; *:*) host="[${host}]" ;; esac

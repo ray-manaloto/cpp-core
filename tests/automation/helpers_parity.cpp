@@ -45,11 +45,12 @@ static auto same(char const* name,
 }
 
 int main(int argc, char** argv) {
-  if (argc != 13) {
+  if (argc != 17) {
     std::fputs(
         "usage: helpers-parity <orig> <venv> <pc-host> <flags> <apt> "
         "<agentsview> <secret> <guest-rc> <rollback> <host-role> "
-        "<guest-state> <pc-docker>\n",
+        "<guest-state> <pc-docker> <guest-state-check> <git-hooks> "
+        "<maintenance> <workspace>\n",
         stderr);
     return 2;
   }
@@ -156,6 +157,35 @@ int main(int argc, char** argv) {
                 {{"PATH", path}}));
     std::filesystem::remove_all(dir);
   }
+
+  same("guest state skip",
+       invoke({"bash", orig + "/guest-state-check.sh", "binds"}),
+       invoke({argv[13], "binds"}));
+  same("git hooks HK=0",
+       invoke({"bash", orig + "/git-hooks-effective.sh"},
+              {{"PATH", "/usr/bin:/bin"}, {"HK", "0"}, {"HOME", "/tmp"}}),
+       invoke({argv[14]},
+              {{"PATH", "/usr/bin:/bin"}, {"HK", "0"}, {"HOME", "/tmp"}}));
+  same("maintenance no docker",
+       invoke(
+           {"bash", "-c", "source \"$1\"; run_container_checks demo desc 5 pc",
+            "m", orig + "/maintenance-containers.sh"},
+           {{"PATH", "/usr/bin:/bin"}}),
+       invoke({argv[15], "run-container-checks", "demo", "desc", "5", "pc",
+               "--", "true"},
+              {{"PATH", "/usr/bin:/bin"}}));
+  same(
+      "workspace bad project",
+      invoke({"bash", "-c",
+              "usage_project=bad target=pc slug_repo=ray-manaloto/dotfiles-v2; "
+              "source \"$1\"",
+              "w", orig + "/project-workspace.sh"},
+             {{"PATH", "/usr/bin:/bin"}}),
+      invoke({argv[16], "identity"},
+             {{"PATH", "/usr/bin:/bin"},
+              {"usage_project", "bad"},
+              {"target", "pc"},
+              {"slug_repo", "ray-manaloto/dotfiles-v2"}}));
 
   same("guest rc bad name",
        invoke({"bash", "-c",

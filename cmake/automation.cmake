@@ -57,3 +57,8 @@ cpp_core_add_pilot(cpp-core-container-mise-rollback src/cli/container_mise_rollb
 cpp_core_add_pilot(cpp-core-host-role src/cli/host_role.cpp)
 cpp_core_add_pilot(cpp-core-guest-state src/cli/guest_state.cpp)
 cpp_core_add_pilot(cpp-core-pc-docker src/cli/pc_docker.cpp)
+cpp_core_add_pilot(cpp-core-guest-state-check src/cli/guest_state_check.cpp)
+cpp_core_add_pilot(cpp-core-git-hooks-effective src/cli/git_hooks_effective.cpp)
+cpp_core_add_pilot(cpp-core-maintenance src/cli/maintenance.cpp)
+cpp_core_add_pilot(cpp-core-project-lock src/cli/project_lock.cpp)
+cpp_core_add_pilot(cpp-core-project-workspace src/cli/project_workspace.cpp)

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 pc_docker=(env -u DOCKER_CONTEXT "DOCKER_HOST=ssh://${host:?}" docker)
 project_login_id() {
   local project="$1" tool="$2" name="proj-${1#*/}" dst="${GUEST_HOME:?}/.$2" inspect
