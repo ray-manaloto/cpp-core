@@ -1,10 +1,13 @@
+#include <signal.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>  // NOLINT(build/c++17)
 #include <fstream>
 #include <string>
+#include <thread>
 
 #include "cpp-core/automation/cli.hpp"
 #include "cpp-core/automation/fs.hpp"
@@ -73,6 +76,44 @@ int main() {
           "result.stdout_str == 'out'", __LINE__);
     check(static_cast<bool>(result.stderr_str == "err"),
           "result.stderr_str == 'err'", __LINE__);
+  }
+
+  {
+    process_spec spec;
+    spec.argv = {"/bin/sleep", "5"};
+    spec.timeout = std::chrono::milliseconds{200};
+    auto started = std::chrono::steady_clock::now();
+    auto result = run(spec);
+    auto elapsed = std::chrono::steady_clock::now() - started;
+    check(result.timed_out, "sleep past the limit sets timed_out", __LINE__);
+    check(elapsed < std::chrono::seconds{2},
+          "sleep past the limit returns within 2s", __LINE__);
+  }
+
+  {
+    auto dir = tmp_dir();
+    auto pidfile = dir / "grandchild.pid";
+    process_spec spec;
+    spec.argv = {"/bin/sh", "-c",
+                 "sleep 30 & echo $! > '" + pidfile.string() + "'"};
+    spec.timeout = std::chrono::milliseconds{300};
+    auto started = std::chrono::steady_clock::now();
+    auto result = run(spec);
+    auto elapsed = std::chrono::steady_clock::now() - started;
+    check(result.timed_out, "held pipe past the limit sets timed_out",
+          __LINE__);
+    check(elapsed < std::chrono::seconds{2},
+          "held pipe past the limit returns within 2s", __LINE__);
+    std::ifstream in{pidfile};
+    int grandchild = 0;
+    in >> grandchild;
+    std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    bool alive = grandchild > 0 && ::kill(grandchild, 0) == 0;
+    check(!alive, "held pipe timeout stops the process group", __LINE__);
+    if (alive) {
+      ::kill(grandchild, SIGKILL);
+    }
+    fs::remove_all(dir);
   }
 
   {

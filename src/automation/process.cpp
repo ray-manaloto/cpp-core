@@ -6,9 +6,11 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 extern char** environ;
@@ -149,6 +151,7 @@ auto run(process_spec const& spec) -> process_result {
   }
 
   if (pid == 0) {
+    ::setpgid(0, 0);
     if (spec.cwd) {
       if (::chdir(spec.cwd->c_str()) != 0) {
         std::_Exit(127);
@@ -182,13 +185,57 @@ auto run(process_spec const& spec) -> process_result {
     std::_Exit(127);
   }
 
+  ::setpgid(pid, pid);
   close_fd(out_pipe[1]);
   close_fd(err_pipe[1]);
+
+  auto const started = std::chrono::steady_clock::now();
+  auto expired = [&]() -> bool {
+    return spec.timeout &&
+           std::chrono::steady_clock::now() - started >= *spec.timeout;
+  };
+  auto poll_ms = [&]() -> int {
+    if (!spec.timeout) {
+      return 200;
+    }
+    auto left =
+        *spec.timeout - std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - started);
+    if (left.count() <= 0) {
+      return 0;
+    }
+    return left.count() < 200 ? static_cast<int>(left.count()) : 200;
+  };
+  auto stop_group = [&]() -> int {
+    ::kill(-pid, SIGTERM);
+    auto const term_deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+    int status = 0;
+    while (std::chrono::steady_clock::now() < term_deadline) {
+      pid_t waited = ::waitpid(pid, &status, WNOHANG);
+      if (waited == pid) {
+        ::kill(-pid, SIGKILL);
+        return status;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    ::kill(-pid, SIGKILL);
+    while (::waitpid(pid, &status, 0) < 0) {
+      if (errno != EINTR) {
+        break;
+      }
+    }
+    return status;
+  };
 
   if (capture) {
     bool out_open = out_pipe[0] >= 0;
     bool err_open = err_pipe[0] >= 0;
     while (out_open || err_open) {
+      if (expired()) {
+        result.timed_out = true;
+        break;
+      }
       pollfd fds[2];
       int nfds = 0;
       int out_idx = -1;
@@ -201,7 +248,7 @@ auto run(process_spec const& spec) -> process_result {
         err_idx = nfds;
         fds[nfds++] = pollfd{err_pipe[0], POLLIN, 0};
       }
-      int pr = ::poll(fds, static_cast<nfds_t>(nfds), 200);
+      int pr = ::poll(fds, static_cast<nfds_t>(nfds), poll_ms());
       if (pr < 0 && errno != EINTR) {
         break;
       }
@@ -240,6 +287,32 @@ auto run(process_spec const& spec) -> process_result {
   }
 
   int status = 0;
+  if (result.timed_out || expired()) {
+    result.timed_out = true;
+    stop_group();
+    result.exit_code = 124;
+    return result;
+  }
+  if (spec.timeout) {
+    while (true) {
+      pid_t waited = ::waitpid(pid, &status, WNOHANG);
+      if (waited == pid) {
+        result.exit_code = wait_status(status);
+        return result;
+      }
+      if (waited < 0 && errno != EINTR) {
+        result.exit_code = 127;
+        return result;
+      }
+      if (expired()) {
+        result.timed_out = true;
+        stop_group();
+        result.exit_code = 124;
+        return result;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+  }
   while (::waitpid(pid, &status, 0) < 0) {
     if (errno != EINTR) {
       result.exit_code = 127;

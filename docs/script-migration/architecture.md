@@ -1,15 +1,17 @@
 # Script migration architecture
 
-The home of the converted code is open. The owner decides among cpp-core,
-shipkit, and a new project after seeing a map of the projects. This document
-describes the four pilots. It does not choose that home.
+The owner decided the home is shipkit. The surviving scripts become a separate
+program inside shipkit, built with FTLC. cpp-core stays a pure library. Nothing
+moves until shipkit 0.3.0 finishes its trial and the shipkit lead says where
+the part goes. This document describes the four pilots that are still here.
 
 ## Decisions
 
 Owner decisions, in the owner's words:
 
 - "FTLC builds all converted code and mise tasks, on Linux x64, Linux arm64 and macOS arm64. GCC 16 and clang-p2996 only check the same sources."
-- "The home of the converted code is open: cpp-core, shipkit or a new project. I decide after I have seen a map of all projects."
+- The home is shipkit. The lead recorded that decision and the reason: shipkit already starts programs with an enforced time limit, already talks to Git and GitHub, is released for three platforms, and dotfiles-v2 already installs it.
+- The earlier sentence "The home of the converted code is open: cpp-core, shipkit or a new project. I decide after I have seen a map of all projects." is superseded.
 - "Every script is first sorted into drop, mise, hk or convert. Only \"convert\" becomes C++."
 - "Order: the four pilots first. Later, read-only tools first, and anything that deletes, uploads or merges last."
 
