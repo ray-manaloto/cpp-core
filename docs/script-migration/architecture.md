@@ -11,7 +11,7 @@ Raymond's phase 1 decisions, applied here:
   repositories consume the installed tools.
 - shipkit moves onto `cpp-core::automation` only after that library stabilizes. Shipkit is
   not migrated in this phase.
-- FTLC stays a pinned mise download in `dotfiles-v2`, with the plugin compiler built there.
+- FTLC stays a pinned mise download in `dotfiles-v2`, installed on linux/x64, linux/arm64 and macos/arm64, with the plugin compiler built by that install.
 - The automation component may use C++26 features, including reflection and named modules.
   FTLC is not a compiler for automation.
 - Every script becomes C++, including tiny glue such as `host_check.sh`. The exceptions are
