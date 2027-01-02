@@ -17,10 +17,10 @@ required release compilers are GCC 16 on Linux and the macOS C++26 toolchain
 already used by this repository. The binaries are built from the same sources
 as the `gcc16-automation` and `p2996-automation` presets.
 
-cpp-core has no release yet. The first tag happens after the automation
-component and the first converted batch are on `main`. Until that tag exists,
-`dotfiles-v2` does not pin a cpp-core tool, and mise tasks keep calling the
-original scripts.
+cpp-core has no release yet. `.github/workflows/release.yml` publishes the
+tarballs and `SHA256SUMS` when a `v*` tag is pushed. This repository does not
+create that tag. Until the tag exists, a `dotfiles-v2` draft may name a
+placeholder version, and mise tasks keep calling the original scripts.
 
 ## Install
 

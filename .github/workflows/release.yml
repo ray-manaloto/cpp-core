@@ -1,0 +1,155 @@
+name: release
+
+# Tag-triggered. This workflow does not create tags. A tag vX.Y.Z publishes
+# cpp-core-automation-X.Y.Z-<platform>.tar.gz and SHA256SUMS.
+# Linux builds use GCC 16 and clang-p2996. The published binaries are the GCC 16 build.
+# The p2996 build must succeed before the release is published.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  guard:
+    name: require vX.Y.Z
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Reject a tag that is not vX.Y.Z
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "release tags must be vX.Y.Z, got ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+
+  linux:
+    name: linux ${{ matrix.platform }}
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-26.04
+          - platform: linux-arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            build-essential ca-certificates curl git pkg-config python3 unzip zip zstd g++-16
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trust the checkout
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/.github/ci" >> "$GITHUB_ENV"
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        with:
+          version: 2026.12.22
+          install_args: --locked cmake ninja github:microsoft/vcpkg-tool
+          cache: false
+      - name: Install clang-p2996
+        run: |
+          apt-get install -y -qq --no-install-recommends libedit2 libxml2-16
+          mise install --locked packslip:github.com/ray-manaloto/toolchains/clang-p2996
+      - name: Build both required compilers
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          python3 -I -B mise/ci/debug.py --preset gcc16-automation-debug
+          python3 -I -B mise/ci/debug.py --preset p2996-automation-debug
+          stage="dist/cpp-core-automation-${version}-${{ matrix.platform }}"
+          mkdir -p "$stage"
+          find build/gcc16-automation-debug -maxdepth 1 -type f -name 'cpp-core-*' -executable -exec cp {} "$stage/" \;
+          test -n "$(find "$stage" -maxdepth 1 -type f -name 'cpp-core-*' | head -n 1)"
+          tar -C dist -czf "dist/cpp-core-automation-${version}-${{ matrix.platform }}.tar.gz" \
+            "cpp-core-automation-${version}-${{ matrix.platform }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/cpp-core-automation-*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macos-arm64
+    needs: guard
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the automation CLIs
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          brew install llvm ninja cmake
+          llvm="$(brew --prefix llvm)"
+          export CPP_CORE_CC="$llvm/bin/clang"
+          export CPP_CORE_CXX="$llvm/bin/clang++"
+          cmake -S . -B build/host-automation-debug -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/host-automation.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCPP_CORE_COMPONENTS=automation \
+            -DCPP_CORE_SANITIZER=none \
+            -Dcpp_core_DEVELOPER_MODE=ON \
+            -DBUILD_TESTING=OFF \
+            -DCMAKE_PREFIX_PATH="$GITHUB_WORKSPACE/cmake/host-stubs"
+          cmake --build build/host-automation-debug
+          stage="dist/cpp-core-automation-${version}-macos-arm64"
+          mkdir -p "$stage"
+          find build/host-automation-debug -maxdepth 1 -type f -name 'cpp-core-*' -perm +111 -exec cp {} "$stage/" \;
+          test -n "$(find "$stage" -maxdepth 1 -type f -name 'cpp-core-*' | head -n 1)"
+          tar -C dist -czf "dist/cpp-core-automation-${version}-macos-arm64.tar.gz" \
+            "cpp-core-automation-${version}-macos-arm64"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-arm64
+          path: dist/cpp-core-automation-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: [linux, macos]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum cpp-core-automation-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" cpp-core-automation-*.tar.gz SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" cpp-core-automation-*.tar.gz SHA256SUMS \
+              --title "$GITHUB_REF_NAME" --generate-notes
+          fi
