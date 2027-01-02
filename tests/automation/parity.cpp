@@ -279,12 +279,15 @@ int main(int argc, char** argv) {
                     {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
     auto c = invoke({link_patterns.string()},
                     {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
-    // dash prefixes its ${1:?} diagnostic with the script path and line.
-    // The binary prints the usage sentence and uses the same exit code.
+    // Expected difference, this case only: both exit 2 and print the same
+    // usage sentence. dash also prefixes that sentence with the script path
+    // and line. No other case treats a stderr prefix as a match.
     auto usage =
         std::string{"usage: link-private-patterns.sh <agent-secrets dir>\n"};
-    if (o.exit_code != c.exit_code || o.out != c.out || c.err != usage ||
-        o.err.find(usage) == std::string::npos) {
+    bool expected_stderr = c.err == usage && o.err.size() > usage.size() &&
+                           o.err.compare(o.err.size() - usage.size(),
+                                         usage.size(), usage) == 0;
+    if (o.exit_code != c.exit_code || o.out != c.out || !expected_stderr) {
       std::fprintf(stderr,
                    "PARITY FAIL link-private-patterns missing argument\n"
                    "  orig rc=%d cpp rc=%d\n  orig err=[%s]\n  cpp err=[%s]\n",

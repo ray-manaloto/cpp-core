@@ -9,8 +9,9 @@ linux/arm64 and macOS are experimental. The checksums live in the dotfiles-v2
 mise lock. The pc Linux host does not get FTLC. See dotfiles-v2 pull request
 2022.
 
-CI installs the same release asset and checks the same SHA-256. It does not use
-the upstream curl installer. The FTLC job fails when `ftlc` is missing.
+CI installs FTLC with mise from `.github/ci/mise.toml` and `.github/ci/mise.lock`,
+using that same version and those same SHA-256 values. The FTLC job fails when
+`ftlc` is missing.
 
 | Platform | Asset | SHA-256 |
 |---|---|---|

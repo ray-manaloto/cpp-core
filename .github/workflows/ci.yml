@@ -206,56 +206,56 @@ jobs:
           done
           python3 -I -B mise/ci/debug.py --preset "$family-automation-asan"
 
-  # Required. A missing ftlc fails the job. The asset and SHA-256 are the
-  # dotfiles-v2 pin for FTLC 0.6.2. This job does not use the curl installer.
+  # Required. A missing ftlc fails the leg. mise installs FTLC 0.6.2 from the
+  # lock, with the same version and SHA-256 as the dotfiles-v2 pin.
+  # Runner labels checked 2027-01-02:
+  # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+  # ubuntu-24.04 is x64, ubuntu-24.04-arm is arm64, macos-15 is arm64.
   ftlc:
-    name: ftlc pilots
+    name: ftlc pilots (${{ matrix.runner }})
     needs: audit
     if: needs.audit.outputs.full == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install FTLC 0.6.2 from the pinned asset
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        with:
+          version: 2026.12.22
+          install_args: --locked ftlc
+          cache_key: mise-ftlc-v1-{{platform}}-{{version}}-${{ hashFiles('.github/ci/mise.toml', '.github/ci/mise.lock') }}
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Require ftlc
         run: |
           set -euo pipefail
-          arch=$(uname -m)
-          case "$arch" in
-            x86_64)
-              asset=ftlc-x64-linux
-              sha=67616cd9ab90d3e6ac9d6ac946d29fc38cf2ae6886465ee05f58a2b10b506d68
-              ;;
-            aarch64|arm64)
-              asset=ftlc-a64-linux
-              sha=6d856ee44332223061b4c559b2f54d5510e0407d660e20d5649019a7e4adeed6
-              ;;
-            *)
-              echo "ftlc: no pin for $arch"
-              exit 1
-              ;;
-          esac
-          curl -fsSL -o /tmp/ftlc "https://github.com/rysana-os/ftlc/releases/download/0.6.2/${asset}"
-          echo "${sha}  /tmp/ftlc" | sha256sum -c
-          chmod +x /tmp/ftlc
-          /tmp/ftlc --version | grep -F "ftlc 0.6.2"
-          test -x /tmp/ftlc
-      - name: Build each pilot with FTLC and run the tests
-        run: |
-          set -euo pipefail
-          if ! test -x /tmp/ftlc; then
+          if ! command -v ftlc >/dev/null; then
             echo "ftlc is missing"
             exit 1
           fi
+          if ! ftlc --version; then
+            echo "ftlc failed to start"
+            exit 1
+          fi
+          ftlc --version | grep -F "ftlc 0.6.2"
+      - name: Build each pilot with FTLC and run the tests
+        run: |
+          set -euo pipefail
           srcs="src/automation/cli.cpp src/automation/fs.cpp src/automation/gh.cpp src/automation/git.cpp src/automation/log.cpp src/automation/process.cpp src/automation/toml.cpp"
           build() {
             local out=$1
             shift
             # shellcheck disable=SC2086
-            /tmp/ftlc -std=c++23 -O0 -I include $srcs "$@" -o "$out"
+            ftlc -std=c++23 -O0 -I include $srcs "$@" -o "$out"
           }
           mkdir -p /tmp/ftlc-build
           build /tmp/ftlc-build/cpp-core-host-check src/cli/host_check.cpp
@@ -278,7 +278,7 @@ jobs:
             local out=$1
             shift
             # shellcheck disable=SC2086
-            /tmp/ftlc -std=c++23 -fsanitize=undefined -O0 -I include $srcs "$@" -o "$out"
+            ftlc -std=c++23 -fsanitize=undefined -O0 -I include $srcs "$@" -o "$out"
           }
           mkdir -p /tmp/ftlc-ubsan
           build /tmp/ftlc-ubsan/cpp-core-host-check src/cli/host_check.cpp
