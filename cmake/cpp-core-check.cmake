@@ -62,9 +62,9 @@ foreach(_flags IN ITEMS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS)
     if(NOT _used STREQUAL _wanted)
       message(
         FATAL_ERROR
-        "CPP_CORE_SANITIZER=${CPP_CORE_SANITIZER}, but ${_flags} is '${${_flags}}'. This build directory "
-        "was configured with another sanitizer or with flags of its own. Take -fsanitize out of CXXFLAGS, "
-        "LDFLAGS and CMAKE_CXX_FLAGS if it is there, then configure again with --fresh."
+        "CPP_CORE_SANITIZER=${CPP_CORE_SANITIZER}, but ${_flags} is '${${_flags}}'. "
+        "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand. Remove sanitizer flags "
+        "from CXXFLAGS and LDFLAGS, then configure again with --fresh to clear cached flags."
       )
     endif()
   endforeach()

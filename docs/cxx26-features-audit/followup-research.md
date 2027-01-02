@@ -551,12 +551,12 @@ promised the filtering would be a contract the implementation does not keep.
 #### The log functions - what they do with the arguments
 
 - **`log()` formats on the calling thread**, into a **fixed 2,048-byte stack buffer**
-  (`logging.cppm:124-127`, `format.hpp:203-205`), then copies the result into a `std::string`
+  (`logging.cppm:124-131`, `format.hpp:204-209`), then copies the result into a `std::string`
   (`quill_logger.cpp:126-127`). So **each module-path message costs one copy of its bytes on the
   calling thread**, plus a heap allocation for any message longer than the small-string threshold
-  (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4), and a message longer than
-  2,047 bytes is **silently truncated** at the buffer's
-  capacity (`format.hpp:212-214`).
+  (22 characters on libc++ 21, 15 on libstdc++ 16 - see section 4). In a GCC 16 test, `log()`
+  preserved ASCII messages of 2,047 and 2,048 bytes and **silently truncated** a 2,049-byte
+  message to its first 2,048 bytes (`format.hpp:212-214`).
 - **`log_raw()` takes an already-formatted message** and a length, and passes them through
   unchanged (`logging.cppm:113-118`). It does **not** copy into the 2,048-byte buffer - it goes
   straight to `emit()`.
@@ -817,7 +817,7 @@ producer's control.
 ### The sink: the one structural blocker
 
 **The project's sink is hard-wired.** `quill_logger()` creates a `quill::ConsoleSink` and a logger
-named `"cpp-core"` (`quill_logger.cpp:86-95`), once, in a function-local static. `create_or_get_logger`
+named `"cpp-core"` (`quill_logger.cpp:30, 86-95`), once, in a function-local static. `create_or_get_logger`
 **returns the existing logger** for a duplicate name, so a benchmark cannot create a second logger
 with a different sink - and `setup()` takes no arguments, so the module path cannot be pointed
 elsewhere.
@@ -1048,7 +1048,7 @@ so.
 
 **The extraction needs a sentinel.** The pattern's last field is the message, but the prefix
 contains two bracketed groups - `[%(thread_id)]` and `[%(tags)]` - and the *tags* differ between
-the paths (the module path sends `""`, `quill_logger.cpp:125`; the catalog path sends
+the paths (the module path sends `""`, `quill_logger.cpp:125-126`; the catalog path sends
 `"cpp_core id=N mod=M"`, `cib_quill.hpp:174-176`). So the payload is **everything after the second
 `]`** on the line - which works, but couples the test to the pattern's shape.
 

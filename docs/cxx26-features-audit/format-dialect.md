@@ -144,7 +144,7 @@ The layout rules are right too:
 
 | Rule | The standard | The module |
 |---|---|---|
-| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:491` (`bool`), `:495` (`char`), `:478` (integers), `:518` (floats) |
+| `<` is the default for strings, characters and `bool`; `>` for the other arithmetic types | Table 104 | `format.hpp:491` (`bool`), `:495` (`char`), `:478` (integers), `:514` (floats) |
 | centring puts ⌊n/2⌋ fill characters before and ⌈n/2⌉ after | Table 104 | `format.hpp:237-245` |
 | a fill character is only a fill when the next character is an alignment | Note 3 of [format.string.std]/3 | `format.hpp:548-556` |
 
@@ -160,7 +160,7 @@ run has confirmed, because the build lane is parked.
 |---|---|---|---|---|
 | **D1** | any spec that does not fit the argument's type - `{:s}` on an `int`, `{:d}` on a `double`, `{:z}` on anything | **a compile-time error** | **compiles**, and the offending part is ignored | `format.hpp:299-305` (the scanner skips the spec), `format.hpp:581-583` (any character is a type) |
 | **D2** | `{:>06}` | "    42" - the `0` is ignored when an alignment is present ([format.string.std]/8) | "000042" - the zero padding happens regardless | `format.hpp:454-457` |
-| **D3** | `{}` with `1234567.0` | "1234567" - the shortest round-trip | "1.23457e+06" - `%g`, six significant digits | `quill_logger.cpp:165-171` |
+| **D3** | `{}` with `1234567.0` | "1234567" - the shortest round-trip | "1.23457e+06" - `%g`, six significant digits | `quill_logger.cpp:141-149` |
 | **D4** | `{:f}` with `3.5` | "3.500000" - the precision defaults to 6 (Table 110) | "3.5" - `'f'` is treated like the default | `quill_logger.cpp:141-149` (this is DEF-2) |
 | **D5** | `{:+}` with `3.5` | "+3.5" - the sign option applies to floating point (Table 105) | "3.5" - the float path never sees the sign | `format.hpp:557-560` reads it, `quill_logger.cpp:130-183` never gets it |
 | **D6** | `{:#g}` with `3.0` | "3.00000" - the alternate form keeps the trailing zeros for `g`/`G` ([format.string.std]/7) | "3" - the alternate flag is ignored on the float path | `quill_logger.cpp:130-183` |
@@ -220,7 +220,7 @@ The root README also claims, under "What the two paths share":
 > formatted on the calling thread.
 
 That is true of the **catalog path** and false of the **module path**. The module path formats the
-message *on the calling thread* - `logging.cppm:124-127` builds the message in a stack buffer
+message *on the calling thread* - `logging.cppm:124-131` builds the message in a stack buffer
 before `emit()` is called - and then `emit()` copies it into a `std::string`
 (`quill_logger.cpp:126-127`), so **each module-path message costs one copy of its bytes on the calling
 thread, plus a heap allocation for any message longer than the small-string threshold** - 22
@@ -237,7 +237,7 @@ divergences in two.
 
 **Step 5 (fmt in `format_double`) fixes D3 and D4 - in both paths.** The module's float formatting
 already happens *in the implementation translation unit*: `format_value` calls `format_double`
-(`format.hpp:512`), which the module only *declares* (`internal.hpp:57-58`) and the implementation
+(`format.hpp:515-516`), which the module only *declares* (`internal.hpp:57-58`) and the implementation
 *defines* (`quill_logger.cpp:130-183`). So replacing `snprintf` with fmt there changes what the
 **module path** prints as well - "1234567" instead of "1.23457e+06", and "3.500000" instead of
 "3.5" - and the float rows of the table stop being divergences at all. This is DEF-2, and it is

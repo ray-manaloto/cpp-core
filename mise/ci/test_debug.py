@@ -1,6 +1,7 @@
 """Decisions made from compiler and test evidence, using synthetic inputs."""
 
 import json
+import re
 import shlex
 import subprocess
 import tempfile
@@ -63,7 +64,7 @@ class Commands(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="two words ")
         self.addCleanup(folder.cleanup)
-        self.directory = Path(folder.name)
+        self.directory = Path(folder.name).resolve()
         self.driver = self.directory / "clang++"
         self.driver.touch()
         self.source = self.directory / "a module.cppm"
@@ -115,6 +116,159 @@ class Commands(unittest.TestCase):
             (self.directory / "extra").write_text(flags)
             with self.subTest(flags=flags), self.assertRaises(ValueError):
                 self.check(row)
+
+
+class SanitizerChecks(unittest.TestCase):
+    def test_fatal_reports_after_success(self):
+        reports = (
+            "",
+            "FATAL: ThreadSanitizer: unexpected memory mapping",
+            "CHECK failed",
+            "WARNING: ThreadSanitizer: data race",
+            "ERROR: AddressSanitizer: buffer overflow",
+            "SUMMARY: AddressSanitizer: leak",
+            "runtime error: signed integer overflow",
+        )
+        tests = debug.ROOT / "tests"
+        wake_pass = "tests: 1 (1 passed, 0 failed, 0 compile-time)"
+        consumer_pass = "installed components work together: calls=1"
+        for directory, name, success in (
+            (tests, "cpp-core-wake-tests", wake_pass),
+            (tests / "consumer", "installed-both", consumer_pass),
+        ):
+            # Let CTest apply the real properties to a program that exits successfully.
+            properties = re.search(
+                rf"(?ms)set_tests_properties\(\s*{name}\s+PROPERTIES\b.*?^\s*\)",
+                (directory / "CMakeLists.txt").read_text(),
+            )
+            if properties is None:
+                self.fail(f"missing properties for {name}")
+            self.assertIn("PASS_REGULAR_EXPRESSION", properties[0])
+            with tempfile.TemporaryDirectory() as folder:
+                for report in reports:
+                    with self.subTest(name=name, report=report):
+                        (Path(folder) / "CTestTestfile.cmake").write_text(
+                            "set(_count 1)\n"
+                            f"add_test({name} cmake -E echo [=[{success}\n{report}]=])\n"
+                            f"{properties[0]}\n"
+                        )
+                        run = subprocess.run(
+                            ["ctest", "--no-tests=error", "--output-on-failure"],
+                            cwd=folder,
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                        )
+                        if report:
+                            self.assertNotEqual(run.returncode, 0, run.stdout)
+                            self.assertIn("Error regular expression found", run.stdout)
+                        else:
+                            self.assertEqual(run.returncode, 0, run.stdout)
+
+    def test_mixed_presets_keep_their_sanitizer_options(self):
+        # Exercise the single-parent form in the real presets as well as the fixture.
+        for mixed, parent, required in (
+            ("gcc16-mixed-asan", "gcc16-asan", "ASAN_OPTIONS"),
+            ("p2996-mixed-asan", "p2996-asan", "ASAN_OPTIONS"),
+            ("p2996-mixed-tsan", "p2996-tsan", "TSAN_OPTIONS"),
+        ):
+            with self.subTest(preset=mixed):
+                options = debug.sanitizer_options(mixed)
+                self.assertIn(required, options)
+                self.assertEqual(options, debug.sanitizer_options(parent))
+
+    def test_package_rejects_a_reused_sanitizer_cache(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = "tests/consumer/check.cmake"
+            for path in ("CMakeLists.txt", "cmake/presets/cpp-core.json", script):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes((debug.ROOT / path).read_bytes())
+
+            tsan = "-fsanitize=thread"
+            disabled = tsan + " -fno-sanitize=thread"
+            reset = tsan + " -fno-sanitize=all"
+            restored = "-fsanitize=alignment -fno-sanitize=all " + tsan
+            address = "-fsanitize=address"
+            asan = address + ",undefined"
+            split = address + " -fsanitize=undefined"
+            # Matching caches reach the absent dependency without staging an install.
+            for preset, sanitizer, cxx, linker, error in (
+                ("p2996-mixed-tsan", "none", "", "", "CPP_CORE_SANITIZER=tsan"),
+                ("p2996-mixed-tsan", "tsan", "", tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", disabled, tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", reset, tsan, "CMAKE_CXX_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", tsan, reset, "CMAKE_EXE_LINKER_FLAGS"),
+                ("p2996-mixed-tsan", "tsan", tsan, "", "CMAKE_EXE_LINKER_FLAGS"),
+                ("gcc16-mixed-asan", "asan", address, asan, "CMAKE_CXX_FLAGS"),
+                ("gcc16-mixed-debug", "none", tsan, "", "CMAKE_CXX_FLAGS"),
+                ("gcc16-mixed-debug", "asan", asan, asan, "CPP_CORE_SANITIZER=none"),
+                ("p2996-mixed-tsan", "tsan", tsan, tsan, "Missing stdexec"),
+                ("p2996-mixed-tsan", "tsan", restored, tsan, "Missing stdexec"),
+                ("gcc16-mixed-asan", "asan", asan, asan, "Missing stdexec"),
+                ("gcc16-mixed-asan", "asan", split, asan, "Missing stdexec"),
+            ):
+                with self.subTest(preset=preset, cxx=cxx, linker=linker):
+                    build = root / "build" / preset
+                    build.mkdir(parents=True, exist_ok=True)
+                    (build / "CMakeCache.txt").write_text(
+                        "CMAKE_CXX_COMPILER:FILEPATH=fixture\n"
+                        "CMAKE_BUILD_TYPE:STRING=Debug\n"
+                        "VCPKG_TARGET_TRIPLET:STRING=no-dependencies\n"
+                        f"VCPKG_INSTALLED_DIR:PATH={root}\n"
+                        "CPP_CORE_COMPONENTS:STRING=logging;exec;threads\n"
+                        f"CPP_CORE_SANITIZER:STRING={sanitizer}\n"
+                        f"CMAKE_CXX_FLAGS:STRING={cxx}\n"
+                        f"CMAKE_EXE_LINKER_FLAGS:STRING={linker}\n"
+                    )
+                    run = subprocess.run(
+                        ["cmake", f"-DCPP_CORE_PRESET={preset}", "-P", script],
+                        cwd=root,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn(error, " ".join(run.stderr.split()))
+
+    def test_configure_advice_for_manual_flags(self):
+        asan = "-fsanitize=address,undefined"
+        for sanitizer, cxx, linker, wrong in (
+            ("none", "", "-fsanitize=address", "CMAKE_EXE_LINKER_FLAGS"),
+            ("asan", "-O1", asan, "CMAKE_CXX_FLAGS"),
+            ("asan", asan, asan, None),
+        ):
+            with self.subTest(sanitizer=sanitizer, cxx=cxx, linker=linker):
+                run = subprocess.run(
+                    [
+                        "cmake",
+                        "-DCPP_CORE_COMPILER=gcc16",
+                        "-DCMAKE_CXX_COMPILER_LOADED=ON",
+                        "-DCMAKE_CXX_COMPILER_ID=GNU",
+                        "-DCMAKE_CXX_COMPILER_VERSION=16.2",
+                        f"-DCPP_CORE_SANITIZER={sanitizer}",
+                        f"-DCMAKE_CXX_FLAGS={cxx}",
+                        f"-DCMAKE_EXE_LINKER_FLAGS={linker}",
+                        "-P",
+                        debug.ROOT / "cmake/cpp-core-check.cmake",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                if wrong is None:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertIn("sanitizer asan", run.stdout)
+                    continue
+                self.assertNotEqual(run.returncode, 0)
+                message = " ".join(run.stderr.split())
+                self.assertIn(
+                    f"CPP_CORE_SANITIZER={sanitizer}, but {wrong} is", message
+                )
+                self.assertIn(
+                    "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand.",
+                    message,
+                )
 
 
 class Evidence(unittest.TestCase):
@@ -203,14 +357,21 @@ class Evidence(unittest.TestCase):
                     },
                     {"name": "gcc16-debug"},
                     {"name": "gcc16-asan", "inherits": "checks", "environment": asan},
+                    {"name": "asan-only", "environment": asan},
                 ],
                 "CMakePresets.json": [
                     {"name": "gcc16-address-debug", "inherits": "gcc16-debug"},
-                    {"name": "gcc16-mixed-asan", "inherits": ["gcc16-asan", "checks"]},
+                    {"name": "gcc16-mixed-asan", "inherits": "gcc16-asan"},
+                    {"name": "two-parents", "inherits": ["asan-only", "checks"]},
                 ],
             }.items():
                 (root / file).write_text(json.dumps({"testPresets": tests}))
             suppressions = {"LSAN_OPTIONS": f"suppressions={root}/known"}
+            # The first parent wins on ASAN_OPTIONS. Only the second supplies LSAN_OPTIONS.
+            with patch.object(debug, "ROOT", root):
+                self.assertEqual(
+                    debug.sanitizer_options("two-parents"), asan | suppressions
+                )
             # These must not reach the cases that run outside CTest.
             shell = dict.fromkeys(("ASAN_OPTIONS", "TSAN_OPTIONS"), "from the shell")
             compiler = debug.Compiler(Path("cc"), Path("c++"), "GNU", "16.2.0")

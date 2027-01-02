@@ -32,6 +32,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import anchor_citations
+import citations
 import measure
 from check_mise_lock import stop_group
 
@@ -822,6 +824,42 @@ def check_repeated_cleanup_timeouts() -> list[str]:
     return problems
 
 
+def check_citation_writes() -> list[str]:
+    """Moving code under a citation must not silently replace its recorded hash."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source = root / "sample.cpp"
+        baseline = root / "citations.json"
+        citation = citations.Citation("sample.md", 1, source.name, 1, 2)
+        with (
+            patch.object(anchor_citations, "REPO_ROOT", root),
+            patch.object(anchor_citations, "BASELINE", baseline),
+            patch.object(citations, "all_citations", return_value=[citation]),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(output),
+        ):
+            source.write_text("int first;\nint second;\n", encoding="utf-8")
+            if anchor_citations.main(["--write"]) or anchor_citations.main(["--write"]):
+                return ["could not create or refresh an unchanged baseline"]
+            before = baseline.read_bytes()
+            output.seek(0)
+            output.truncate()
+            source.write_text("int added;\nint first;\nint second;\n", encoding="utf-8")
+            if (
+                not anchor_citations.main(["--write"])
+                or baseline.read_bytes() != before
+            ):
+                return ["--write accepted drift or changed the baseline"]
+            for detail in ("sample.cpp:1", "sample.cpp:2", "--accept-drift"):
+                if detail not in output.getvalue():
+                    return [f"missing {detail} in the drift report"]
+            if anchor_citations.main(["--write", "--accept-drift"]):
+                return ["could not explicitly accept drift"]
+            if anchor_citations.main(["--check"]):
+                return ["accepted baseline does not match the new source"]
+    return []
+
+
 def check_measure_invariants() -> list[str]:
     """Pure logic checks for scripts/measure.py and scratch-worktree isolation."""
     problems: list[str] = []
@@ -1275,6 +1313,7 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
 
 
 INVARIANTS = (
+    ("writing a shifted citation requires explicit acceptance", check_citation_writes),
     ("measurements and scratch worktree isolation", check_measure_invariants),
     (
         "the scratch checkout matches the source index and files",

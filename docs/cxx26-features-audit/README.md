@@ -404,7 +404,7 @@ share" section lists *call site fidelity*, *levels*, *modules*, *threading* and 
 > formatted on the calling thread.
 
 That is true of the **catalog path** and false of the **module path**. The module path formats the
-message on the **calling** thread (`logging.cppm:124-127` builds it in a stack buffer) and then
+message on the **calling** thread (`logging.cppm:124-131` builds it in a stack buffer) and then
 copies it into a `std::string` (`quill_logger.cpp:126-127`), so **each module-path message costs one
 copy of its bytes on the calling thread, plus a heap allocation for any message longer than the
 small-string threshold** - 22 characters on libc++ 21, 15 on libstdc++ 16 (part 18, section 4).
