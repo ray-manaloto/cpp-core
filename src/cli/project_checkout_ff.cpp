@@ -92,6 +92,9 @@ int main(int argc, char** argv) {
 
   auto status = git(dir, {"status", "--porcelain", "--untracked-files=all",
                           "--ignore-submodules=none"});
+  if (status.exit_code != 0) {
+    return status.exit_code;
+  }
   int changed = 0;
   for (char ch : status.stdout_str) {
     if (ch == '\n') {
@@ -104,6 +107,9 @@ int main(int argc, char** argv) {
   }
 
   auto flags = git(dir, {"ls-files", "-v"});
+  if (flags.exit_code != 0) {
+    return flags.exit_code;
+  }
   int hidden = 0;
   std::string line;
   for (char ch : flags.stdout_str + "\n") {

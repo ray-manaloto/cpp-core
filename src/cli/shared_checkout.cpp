@@ -42,7 +42,10 @@ int main(int argc, char** argv) {
   auto const& dir = args.positionals[0];
   auto const& branch = args.positionals[1];
   auto const& revision = args.positionals[2];
-  auto tip = args.positionals.size() == 4 ? args.positionals[3] : revision;
+  auto tip = revision;
+  if (args.positionals.size() == 4 && !args.positionals[3].empty()) {
+    tip = args.positionals[3];
+  }
 
   std::vector<std::string> flags{"--detach"};
   for (auto const& ref : {std::string{"HEAD"}, "refs/heads/" + branch}) {
