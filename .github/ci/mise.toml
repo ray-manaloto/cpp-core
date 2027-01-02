@@ -21,7 +21,7 @@ hk = "2.19.0"
 jq = "1.8.2"
 arbitre = "3.2.0"
 kingfisher = "2.25.0"
-lychee = "0.24.2"
+lychee = "0.25.0"
 # prettier is an npm tool: mise installs it without node, but it needs node to run.
 node = "26.15.1"
 # Renovate itself, for its renovate-config-validator (hk step renovate-config). Runs on the node above.
