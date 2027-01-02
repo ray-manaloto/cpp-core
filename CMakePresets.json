@@ -92,6 +92,52 @@
       "name": "p2996-bench-native",
       "inherits": "p2996-bench",
       "cacheVariables": { "CPP_CORE_EXEC_NATIVE": "ON" }
+    },
+    {
+      "name": "gcc16-automation-debug",
+      "inherits": "gcc16-debug",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "automation" }
+    },
+    {
+      "name": "gcc16-automation-asan",
+      "inherits": "gcc16-asan",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "automation" }
+    },
+    {
+      "name": "p2996-automation-debug",
+      "inherits": "p2996-debug",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "automation" }
+    },
+    {
+      "name": "p2996-automation-asan",
+      "inherits": "p2996-asan",
+      "cacheVariables": { "CPP_CORE_COMPONENTS": "automation" }
+    },
+    {
+      "name": "host-automation-debug",
+      "displayName": "Host compiler automation debug (no vcpkg)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/host-automation.cmake",
+      "environment": {
+        "CPP_CORE_CC": "clang-19",
+        "CPP_CORE_CXX": "clang++-19"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CPP_CORE_COMPONENTS": "automation",
+        "CPP_CORE_SANITIZER": "none",
+        "cpp_core_DEVELOPER_MODE": true,
+        "BUILD_TESTING": true,
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true,
+        "CMAKE_PREFIX_PATH": "${sourceDir}/cmake/host-stubs"
+      }
+    },
+    {
+      "name": "host-automation-asan",
+      "inherits": "host-automation-debug",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CPP_CORE_SANITIZER": "asan" }
     }
   ],
   "buildPresets": [
@@ -123,6 +169,30 @@
       "name": "p2996-bench-native",
       "configurePreset": "p2996-bench-native",
       "targets": ["cpp-core-exec-bench"]
+    },
+    {
+      "name": "gcc16-automation-debug",
+      "configurePreset": "gcc16-automation-debug"
+    },
+    {
+      "name": "gcc16-automation-asan",
+      "configurePreset": "gcc16-automation-asan"
+    },
+    {
+      "name": "p2996-automation-debug",
+      "configurePreset": "p2996-automation-debug"
+    },
+    {
+      "name": "p2996-automation-asan",
+      "configurePreset": "p2996-automation-asan"
+    },
+    {
+      "name": "host-automation-debug",
+      "configurePreset": "host-automation-debug"
+    },
+    {
+      "name": "host-automation-asan",
+      "configurePreset": "host-automation-asan"
     }
   ],
   "testPresets": [
@@ -170,6 +240,36 @@
       "name": "p2996-mixed-tsan",
       "inherits": "p2996-tsan",
       "configurePreset": "p2996-mixed-tsan"
+    },
+    {
+      "name": "gcc16-automation-debug",
+      "inherits": "gcc16-debug",
+      "configurePreset": "gcc16-automation-debug"
+    },
+    {
+      "name": "gcc16-automation-asan",
+      "inherits": "gcc16-asan",
+      "configurePreset": "gcc16-automation-asan"
+    },
+    {
+      "name": "p2996-automation-debug",
+      "inherits": "p2996-debug",
+      "configurePreset": "p2996-automation-debug"
+    },
+    {
+      "name": "p2996-automation-asan",
+      "inherits": "p2996-asan",
+      "configurePreset": "p2996-automation-asan"
+    },
+    {
+      "name": "host-automation-debug",
+      "configurePreset": "host-automation-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "host-automation-asan",
+      "configurePreset": "host-automation-asan",
+      "output": { "outputOnFailure": true }
     }
   ],
   "workflowPresets": [
@@ -243,6 +343,54 @@
         { "type": "configure", "name": "p2996-mixed-tsan" },
         { "type": "build", "name": "p2996-mixed-tsan" },
         { "type": "test", "name": "p2996-mixed-tsan" }
+      ]
+    },
+    {
+      "name": "gcc16-automation-debug",
+      "steps": [
+        { "type": "configure", "name": "gcc16-automation-debug" },
+        { "type": "build", "name": "gcc16-automation-debug" },
+        { "type": "test", "name": "gcc16-automation-debug" }
+      ]
+    },
+    {
+      "name": "p2996-automation-debug",
+      "steps": [
+        { "type": "configure", "name": "p2996-automation-debug" },
+        { "type": "build", "name": "p2996-automation-debug" },
+        { "type": "test", "name": "p2996-automation-debug" }
+      ]
+    },
+    {
+      "name": "gcc16-automation-asan",
+      "steps": [
+        { "type": "configure", "name": "gcc16-automation-asan" },
+        { "type": "build", "name": "gcc16-automation-asan" },
+        { "type": "test", "name": "gcc16-automation-asan" }
+      ]
+    },
+    {
+      "name": "p2996-automation-asan",
+      "steps": [
+        { "type": "configure", "name": "p2996-automation-asan" },
+        { "type": "build", "name": "p2996-automation-asan" },
+        { "type": "test", "name": "p2996-automation-asan" }
+      ]
+    },
+    {
+      "name": "host-automation-debug",
+      "steps": [
+        { "type": "configure", "name": "host-automation-debug" },
+        { "type": "build", "name": "host-automation-debug" },
+        { "type": "test", "name": "host-automation-debug" }
+      ]
+    },
+    {
+      "name": "host-automation-asan",
+      "steps": [
+        { "type": "configure", "name": "host-automation-asan" },
+        { "type": "build", "name": "host-automation-asan" },
+        { "type": "test", "name": "host-automation-asan" }
       ]
     }
   ]

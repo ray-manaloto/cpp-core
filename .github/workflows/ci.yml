@@ -164,6 +164,7 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-exec-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
+          python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-automation-debug"
       - name: Check the includes of the source files in the mixed build
         if: matrix.preset == 'p2996-debug'
         run: |
@@ -204,10 +205,99 @@ jobs:
             python3 -I -B mise/ci/debug.py --preset "$family-$variant"
             mise run audit:package "$family-$variant"
           done
+          python3 -I -B mise/ci/debug.py --preset "$family-automation-asan"
+
+  # Required. A missing ftlc fails the leg. mise installs FTLC 0.6.2 from the
+  # lock, with the same version and SHA-256 as the dotfiles-v2 pin.
+  # Runner labels checked 2027-01-02:
+  # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+  # ubuntu-24.04 is x64, ubuntu-24.04-arm is arm64, macos-15 is arm64.
+  ftlc:
+    name: ftlc pilots (${{ matrix.runner }})
+    needs: audit
+    if: needs.audit.outputs.full == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      MISE_GLOBAL_CONFIG_FILE: ${{ github.workspace }}/.github/ci/mise.toml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        with:
+          version: 2026.12.22
+          install_args: --locked ftlc
+          cache_key: mise-ftlc-v1-{{platform}}-{{version}}-${{ hashFiles('.github/ci/mise.toml', '.github/ci/mise.lock') }}
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Require ftlc
+        run: |
+          set -euo pipefail
+          if ! command -v ftlc >/dev/null; then
+            echo "ftlc is missing"
+            exit 1
+          fi
+          if ! ftlc --version; then
+            echo "ftlc failed to start"
+            exit 1
+          fi
+          ftlc --version | grep -F "ftlc 0.6.2"
+      - name: Build each pilot with FTLC and run the tests
+        run: |
+          set -euo pipefail
+          srcs="src/automation/cli.cpp src/automation/fs.cpp src/automation/gh.cpp src/automation/git.cpp src/automation/log.cpp src/automation/process.cpp src/automation/toml.cpp"
+          build() {
+            local out=$1
+            shift
+            # shellcheck disable=SC2086
+            ftlc -std=c++23 -O0 -I include $srcs "$@" -o "$out"
+          }
+          mkdir -p /tmp/ftlc-build
+          build /tmp/ftlc-build/cpp-core-host-check src/cli/host_check.cpp
+          build /tmp/ftlc-build/cpp-core-link-private-patterns src/cli/link_private_patterns.cpp
+          build /tmp/ftlc-build/cpp-core-retry-download src/cli/retry_download.cpp
+          build /tmp/ftlc-build/cpp-core-link-mise-fallback src/cli/link_mise_fallback.cpp
+          build /tmp/ftlc-build/cpp-core-automation-tests tests/automation/unit_tests.cpp
+          build /tmp/ftlc-build/cpp-core-automation-parity tests/automation/parity.cpp
+          /tmp/ftlc-build/cpp-core-automation-tests
+          /tmp/ftlc-build/cpp-core-automation-parity tests/automation/originals \
+            /tmp/ftlc-build/cpp-core-host-check \
+            /tmp/ftlc-build/cpp-core-link-private-patterns \
+            /tmp/ftlc-build/cpp-core-retry-download \
+            /tmp/ftlc-build/cpp-core-link-mise-fallback
+      - name: Rebuild with undefined-behavior sanitizer and rerun the tests
+        run: |
+          set -euo pipefail
+          srcs="src/automation/cli.cpp src/automation/fs.cpp src/automation/gh.cpp src/automation/git.cpp src/automation/log.cpp src/automation/process.cpp src/automation/toml.cpp"
+          build() {
+            local out=$1
+            shift
+            # shellcheck disable=SC2086
+            ftlc -std=c++23 -fsanitize=undefined -O0 -I include $srcs "$@" -o "$out"
+          }
+          mkdir -p /tmp/ftlc-ubsan
+          build /tmp/ftlc-ubsan/cpp-core-host-check src/cli/host_check.cpp
+          build /tmp/ftlc-ubsan/cpp-core-link-private-patterns src/cli/link_private_patterns.cpp
+          build /tmp/ftlc-ubsan/cpp-core-retry-download src/cli/retry_download.cpp
+          build /tmp/ftlc-ubsan/cpp-core-link-mise-fallback src/cli/link_mise_fallback.cpp
+          build /tmp/ftlc-ubsan/cpp-core-automation-tests tests/automation/unit_tests.cpp
+          build /tmp/ftlc-ubsan/cpp-core-automation-parity tests/automation/parity.cpp
+          /tmp/ftlc-ubsan/cpp-core-automation-tests
+          /tmp/ftlc-ubsan/cpp-core-automation-parity tests/automation/originals \
+            /tmp/ftlc-ubsan/cpp-core-host-check \
+            /tmp/ftlc-ubsan/cpp-core-link-private-patterns \
+            /tmp/ftlc-ubsan/cpp-core-retry-download \
+            /tmp/ftlc-ubsan/cpp-core-link-mise-fallback
 
   ci:
     name: ci
-    needs: [audit, hk, build]
+    needs: [audit, hk, build, ftlc]
     if: always()
     # No container: this job only reads the other jobs' results, and pulling the image would
     # cost more than the job.

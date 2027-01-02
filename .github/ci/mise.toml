@@ -6,6 +6,10 @@
 
 min_version = "2026.12.22"
 
+[tool_alias]
+# FTLC is not in the mise registry. The github backend needs no registry entry.
+ftlc = "github:rysana-os/ftlc"
+
 [tools]
 # CMake workflow presets and their standalone vcpkg toolchain.
 cmake = "4.5.2"
@@ -45,7 +49,6 @@ ty = { version = "1.5.0", minimum_release_age = "0s" }
 typos = "1.53.0"
 uv = "0.14.0"
 zizmor = "1.34.0"
-
 [settings]
 lockfile = true
 lockfile_mode = "merge"
@@ -55,3 +58,11 @@ lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # through Renovate's per-tool PRs, which wait one hour (the ray-manaloto/renovate-config v1.2.0
 # release age; its jdx and ray-manaloto packages wait none). The per-tool "0s" entries opt out.
 minimum_release_age = "24h"
+
+# FTLC 0.6.2, the same pin as dotfiles-v2 pull request 2022. The arm64 assets are named a64.
+[tools.ftlc]
+version = "0.6.2"
+asset_pattern = '{% raw %}ftlc-{{ arch(x64="x64", arm64="a64") }}-{{ os() }}{% endraw %}'
+format = "raw"
+bin = "ftlc"
+minimum_release_age = "0s"
