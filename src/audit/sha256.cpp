@@ -1,4 +1,4 @@
-#include "sha256.hpp"
+#include "sha256.hpp"  // NOLINT(build/include_subdir)
 
 #include <array>
 #include <cstdint>

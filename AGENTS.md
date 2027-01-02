@@ -44,6 +44,7 @@ and it is deliberately conservative about what enters the module interface.
 ### Workflow Facts
 
 - Run `mise run audit:test` before trusting the checker. Before every commit, `mise run audit:verify` must pass (hk `audit-verify` in check, fix, pre-commit and pre-push).
+
 - The audit checkers are C++ binaries built by cpp-core (`cpp-core-audit`). The Python scripts stay until those binaries pass in CI, then CI, hk, and the mise tasks call the C++ binaries.
 
 - Run `hk check --all` in the worktree. GitHub Actions runs `.github/workflows/ci.yml` free on this public repository. The main ruleset and `.shipkit.toml` (for READY) both require the aggregate `ci` check.
