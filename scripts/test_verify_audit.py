@@ -16,6 +16,7 @@ Stdlib only. No compiler, no CMake, no network.
 from __future__ import annotations
 
 import io
+import json
 import os
 import secrets
 import shlex
@@ -200,13 +201,10 @@ def mutate_citation_anchor(root: Path) -> None:
     # makes, with the source left alone.
     citations = root / CITATIONS_REL
     text = citations.read_text(encoding="utf-8")
-    for line in text.split("\n"):
-        if '"sha256:' in line:
-            citations.write_text(
-                text.replace(line, line.replace("sha256:", "sha256:0"), 1), "utf-8"
-            )
-            return
-    raise SystemExit("no hash in citations.json")
+    # Keep a well-formed digest so this still tests drift, not baseline validation.
+    start = text.index("sha256:") + len("sha256:")
+    changed = "1" if text[start] == "0" else "0"
+    citations.write_text(text[:start] + changed + text[start + 1 :], "utf-8")
 
 
 def mutate_internal_header_include(root: Path) -> None:
@@ -825,16 +823,17 @@ def check_repeated_cleanup_timeouts() -> list[str]:
 
 
 def check_citation_writes() -> list[str]:
-    """Moving code under a citation must not silently replace its recorded hash."""
+    """Only a complete, reviewed set of citations may replace the baseline."""
+    problems: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = root / "sample.cpp"
         baseline = root / "citations.json"
-        citation = citations.Citation("sample.md", 1, source.name, 1, 2)
+        claims = [citations.Citation("sample.md", 7, source.name, 1, 2)]
         with (
             patch.object(anchor_citations, "REPO_ROOT", root),
             patch.object(anchor_citations, "BASELINE", baseline),
-            patch.object(citations, "all_citations", return_value=[citation]),
+            patch.object(citations, "all_citations", return_value=claims),
             redirect_stdout(io.StringIO()) as output,
             redirect_stderr(output),
         ):
@@ -842,6 +841,39 @@ def check_citation_writes() -> list[str]:
             if anchor_citations.main(["--write"]) or anchor_citations.main(["--write"]):
                 return ["could not create or refresh an unchanged baseline"]
             before = baseline.read_bytes()
+            incomplete = json.loads(before)
+            del incomplete["files"][source.name]["2"]
+            incomplete["line_count"] = 1
+            for args in (["--write"], ["--write", "--accept-drift"]):
+                for label, damaged in (
+                    ("invalid JSON", b"{"),
+                    ("invalid encoding", b"\xff"),
+                    ("missing fields", b'{"schema": 3}'),
+                    ("missing hash", json.dumps(incomplete).encode()),
+                    ("invalid hash", before.replace(b"sha256:", b"sha256:0", 1)),
+                ):
+                    baseline.write_bytes(damaged)
+                    output.seek(0)
+                    output.truncate()
+                    if (
+                        not anchor_citations.main(args)
+                        or baseline.read_bytes() != damaged
+                        or "citations.json" not in output.getvalue()
+                    ):
+                        problems.append(f"{args} did not protect {label}")
+                baseline.write_bytes(before)
+                source.write_text("int first;\n", encoding="utf-8")
+                output.seek(0)
+                output.truncate()
+                if (
+                    not anchor_citations.main(args)
+                    or baseline.read_bytes() != before
+                    or "sample.md:7" not in output.getvalue()
+                    or "sample.cpp:2" not in output.getvalue()
+                ):
+                    problems.append(f"{args} lost the missing line or its location")
+                source.write_text("int first;\nint second;\n", encoding="utf-8")
+            baseline.write_bytes(before)
             output.seek(0)
             output.truncate()
             source.write_text("int added;\nint first;\nint second;\n", encoding="utf-8")
@@ -857,7 +889,13 @@ def check_citation_writes() -> list[str]:
                 return ["could not explicitly accept drift"]
             if anchor_citations.main(["--check"]):
                 return ["accepted baseline does not match the new source"]
-    return []
+            claims[:] = [citations.Citation("sample.md", 7, source.name, 2, 3)]
+            if anchor_citations.main(["--write"]) or anchor_citations.main(["--check"]):
+                problems.append("could not correct a range")
+            claims.clear()
+            if anchor_citations.main(["--write"]) or anchor_citations.main(["--check"]):
+                problems.append("could not remove a citation")
+    return problems
 
 
 def check_measure_invariants() -> list[str]:
@@ -1313,7 +1351,7 @@ MUTATIONS: list[tuple[str, Callable[[Path], None], str | None]] = [
 
 
 INVARIANTS = (
-    ("writing a shifted citation requires explicit acceptance", check_citation_writes),
+    ("citation writes preserve the baseline on errors or drift", check_citation_writes),
     ("measurements and scratch worktree isolation", check_measure_invariants),
     (
         "the scratch checkout matches the source index and files",
