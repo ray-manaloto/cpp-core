@@ -177,11 +177,42 @@ class SanitizerChecks(unittest.TestCase):
                 self.assertIn(required, options)
                 self.assertEqual(options, debug.sanitizer_options(parent))
 
+    @staticmethod
+    def _build_type_cases():
+        """Use the same producer flags in a configure and in a saved cache."""
+        asan = "-fsanitize=address,undefined"
+        reset = "-fno-sanitize=all"
+        for key in ("CMAKE_CXX_FLAGS", "CMAKE_EXE_LINKER_FLAGS"):
+            debug = key + "_DEBUG"
+            rel = key + "_RELWITHDEBINFO"
+            for build_type, base, extra, error in (
+                ("Debug", asan, {debug: reset}, debug),
+                ("Debug", asan, {debug: "-fno-sanitize=address"}, debug),
+                ("Debug", asan, {key + "_RELEASE": reset}, None),
+                ("Debug", asan, {debug: f"{reset} {asan}"}, None),
+                ("Debug", reset, {debug: asan}, None),
+                ("RelWithDebInfo", asan, {rel: reset}, rel),
+                ("RelWithDebInfo", asan, {debug: reset}, None),
+                ("Debug+", asan, {debug + "+": reset}, debug + "+"),
+            ):
+                flags = {
+                    "CMAKE_BUILD_TYPE": build_type,
+                    "CMAKE_CXX_FLAGS": asan,
+                    "CMAKE_EXE_LINKER_FLAGS": asan,
+                }
+                flags[key] = base
+                yield flags | extra, error
+
     def test_package_rejects_a_reused_sanitizer_cache(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             script = "tests/consumer/check.cmake"
-            for path in ("CMakeLists.txt", "cmake/presets/cpp-core.json", script):
+            for path in (
+                "CMakeLists.txt",
+                "cmake/presets/cpp-core.json",
+                "cmake/sanitizer-flags.cmake",
+                script,
+            ):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_bytes((debug.ROOT / path).read_bytes())
 
@@ -193,6 +224,7 @@ class SanitizerChecks(unittest.TestCase):
             asan = address + ",undefined"
             split = address + " -fsanitize=undefined"
             # Matching caches reach the absent dependency without staging an install.
+            cases = []
             for preset, sanitizer, cxx, linker, error in (
                 ("p2996-mixed-tsan", "none", "", "", "CPP_CORE_SANITIZER=tsan"),
                 ("p2996-mixed-tsan", "tsan", "", tsan, "CMAKE_CXX_FLAGS"),
@@ -208,18 +240,27 @@ class SanitizerChecks(unittest.TestCase):
                 ("gcc16-mixed-asan", "asan", asan, asan, "Missing stdexec"),
                 ("gcc16-mixed-asan", "asan", split, asan, "Missing stdexec"),
             ):
-                with self.subTest(preset=preset, cxx=cxx, linker=linker):
+                flags = {
+                    "CMAKE_BUILD_TYPE": "Debug",
+                    "CMAKE_CXX_FLAGS": cxx,
+                    "CMAKE_EXE_LINKER_FLAGS": linker,
+                }
+                cases.append((preset, sanitizer, flags, error))
+            cases.extend(
+                ("gcc16-mixed-asan", "asan", flags, error or "Missing stdexec")
+                for flags, error in self._build_type_cases()
+            )
+            for preset, sanitizer, flags, error in cases:
+                with self.subTest(preset=preset, flags=flags):
                     build = root / "build" / preset
                     build.mkdir(parents=True, exist_ok=True)
                     (build / "CMakeCache.txt").write_text(
                         "CMAKE_CXX_COMPILER:FILEPATH=fixture\n"
-                        "CMAKE_BUILD_TYPE:STRING=Debug\n"
                         "VCPKG_TARGET_TRIPLET:STRING=no-dependencies\n"
                         f"VCPKG_INSTALLED_DIR:PATH={root}\n"
                         "CPP_CORE_COMPONENTS:STRING=logging;exec;threads\n"
                         f"CPP_CORE_SANITIZER:STRING={sanitizer}\n"
-                        f"CMAKE_CXX_FLAGS:STRING={cxx}\n"
-                        f"CMAKE_EXE_LINKER_FLAGS:STRING={linker}\n"
+                        + "".join(f"{k}:STRING={v}\n" for k, v in flags.items())
                     )
                     run = subprocess.run(
                         ["cmake", f"-DCPP_CORE_PRESET={preset}", "-P", script],
@@ -229,16 +270,30 @@ class SanitizerChecks(unittest.TestCase):
                         text=True,
                     )
                     self.assertNotEqual(run.returncode, 0)
+                    self.assertNotIn("staging install", run.stdout)
                     self.assertIn(error, " ".join(run.stderr.split()))
 
     def test_configure_advice_for_manual_flags(self):
         asan = "-fsanitize=address,undefined"
+        tsan = "-fsanitize=thread"
+        rtsan = "-fsanitize=realtime"
+        cases = []
         for sanitizer, cxx, linker, wrong in (
             ("none", "", "-fsanitize=address", "CMAKE_EXE_LINKER_FLAGS"),
+            ("none", tsan + " -fno-sanitize=all", "", None),
+            ("tsan", tsan + " -fno-sanitize=thread", tsan, "CMAKE_CXX_FLAGS"),
+            ("rtsan", rtsan, rtsan, None),
             ("asan", "-O1", asan, "CMAKE_CXX_FLAGS"),
+            ("asan", asan + " -fno-sanitize=null,nonnull-attribute", asan, None),
             ("asan", asan, asan, None),
         ):
-            with self.subTest(sanitizer=sanitizer, cxx=cxx, linker=linker):
+            flags = {"CMAKE_CXX_FLAGS": cxx, "CMAKE_EXE_LINKER_FLAGS": linker}
+            cases.append((sanitizer, flags, wrong))
+        cases.extend(
+            ("asan", flags, error) for flags, error in self._build_type_cases()
+        )
+        for sanitizer, flags, wrong in cases:
+            with self.subTest(sanitizer=sanitizer, flags=flags):
                 run = subprocess.run(
                     [
                         "cmake",
@@ -247,8 +302,7 @@ class SanitizerChecks(unittest.TestCase):
                         "-DCMAKE_CXX_COMPILER_ID=GNU",
                         "-DCMAKE_CXX_COMPILER_VERSION=16.2",
                         f"-DCPP_CORE_SANITIZER={sanitizer}",
-                        f"-DCMAKE_CXX_FLAGS={cxx}",
-                        f"-DCMAKE_EXE_LINKER_FLAGS={linker}",
+                        *(f"-D{k}={v}" for k, v in flags.items()),
                         "-P",
                         debug.ROOT / "cmake/cpp-core-check.cmake",
                     ],
@@ -258,13 +312,14 @@ class SanitizerChecks(unittest.TestCase):
                 )
                 if wrong is None:
                     self.assertEqual(run.returncode, 0, run.stderr)
-                    self.assertIn("sanitizer asan", run.stdout)
+                    self.assertIn(f"sanitizer {sanitizer}", run.stdout)
                     continue
                 self.assertNotEqual(run.returncode, 0)
                 message = " ".join(run.stderr.split())
-                self.assertIn(
-                    f"CPP_CORE_SANITIZER={sanitizer}, but {wrong} is", message
-                )
+                config = flags.get("CMAKE_BUILD_TYPE", "").upper()
+                base = wrong.removesuffix(f"_{config}")
+                self.assertIn(f"CPP_CORE_SANITIZER={sanitizer}, but {base} is", message)
+                self.assertIn(wrong, message)
                 self.assertIn(
                     "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand.",
                     message,

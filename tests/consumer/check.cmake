@@ -95,8 +95,9 @@ file(STRINGS "${_cache_file}" _cache_lines)
 function(_read_cache_var out_var key)
   set(_val "")
   foreach(_line IN LISTS _cache_lines)
-    if(_line MATCHES "^${key}:[^=]+=(.*)$")
-      set(_val "${CMAKE_MATCH_1}")
+    # A build type in the key can contain regular expression characters.
+    if(_line MATCHES "^([^:]+):[^=]+=(.*)$" AND CMAKE_MATCH_1 STREQUAL key)
+      set(_val "${CMAKE_MATCH_2}")
       break()
     endif()
   endforeach()
@@ -126,34 +127,24 @@ if(NOT _sanitizer STREQUAL _expected_sanitizer)
     "got '${_sanitizer}' in ${_cache_file}"
   )
 endif()
-set(_required_none "")
-set(_required_asan address undefined)
-set(_required_tsan thread)
-function(_read_checked_flags out_var key)
-  _read_cache_var(_flags ${key})
-  separate_arguments(_args UNIX_COMMAND "${_flags}")
-  set(_enabled "")
-  foreach(_arg IN LISTS _args)
-    if(_arg MATCHES "^-f(no-)?sanitize=(.+)$")
-      string(REPLACE "," ";" _names "${CMAKE_MATCH_2}")
-      if(CMAKE_MATCH_1 AND "all" IN_LIST _names)
-        set(_enabled "")
-      elseif(CMAKE_MATCH_1)
-        list(REMOVE_ITEM _enabled ${_names})
-      else()
-        list(APPEND _enabled ${_names})
-      endif()
-    endif()
-  endforeach()
-  list(REMOVE_DUPLICATES _enabled)
-  list(SORT _enabled)
-  if(NOT _enabled STREQUAL _required_${_sanitizer})
-    message(FATAL_ERROR "${CPP_CORE_PRESET} does not match ${key}='${_flags}' in ${_cache_file}")
+include("${_repo_root}/cmake/sanitizer-flags.cmake")
+string(TOUPPER "${_build_type}" _config)
+set(_flag_args "")
+foreach(_key IN ITEMS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS)
+  set(_active "${_key}_${_config}")
+  _read_cache_var(_base_flags "${_key}")
+  _read_cache_var(_config_flags "${_active}")
+  cpp_core_sanitizers_match(_match "${_sanitizer}" "${_base_flags}" "${_config_flags}")
+  if(NOT _match)
+    message(
+      FATAL_ERROR
+      "${CPP_CORE_PRESET} does not match ${_key} followed by ${_active} in ${_cache_file}"
+    )
   endif()
-  set(${out_var} "${_flags}" PARENT_SCOPE)
-endfunction()
-_read_checked_flags(_cxx_flags CMAKE_CXX_FLAGS)
-_read_checked_flags(_exe_linker_flags CMAKE_EXE_LINKER_FLAGS)
+  # A configuration can restore a sanitizer after a reset in the base flags.
+  # Give the consumer both sets in their original CMake variables.
+  list(APPEND _flag_args "-D${_key}=${_base_flags}" "-D${_active}=${_config_flags}")
+endforeach()
 
 # The project toolchain sets CMAKE_CXX_COMPILER as a normal variable, so CMake records the
 # resolved compiler and module scanner in CMakeFiles/<version>/CMakeCXXCompiler.cmake.
@@ -453,8 +444,7 @@ set(
   Ninja
   "-DCMAKE_CXX_COMPILER=${_cxx_compiler}"
   "-DCMAKE_BUILD_TYPE=${_build_type}"
-  "-DCMAKE_CXX_FLAGS=${_cxx_flags}"
-  "-DCMAKE_EXE_LINKER_FLAGS=${_exe_linker_flags}"
+  ${_flag_args}
   "-DCMAKE_PREFIX_PATH=${_deps_dir}"
   "-DCPP_CORE_REQUIRED_COMPONENTS=${_component}"
   -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF

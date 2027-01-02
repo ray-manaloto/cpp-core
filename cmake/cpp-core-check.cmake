@@ -45,29 +45,25 @@ endif()
 
 # A build directory keeps its first compiler and linker flags. If the sanitizer changed since then, the
 # build would carry its name and check nothing, so compare it with the flags really in use.
-set(_sanitizers_none "")
-set(_sanitizers_asan address undefined)
-set(_sanitizers_tsan thread)
-set(_sanitizers_rtsan realtime)
+include("${CMAKE_CURRENT_LIST_DIR}/sanitizer-flags.cmake")
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _config)
 foreach(_flags IN ITEMS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS)
-  foreach(_name IN ITEMS address undefined thread realtime)
-    set(_used FALSE)
-    if("${${_flags}}" MATCHES "-fsanitize=([a-z,-]*,)?${_name}([, ]|$)")
-      set(_used TRUE)
-    endif()
-    set(_wanted FALSE)
-    if(_name IN_LIST _sanitizers_${CPP_CORE_SANITIZER})
-      set(_wanted TRUE)
-    endif()
-    if(NOT _used STREQUAL _wanted)
-      message(
-        FATAL_ERROR
-        "CPP_CORE_SANITIZER=${CPP_CORE_SANITIZER}, but ${_flags} is '${${_flags}}'. "
-        "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand. Remove sanitizer flags "
-        "from CXXFLAGS and LDFLAGS, then configure again with --fresh to clear cached flags."
-      )
-    endif()
-  endforeach()
+  set(_extra "")
+  set(_detail "")
+  if(NOT _config STREQUAL "")
+    set(_active "${_flags}_${_config}")
+    set(_extra "${${_active}}")
+    set(_detail " after applying ${_active}")
+  endif()
+  cpp_core_sanitizers_match(_match "${CPP_CORE_SANITIZER}" "${${_flags}}" "${_extra}")
+  if(NOT _match)
+    message(
+      FATAL_ERROR
+      "CPP_CORE_SANITIZER=${CPP_CORE_SANITIZER}, but ${_flags} is inconsistent${_detail}. "
+      "Do not set CMAKE_CXX_FLAGS or CMAKE_EXE_LINKER_FLAGS by hand. Remove sanitizer flags "
+      "from CXXFLAGS and LDFLAGS, then configure again with --fresh to clear cached flags."
+    )
+  endif()
 endforeach()
 
 # Reflection flags (set by the toolchain in CPP_CORE_REFLECTION_FLAGS) for this project's C++ only.
