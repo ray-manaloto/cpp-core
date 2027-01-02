@@ -1,56 +1,62 @@
 # Script migration rollout
 
-Phase 1 delivered the inventory, this architecture, and four pilot conversions. Later phases
-replace scripts only after parity tests exist. Each repository keeps its own PR.
+Phase 1 delivered the inventory, this architecture, the release path, and four
+pilot conversions. Phase 2 converts dotfiles-v2 in reviewable batches. Each
+batch has parity tests against the original scripts. mise tasks switch to the
+cpp-core binaries only after `dotfiles-v2` has installed a pinned release.
 
-## Order
+## Decisions
 
-1. **cpp-core** — land the `automation` component and required-compiler CI. Do not change
-   logging, exec, or threads. Do not install FTLC here.
-2. **dotfiles-v2 tools** — install FTLC 0.6.2 for the x86-64 Linux container, pinned by
-   SHA-256. Other repositories consume that `ftlc` from `PATH`.
-3. **dotfiles-v2 helpers** — switch doctor and container tasks to the pilot binaries behind
-   a flag, keep the shell scripts until two green weeks, then delete the scripts.
-4. **dotfiles-v2 process/git helpers** — `shared-checkout.sh`, `project-checkout-ff.sh`,
-   `libexec/pr-ship/git`, gate-slot helpers. These share `automation/process` and `git`.
-5. **shipkit** — optional dependency on `cpp-core::automation` for process execution, only
-   if the API covers timeouts, process groups, and the landing environment allowlist.
-6. **hk-config** — no conversion. Keep Pkl. At most, add a warning-only FTLC/KRAMPUS step
-   for repositories that already build C++.
-7. **skills, renovate-config, cpp-utilities** — small script sets; convert only helpers that
-   already look like CLIs.
-8. **toolchains** — leave compiler bootstrap scripts in shell. A C++ driver is optional
-   after the toolchain can build itself.
-9. **herdr-mods** — convert Python collectors and long shell helpers; leave Herdr JS mods.
-10. **pc-hub** — one CLI for lifecycle/backup/config.
-11. **opencode-utils, knowledge-base-v2, opencode-free-models** — product code, not glue.
-    Convert only if the owner wants those products in C++.
-12. **shared-memory-utils** — already C++26. Convert leftover task scripts last.
+- cpp-core builds the binaries. `dotfiles-v2` installs them. See `release.md`.
+- shipkit stays on its own process runner until automation stabilizes.
+- FTLC stays a `dotfiles-v2` mise pin. Automation is not compiled with FTLC.
+- Automation may use C++26. GCC 16 and clang-p2996 remain the required builds,
+  with ASan and UBSan.
+- Every script becomes C++, except the cases listed in `inventory.md`.
 
-## Per-phase exit
+## Shipkit criteria
+
+shipkit moves onto `cpp-core::automation` only when all of these hold:
+
+- The process runner covers timeouts, process groups, and the landing
+  environment allowlist that shipkit uses today.
+- The git and gh wrappers cover the shipkit call sites without changing ship
+  or land behavior.
+- shipkit's own tests pass against the cpp-core implementation.
+- A shipkit release has used the cpp-core runner in CI for one green cycle.
+
+Until then, shipkit is not migrated.
+
+## Phase 2 batches
+
+Counts are the current dotfiles-v2 tree. A batch is one pull request in
+cpp-core for the binaries and parity tests, and one pull request in
+`dotfiles-v2` for the task wiring after the release pin exists.
+
+| Batch | Area | Count | Shared modules |
+|---|---|---:|---|
+| 1 | Remaining shell helpers in `tasks/lib` and `mise/lib` | 17 | process, fs, git, cli, log |
+| 2 | `libexec` | 3 | process, git, gh |
+| 3 | `tasks/py` programs, split by directory if a slice is large | 90 | process, fs, git, gh, toml |
+| 4 | Doctor checks, one topic file at a time | 210 checks in 24 files | the modules those checks call |
+| 5 | Global mise tasks other than bootstrap | 62 | process, fs, git |
+| 6 | Project mise tasks and other `tasks/` programs outside `tasks/py` and `tasks/lib` | 127 | process, fs, git |
+| 7 | `mise/lib` Python helpers | 179 | process, fs, git, gh, toml |
+| 8 | Agent hook helpers that can become CLIs | listed in `inventory.md` | process, fs |
+
+Batch 1 is first because those helpers are the shared checkout, lock, guest,
+and host paths that later tasks call. Bootstrap tasks stay shell: they run
+before a toolchain or a released binary exists.
+
+## Per-batch exit
 
 - Parity tests against the original script for every converted entry point.
-- GCC 16 and clang-p2996 builds, including ASan+UBSan.
-- FTLC compile of the same sources when `dotfiles-v2` has put `ftlc` on `PATH` and the
-  builder is x86-64 Linux.
-- mise tasks call the binary; the old script remains until the consuming repo's CI is green.
-- No curl-to-shell installs. `dotfiles-v2` pins FTLC by version and SHA-256. Other
-  repositories do not download it.
-- Destructive commands stay behind dcg; converted tools must not add new ones.
+- GCC 16 and clang-p2996 builds, including ASan and UBSan.
+- The old script remains until the consuming repository calls the installed binary and CI is green.
+- No curl-to-shell installs. `dotfiles-v2` pins cpp-core and FTLC by version and SHA-256.
+- Destructive commands stay behind dcg. Converted tools do not add new ones.
 
 ## What stays unconverted
 
-Bootstrap, sourced shell glue, Pkl, host plugins, Dockerfiles, jq, vendored trees, and
-research audit scripts. See `inventory.md`.
-
-## Open decisions
-
-- Whether cpp-core should publish the pilot binaries, or each repo should build its own
-  thin `main` against the library.
-- Whether shipkit should depend on cpp-core.
-- Whether FTLC stays a `dotfiles-v2` container tool or later becomes a toolchains artifact.
-  Either way, cpp-core consumes the installed binary and does not fetch it.
-- Whether any C++26-only API is allowed in automation, which would drop FTLC from that
-  component.
-- Whether `host_check.sh` should stay shell after all, because it is tiny glue. The pilot
-  converted it to prove exec and environment handling.
+Pre-compiler bootstrap, and host-language plugins loaded by their apps. See
+`inventory.md`.

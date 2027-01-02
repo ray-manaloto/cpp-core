@@ -1,5 +1,5 @@
-# Stdlib-only automation libraries and the phase-1 pilot CLIs.
-# These targets do not use named C++ modules, so FTLC can compile the same sources.
+# Stdlib-only automation libraries and the converted CLI binaries.
+# Required builds are GCC 16 and clang-p2996 in C++26. FTLC is not a compiler for this component.
 
 add_library(
   cpp-core-automation

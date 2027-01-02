@@ -1,18 +1,20 @@
 # FTLC
 
-cpp-core does not install FTLC, and it does not keep an install pin.
+cpp-core does not install FTLC, and automation is not compiled with FTLC.
 
-`dotfiles-v2` is the one place that installs developer tools for the
-`ray-manaloto` projects. The FTLC pin lives there:
+`dotfiles-v2` installs FTLC 0.6.2 for the x86-64 Linux container, pinned by
+SHA-256, and builds the plugin compiler there. See dotfiles-v2 pull request
+2022. linux/arm64 and macOS stay off because those FTLC builds are experimental.
 
-- tool: `http:ftlc` version `0.6.2` in `unix/home/.config/mise/config.container.toml`
-- lock: `unix/home/.config/mise/mise.container.lock`, SHA-256
-  `67616cd9ab90d3e6ac9d6ac946d29fc38cf2ae6886465ee05f58a2b10b506d68`
-- source and community-tool notes: `unix/home/.config/mise/assets/ftlc/pins.toml`
+## What still applies
 
-The pin is x86-64 Linux container only. linux/arm64 and macOS stay off because
-those FTLC builds are experimental.
+| Tool | Use |
+|---|---|
+| `ftlc` | Not a compiler for cpp-core automation. GCC 16 and clang-p2996 are the required builds. |
+| `ftlc-plugins` | Built in `dotfiles-v2` by `bootstrap:ftlc-plugins`. cpp-core does not require it. |
+| `ftlc-refactor` | Still useful. It needs libclang, which the container LLVM 23 tree provides. It is a review tool, not a build compiler. |
+| `ftlc-format` | Not installed yet. The upstream tree has no release asset. |
+| KRAMPUS | Not installed yet. The upstream tree has no release asset. |
 
-An optional compile uses `ftlc` from `PATH` after that environment is active.
-If `ftlc` is missing, skip the optional compile. Do not download the compiler
-from this repository.
+Phase 1 compiled the automation sources with FTLC to prove the header layout.
+That compile is no longer part of cpp-core CI.

@@ -47,12 +47,12 @@ converted tool has its own C++ tests.
 | knowledge-base-v2 | prototype Python package | Product code, not glue |
 | opencode-free-models | 8 scripts | Catalog/probe tooling |
 
-A full conversion of every listed item is a bad idea. See [Do not convert](#do-not-convert).
+Every script becomes C++. The exceptions are listed in [Do not convert](#do-not-convert).
 
 ## Proposed target modules
 
-Shared modules live in cpp-core as the `automation` component (headers + static library, not named
-C++ modules). Repo-specific CLIs stay thin.
+Shared modules live in cpp-core as the `automation` component. The library may use C++26
+named modules and reflection. Repo-specific CLIs stay thin and are installed by `dotfiles-v2`.
 
 | Module | Role |
 |---|---|
@@ -71,20 +71,20 @@ C++ modules). Repo-specific CLIs stay thin.
 
 ## Do not convert
 
+These are the only exceptions. Everything else in this inventory is converted to C++.
+
 | Item | Reason |
 |---|---|
-| Bootstrap installers (`tasks/bootstrap/*`, `host/mise-install`, container first-run) | Must run before a C++ toolchain exists |
-| Tiny shell glue (`venv.sh`, `host_check` wrappers that only `exec`) | A compiled binary adds a bootstrap dependency; keep POSIX sh when the body is a few lines. The pilot still converted `host_check.sh` because doctor checks call it everywhere and parity is cheap |
-| hk-config `helpers.pkl` / `presets.pkl` / `reuse.pkl` | hk loads Pkl; C++ cannot replace the hook schema |
-| mise task TOML itself | mise is the task runner; tasks should call C++ binaries, not be rewritten as TOML-in-C++ |
-| Herdr mods (`mods/**/*.js`) | The Herdr host loads JavaScript |
-| OpenCode / Claude / Codex plugins and hooks | Those hosts load JS/TS/Python from fixed paths |
-| Dockerfiles, compose, jq probes | Image build and JSON queries; not a C++ library problem |
-| Vendored/offline trees (`opencode-utils/offline`, 26k files) | Third-party or generated; not first-party automation |
-| Test files | Keep until the replacement CLI has C++ tests and parity |
-| cpp-core audit Python | Stdlib research checkers; converting them is unrelated to the runtime library |
-| Secrets helpers that print nothing and call `fnox` | Keep the existing secret path; do not reimplement secret IO |
-| Destructive disk/trash tasks (`pc/trash`, prune) | dcg policy; convert only after a reviewed allowlist |
+| Bootstrap installers (`tasks/bootstrap/*`, `host/mise-install`, container first-run, `host_check` is not in this set) | They must run before a compiler or a released cpp-core binary exists |
+| hk-config `helpers.pkl` / `presets.pkl` / `reuse.pkl` | hk loads Pkl. The files become thin shims that call the C++ CLIs where a hook step can exec a binary |
+| Herdr mods (`mods/**/*.js`) | The Herdr host loads JavaScript. A mod becomes a thin shim that calls the C++ CLI where the host allows an external command |
+| OpenCode plugins and other host-loaded JS/TS/Python plugins | The app loads that language from a fixed path. The plugin becomes a thin shim that calls the C++ CLI where the host allows an external command |
+| mise task TOML | mise is the task runner. The task file stays and calls the installed C++ binary |
+| Dockerfiles and compose files | They are image definitions, not programs a compiler can replace |
+| Vendored and offline trees | Third-party or generated files, not first-party automation |
+| Test files | They stay until the replacement CLI has C++ tests and parity |
+
+`host_check.sh` is converted. Tiny glue is not an exception.
 
 ## dotfiles-v2
 
@@ -100,7 +100,7 @@ C++ modules). Repo-specific CLIs stay thin.
 
 | Path | Language | What it does | Depends on | Target |
 |---|---|---|---|---|
-| `tasks/lib/apt-cache.sh` | shell | Probe the optional apt cache health endpoint | curl | later `automation` HTTP or keep shell |
+| `tasks/lib/apt-cache.sh` | shell | Probe the optional apt cache health endpoint | curl | convert; the caller passes the cache host |
 | `tasks/lib/container-mise-rollback.sh` | shell | Atomic rollback of ~/.config/mise around bootstrap | mv, trap | keep: bootstrap |
 | `tasks/lib/guest-rc.sh` | shell | Guest shell rc helpers | shell | keep or later CLI |
 | `tasks/lib/guest-run-flags.sh` | shell | Flags for guest runs | shell | later |
@@ -144,7 +144,7 @@ Each file is a Python 3 program invoked by mise tasks or doctor checks. Default 
 | `tasks/py/dispatch_integrity.py` | Python | dispatch integrity | Python stdlib / git / gh / mise as used by the file | `dotfiles-dispatch-integrity` |
 | `tasks/py/doctor_bootstrap_skills.py` | Python | doctor bootstrap skills | Python stdlib / git / gh / mise as used by the file | `dotfiles-doctor-bootstrap-skills` |
 | `tasks/py/doctor_canaries.py` | Python | doctor canaries | Python stdlib / git / gh / mise as used by the file | `dotfiles-doctor-canaries` |
-| `tasks/py/doctor_checks.py` | Python | Doctor check implementations (very large) | Python stdlib / git / gh / mise as used by the file | split by check; do not convert as one binary |
+| `tasks/py/doctor_checks.py` | Python | Doctor check implementations (very large) | Python stdlib / git / gh / mise as used by the file | convert by check, not as one binary |
 | `tasks/py/doppler_token_lint.py` | Python | doppler token lint | Python stdlib / git / gh / mise as used by the file | `dotfiles-doppler-token-lint` |
 | `tasks/py/env_policy_language_lint.py` | Python | env policy language lint | Python stdlib / git / gh / mise as used by the file | `dotfiles-env-policy-language-lint` |
 | `tasks/py/event_source.py` | Python | event source | Python stdlib / git / gh / mise as used by the file | `dotfiles-event-source` |
@@ -620,11 +620,11 @@ Each file is a Python 3 program invoked by mise tasks or doctor checks. Default 
 | `unix/home/.config/mise/lib/responses_agent/worktree.py` | Python | worktree | stdlib / host tools | `automation` + repo CLI |
 | `unix/home/.config/mise/lib/retry-on-download-mismatch.sh` | shell | retry-on-download-mismatch | stdlib / host tools | **pilot: converted** |
 | `unix/home/.config/mise/lib/reviewer_plugins.py` | Python | reviewer plugins | stdlib / host tools | `automation` + repo CLI |
-| `unix/home/.config/mise/lib/secret-helpers.sh` | shell | secret-helpers | stdlib / host tools | do not convert: sourced glue / secrets |
+| `unix/home/.config/mise/lib/secret-helpers.sh` | shell | secret-helpers | stdlib / host tools | convert the helper; secret values still go through the existing `fnox` path and are never printed |
 | `unix/home/.config/mise/lib/stage1_review/run.py` | Python | run | stdlib / host tools | `automation` + repo CLI |
 | `unix/home/.config/mise/lib/stream_state.py` | Python | stream state | stdlib / host tools | `automation` + repo CLI |
 | `unix/home/.config/mise/lib/trash_retention.py` | Python | trash retention | stdlib / host tools | `automation` + repo CLI |
-| `unix/home/.config/mise/lib/venv.sh` | shell | venv | stdlib / host tools | do not convert: sourced glue / secrets |
+| `unix/home/.config/mise/lib/venv.sh` | shell | venv | stdlib / host tools | convert to a CLI; callers stop sourcing it |
 
 ### Doctor checks (`mise/conf.d`)
 
@@ -719,9 +719,9 @@ Convert the Python/shell bodies they call; leave the TOML as the doctor registry
 | `tasks.toml` `[test:online]` | mise | Network StepTests | hk, osv | keep |
 | `tasks.toml` `[check]` | mise | hk check or fix | hk | keep |
 | `tasks.toml` `[validate]` | mise | lint + lockfile doctor | hk, jq, mise | keep TOML; jq one-liner can stay |
-| `helpers.pkl` | Pkl | Shared hk steps | hk | do not convert |
-| `presets.pkl` | Pkl | Preset list | hk | do not convert |
-| `reuse.pkl` | Pkl | script-reuse catalog | hk | do not convert |
+| `helpers.pkl` | Pkl | Shared hk steps | hk | stays Pkl; hook steps call the C++ CLI where they can exec |
+| `presets.pkl` | Pkl | Preset list | hk | stays Pkl; hk loads this schema |
+| `reuse.pkl` | Pkl | script-reuse catalog | hk | stays Pkl; hk loads this schema |
 
 hk-config has no standalone shell helpers. It is a poor first conversion target; the pilot used dotfiles-v2 instead.
 
@@ -760,7 +760,7 @@ That is the consumption shape to copy. Remaining scripts:
 | Path | Language | What it does | Depends on | Target |
 |---|---|---|---|---|
 | `tests/self_land.py` | Python | Self-land integration test | shipkit | keep as a test |
-| `.github/actions/*.mjs` | JavaScript | CI retry and vcpkg merge policy | GitHub Actions | do not convert: Actions runtime |
+| `.github/actions/*.mjs` | JavaScript | CI retry and vcpkg merge policy | GitHub Actions | stays JavaScript; the Actions host loads it. The action calls a C++ CLI where the step can exec a binary |
 
 Later, shipkit can depend on cpp-core `automation/process` instead of its own runner, after an API review.
 

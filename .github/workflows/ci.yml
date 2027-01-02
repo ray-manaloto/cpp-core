@@ -206,30 +206,6 @@ jobs:
           done
           python3 -I -B mise/ci/debug.py --preset "$family-automation-asan"
 
-  # Optional. GitHub-hosted runners do not install FTLC. The job uses `ftlc` only when
-  # the dotfiles-v2 environment has already put it on PATH, and it skips otherwise.
-  ftlc-optional:
-    name: ftlc optional compile
-    needs: audit
-    if: needs.audit.outputs.full == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Compile automation sources with ftlc when it is already installed
-        run: |
-          if ! command -v ftlc >/dev/null; then
-            echo "SKIP: ftlc is not on PATH; dotfiles-v2 installs it"
-            exit 0
-          fi
-          ftlc --version
-          ftlc -std=c++23 -O0 -I include -c src/automation/cli.cpp -o /tmp/cli.o
-          ftlc -std=c++23 -fsanitize=undefined -O0 -I include -c src/automation/cli.cpp -o /tmp/cli-ubsan.o
-
   ci:
     name: ci
     needs: [audit, hk, build]
