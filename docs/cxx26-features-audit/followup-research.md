@@ -290,7 +290,7 @@ The three compilers are not interchangeable, and a bump to each breaks something
 (`cpp-core.cmake:57`) and `-freflection -fexpansion-statements -fannotation-attributes` for
 `p2996` (`:66`). GCC 16 refuses `-freflection` below `-std=c++26`, which is why the flags live in
 `CPP_CORE_REFLECTION_FLAGS` and are applied only to this project's C++ compiles
-(`cpp-core-check.cmake:74-76`). A GCC 17 that renames or gates that flag differently would fail
+(`cpp-core-check.cmake:70-72`). A GCC 17 that renames or gates that flag differently would fail
 the *first* compile of the module, not a configure.
 
 **A p2996 bump breaks three things at once, and the check will not catch any of them.** The
