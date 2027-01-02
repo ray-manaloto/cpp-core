@@ -19,6 +19,7 @@ struct process_spec {
   bool tee_stdio =
       false;  // copy child stdout/stderr to the parent while capturing
   std::optional<std::chrono::milliseconds> timeout;
+  std::optional<std::string> stdin_str;
 };
 
 struct process_result {

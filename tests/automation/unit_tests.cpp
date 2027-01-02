@@ -1,5 +1,6 @@
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>  // NOLINT(build/c++17)
@@ -73,6 +74,40 @@ int main() {
           "result.stdout_str == 'out'", __LINE__);
     check(static_cast<bool>(result.stderr_str == "err"),
           "result.stderr_str == 'err'", __LINE__);
+  }
+
+  {
+    process_spec spec;
+    spec.argv = {"/bin/cat"};
+    spec.stdin_str = "hello-stdin";
+    auto result = run(spec);
+    check(static_cast<bool>(result.exit_code == 0), "stdin exit_code == 0",
+          __LINE__);
+    check(static_cast<bool>(result.stdout_str == "hello-stdin"),
+          "stdin stdout matches", __LINE__);
+  }
+
+  {
+    process_spec spec;
+    spec.argv = {"/bin/sh", "-c", "exit 0"};
+    spec.stdin_str = std::string(1 << 20, 'x');
+    auto result = run(spec);
+    check(static_cast<bool>(result.exit_code == 0),
+          "closed stdin does not kill the parent", __LINE__);
+  }
+
+  {
+    process_spec spec;
+    spec.argv = {"/bin/sleep", "5"};
+    spec.timeout = std::chrono::milliseconds{200};
+    auto started = std::chrono::steady_clock::now();
+    auto result = run(spec);
+    auto elapsed = std::chrono::steady_clock::now() - started;
+    check(static_cast<bool>(result.timed_out), "sleep times out", __LINE__);
+    check(static_cast<bool>(result.exit_code == 124), "timeout exit is 124",
+          __LINE__);
+    check(static_cast<bool>(elapsed < std::chrono::seconds{3}),
+          "timeout returns promptly", __LINE__);
   }
 
   {

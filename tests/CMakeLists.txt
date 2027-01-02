@@ -208,6 +208,33 @@ if(TARGET cpp-core::automation)
       "$<TARGET_FILE:cpp-core-host-check>" "$<TARGET_FILE:cpp-core-link-private-patterns>"
       "$<TARGET_FILE:cpp-core-retry-download>" "$<TARGET_FILE:cpp-core-link-mise-fallback>"
   )
+
+  add_executable(cpp-core-checkout-parity automation/checkout_parity.cpp)
+  target_compile_features(cpp-core-checkout-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-checkout-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-checkout-parity
+    COMMAND
+      cpp-core-checkout-parity "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals"
+      "$<TARGET_FILE:cpp-core-shared-checkout>" "$<TARGET_FILE:cpp-core-project-checkout-ff>"
+  )
+
+  add_executable(cpp-core-helpers-parity automation/helpers_parity.cpp)
+  target_compile_features(cpp-core-helpers-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-helpers-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-helpers-parity
+    COMMAND
+      cpp-core-helpers-parity "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals"
+      "$<TARGET_FILE:cpp-core-venv>" "$<TARGET_FILE:cpp-core-pc-host>"
+      "$<TARGET_FILE:cpp-core-guest-run-flags>" "$<TARGET_FILE:cpp-core-apt-cache-url>"
+      "$<TARGET_FILE:cpp-core-agentsview-bin>" "$<TARGET_FILE:cpp-core-secret-helpers>"
+      "$<TARGET_FILE:cpp-core-guest-rc>" "$<TARGET_FILE:cpp-core-container-mise-rollback>"
+      "$<TARGET_FILE:cpp-core-host-role>" "$<TARGET_FILE:cpp-core-guest-state>"
+      "$<TARGET_FILE:cpp-core-pc-docker>" "$<TARGET_FILE:cpp-core-guest-state-check>"
+      "$<TARGET_FILE:cpp-core-git-hooks-effective>" "$<TARGET_FILE:cpp-core-maintenance>"
+      "$<TARGET_FILE:cpp-core-project-workspace>"
+  )
 endif()
 
 if(NOT TARGET cpp-core-logging)
