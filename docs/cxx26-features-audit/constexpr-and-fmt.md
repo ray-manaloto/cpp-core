@@ -417,7 +417,10 @@ These need a compile, and they are the first thing to run when the build lane re
    `3.500000`, as `std::format` does.
 7. **Does fmt's `format_to_n` behave the same as `snprintf` for the truncation contract?** The
    module silently truncates messages after 2,048 bytes. In fmt, `format_to_n` returns
-   `format_to_n_result{count, error_code}` and the error code has to be checked.
+   `out`, the iterator just past the written text, and `size`, the full length before truncation.
+   It writes `min(result.size, n)` characters and appends no null terminator. A result of exactly
+   `n` characters fits. Only `result.size > n` signals truncation. `snprintf`
+   reserves one byte of a nonempty buffer for the null terminator.
 8. **Can a custom `fmt::formatter<T>` be written for a project type, and does it interoperate with
    quill's `fmtquill`-based runtime formatter?** If not, the two-copies problem needs a project
    rule about which namespace custom formatters use.
