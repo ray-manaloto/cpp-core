@@ -5,6 +5,7 @@
 //   cpp-core-maintenance wait-for-thaw <role> <name>
 //   cpp-core-maintenance run-container-checks <task> <description> <timeout>
 //   <role> -- <check command...>
+//   cpp-core-maintenance past-a-freeze <role> <name> -- <command...>
 
 #include <unistd.h>
 
@@ -93,6 +94,37 @@ int main(int argc, char** argv) {
   }
   if (args.positionals.size() == 3 && args.positionals[0] == "wait-for-thaw") {
     return wait_for_thaw(args.positionals[1], args.positionals[2]);
+  }
+  if (args.positionals.size() >= 5 && args.positionals[0] == "past-a-freeze") {
+    auto role = args.positionals[1];
+    auto name = args.positionals[2];
+    std::size_t cmd_at = 3;
+    if (args.positionals[cmd_at] == "--") {
+      ++cmd_at;
+    }
+    if (wait_for_thaw(role, name) != 0) {
+      return 1;
+    }
+    std::vector<std::string> command(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(cmd_at),
+        args.positionals.end());
+    cpp_core::automation::process_spec spec;
+    spec.argv = command;
+    auto ran = cpp_core::automation::run(spec);
+    std::fputs(ran.stdout_str.c_str(), stdout);
+    std::fputs(ran.stderr_str.c_str(), stderr);
+    if (ran.exit_code == 1 &&
+        ran.stderr_str.find("Error response from daemon: ") !=
+            std::string::npos &&
+        ran.stderr_str.find(" is paused, unpause the container before exec") !=
+            std::string::npos) {
+      if (wait_for_thaw(role, name) != 0) {
+        return 1;
+      }
+      spec.inherit_stdio = true;
+      return cpp_core::automation::run(spec).exit_code;
+    }
+    return ran.exit_code;
   }
   if (args.positionals.size() >= 6 &&
       args.positionals[0] == "run-container-checks") {
@@ -215,7 +247,7 @@ int main(int argc, char** argv) {
   }
   std::fputs(
       "usage: cpp-core-maintenance host-role|run-local-docker|wait-for-thaw|"
-      "run-container-checks ...\n",
+      "run-container-checks|past-a-freeze ...\n",
       stderr);
   return 2;
 }

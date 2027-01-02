@@ -1,8 +1,8 @@
 // C++ conversion of dotfiles-v2 tasks/lib/project-lock.sh
 // take writes session state under --state DIR so release and retain can find
 // it. Usage:
-//   cpp-core-project-lock take --state DIR --host HOST --name NAME -- docker...
-//   cpp-core-project-lock release --state DIR
+//   cpp-core-project-lock take --state DIR --host HOST --name NAME [--holder
+//   PID] -- docker... cpp-core-project-lock release --state DIR
 //   cpp-core-project-lock retain --state DIR
 //   cpp-core-project-lock quiesce --state DIR
 
@@ -18,6 +18,7 @@
 #include <filesystem>  // NOLINT(build/c++17)
 #include <fstream>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -243,6 +244,10 @@ int main(int argc, char** argv) {
 
   auto host = flag("--host");
   auto name = flag("--name");
+  auto holder_flag = flag("--holder");
+  pid_t holder = holder_flag.empty()
+                     ? getppid()
+                     : static_cast<pid_t>(std::atoi(holder_flag.c_str()));
   std::vector<std::string> docker;
   bool rest = false;
   for (auto const& arg : args.positionals) {
@@ -370,6 +375,50 @@ int main(int argc, char** argv) {
   write_file(state / "dir", session.string());
   write_file(state / "ssh.pid", std::to_string(ssh_pid));
   if (reply == "LOCKED") {
+    pid_t monitor = fork();
+    if (monitor == 0) {
+      signal(SIGHUP, SIG_IGN);
+      signal(SIGINT, SIG_IGN);
+      signal(SIGTERM, SIG_IGN);
+      while (alive(holder) && alive(ssh_pid) && fs::is_directory(session) &&
+             !fs::exists(session / "stop")) {
+        sleep(1);
+      }
+      if (alive(holder) && fs::is_directory(session) &&
+          !fs::exists(session / "stop")) {
+        std::fprintf(stderr,
+                     "project lock session for %s on %s was lost; leaving a "
+                     "retained marker so no other run starts\n",
+                     path.c_str(), host.c_str());
+        if (!mark_over_ssh(host, path, owner, 1)) {
+          std::fprintf(stderr,
+                       "could not write the retained marker %s on %s; no other "
+                       "run is excluded while this one recovers\n",
+                       path.c_str(), host.c_str());
+        }
+        if (alive(holder) && fs::is_directory(session) &&
+            !fs::exists(session / "stop") && !fs::exists(session / "exiting")) {
+          std::fputs(
+              "stopping this run: its lock is gone and it is not yet "
+              "recovering\n",
+              stderr);
+          cpp_core::automation::process_spec kids;
+          kids.argv = {"pgrep", "-P", std::to_string(holder)};
+          auto listed = cpp_core::automation::run(kids);
+          kill(holder, SIGTERM);
+          std::istringstream lines{listed.stdout_str};
+          std::string child;
+          while (std::getline(lines, child)) {
+            pid_t pid = static_cast<pid_t>(std::atoi(child.c_str()));
+            if (pid > 0 && pid != getpid()) {
+              kill(pid, SIGTERM);
+            }
+          }
+        }
+      }
+      _exit(0);
+    }
+    write_file(state / "monitor.pid", std::to_string(monitor));
     return 0;
   }
   if (reply.starts_with("BUSY")) {

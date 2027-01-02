@@ -5,7 +5,11 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>  // NOLINT(build/c++17)
+#include <optional>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -26,6 +30,75 @@ static auto docker_run(std::vector<std::string> docker,
   spec.argv = std::move(docker);
   spec.argv.insert(spec.argv.end(), args.begin(), args.end());
   return cpp_core::automation::run(spec);
+}
+
+static auto workspace_git_argv(std::vector<std::string> const& docker,
+                               std::vector<std::string> const& git_args)
+    -> std::vector<std::string> {
+  auto helper = cpp_core::automation::env_or("project_workspace_helper", "");
+  std::vector<std::string> argv{"timeout", "--foreground", "-k", "5", "600"};
+  argv.insert(argv.end(), docker.begin(), docker.end());
+  if (!helper.empty()) {
+    argv.insert(argv.end(), {"exec", "-w", "/workspace", helper, "git", "-c",
+                             "core.hooksPath=/dev/null", "-c", "gc.auto=0",
+                             "-c", "maintenance.auto=false"});
+  } else {
+    auto name = cpp_core::automation::env_or("name", "");
+    auto image = cpp_core::automation::env_or("rollback_image", "");
+    argv.insert(
+        argv.end(),
+        {"run", "--rm", "--init", "-e", "container=docker", "--ipc", "private",
+         "--mount",
+         "type=volume,src=" + name +
+             "-workspace,dst=/workspace,volume-driver=local,"
+             "volume-opt=dotfiles-v2.require-existing=true",
+         "-w", "/workspace", image, "git", "-c", "core.hooksPath=/dev/null",
+         "-c", "gc.auto=0", "-c", "maintenance.auto=false"});
+  }
+  argv.insert(argv.end(), git_args.begin(), git_args.end());
+  return argv;
+}
+
+static auto workspace_git(std::vector<std::string> const& docker,
+                          std::vector<std::string> const& git_args)
+    -> cpp_core::automation::process_result {
+  cpp_core::automation::process_spec spec;
+  spec.argv = workspace_git_argv(docker, git_args);
+  return cpp_core::automation::run(spec);
+}
+
+static auto target_tip(std::string const& listing, std::string const& ref)
+    -> std::optional<std::string> {
+  std::string tip;
+  std::istringstream lines{listing};
+  std::string line;
+  auto target = "refs/heads/" + ref;
+  while (std::getline(lines, line)) {
+    std::istringstream fields{line};
+    std::string refname;
+    std::string object;
+    std::string extra;
+    fields >> refname >> object;
+    if (refname == target) {
+      if (fields >> extra) {
+        return std::nullopt;
+      }
+      tip = object;
+    }
+  }
+  return tip;
+}
+
+static auto guest_state_bin(std::string const& program) -> std::string {
+  if (auto found = cpp_core::automation::find_in_path("cpp-core-guest-state")) {
+    return *found;
+  }
+  auto sibling =
+      std::filesystem::path{program}.parent_path() / "cpp-core-guest-state";
+  if (std::filesystem::exists(sibling)) {
+    return sibling.string();
+  }
+  return "cpp-core-guest-state";
 }
 
 int main(int argc, char** argv) {
@@ -405,29 +478,106 @@ int main(int argc, char** argv) {
     std::vector<std::string> git_args(
         args.positionals.begin() + static_cast<std::ptrdiff_t>(split + 1),
         args.positionals.end());
-    auto helper = cpp_core::automation::env_or("project_workspace_helper", "");
-    std::vector<std::string> argv{"timeout", "--foreground", "-k", "5", "600"};
-    argv.insert(argv.end(), docker.begin(), docker.end());
-    if (!helper.empty()) {
-      argv.insert(argv.end(), {"exec", "-w", "/workspace", helper, "git", "-c",
-                               "core.hooksPath=/dev/null", "-c", "gc.auto=0",
-                               "-c", "maintenance.auto=false"});
-    } else {
-      auto name = cpp_core::automation::env_or("name", "");
-      auto image = cpp_core::automation::env_or("rollback_image", "");
-      argv.insert(
-          argv.end(),
-          {"run", "--rm", "--init", "-e", "container=docker", "--ipc",
-           "private", "--mount",
-           "type=volume,src=" + name +
-               "-workspace,dst=/workspace,volume-driver=local,"
-               "volume-opt=dotfiles-v2.require-existing=true",
-           "-w", "/workspace", image, "git", "-c", "core.hooksPath=/dev/null",
-           "-c", "gc.auto=0", "-c", "maintenance.auto=false"});
-    }
-    argv.insert(argv.end(), git_args.begin(), git_args.end());
     cpp_core::automation::process_spec spec;
-    spec.argv = std::move(argv);
+    spec.argv = workspace_git_argv(docker, git_args);
+    spec.inherit_stdio = true;
+    return cpp_core::automation::run(spec).exit_code;
+  }
+  if (cmd == "retry" && args.positionals.size() >= 3) {
+    auto kind = args.positionals[1];
+    std::size_t start = 2;
+    if (args.positionals[start] == "--") {
+      ++start;
+    }
+    std::vector<std::string> command(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(start),
+        args.positionals.end());
+    auto dir = cpp_core::automation::env_or("policy_copy_dir", "");
+    if (dir.empty() || command.empty()) {
+      return 2;
+    }
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+      cpp_core::automation::process_spec spec;
+      spec.argv = command;
+      auto result = cpp_core::automation::run(spec);
+      if (!result.stderr_str.empty()) {
+        std::fputs(result.stderr_str.c_str(), stderr);
+      }
+      if (result.exit_code == 0) {
+        std::fputs(result.stdout_str.c_str(), stdout);
+        return 0;
+      }
+      auto err_path = dir + "/read.err";
+      {
+        std::FILE* err = std::fopen(err_path.c_str(), "w");
+        if (err != nullptr) {
+          std::fputs(result.stderr_str.c_str(), err);
+          std::fclose(err);
+        }
+      }
+      cpp_core::automation::process_spec dropped;
+      dropped.argv = {args.program, "ssh-dropped",
+                      std::to_string(result.exit_code), err_path};
+      bool lost = cpp_core::automation::run(dropped).exit_code == 0;
+      if (!lost) {
+        if (result.exit_code == 124 || result.exit_code == 137) {
+          std::fprintf(stderr, "container:sync: %s timed out on %s\n",
+                       kind.c_str(),
+                       cpp_core::automation::env_or("target", "").c_str());
+        }
+        if (result.exit_code == 5) {
+          return 1;
+        }
+        return result.exit_code;
+      }
+      if (kind != "read") {
+        cpp_core::automation::process_spec grep;
+        grep.argv = {"grep", "-Eq",
+                     "(kex|ssh)_exchange_identification:", err_path};
+        if (cpp_core::automation::run(grep).exit_code != 0) {
+          std::fprintf(stderr,
+                       "container:sync: SSH connection to %s lost during %s; "
+                       "not retrying\n",
+                       cpp_core::automation::env_or("host", "").c_str(),
+                       kind.c_str());
+          return 255;
+        }
+      }
+      if (attempt == 2) {
+        std::fprintf(
+            stderr,
+            "container:sync: SSH connection to %s failed twice during %s\n",
+            cpp_core::automation::env_or("host", "").c_str(), kind.c_str());
+        return 255;
+      }
+      std::fprintf(stderr,
+                   "container:sync: SSH connection to %s failed; retrying %s "
+                   "once\n",
+                   cpp_core::automation::env_or("host", "").c_str(),
+                   kind.c_str());
+      sleep(1);
+    }
+    return 255;
+  }
+  if (cmd == "read" && args.positionals.size() >= 4) {
+    std::size_t split = 1;
+    while (split < args.positionals.size() && args.positionals[split] != "--") {
+      ++split;
+    }
+    if (split == args.positionals.size() ||
+        split + 1 >= args.positionals.size()) {
+      return 2;
+    }
+    auto verb = args.positionals[split + 1];
+    if (verb != "rev-parse" && verb != "merge-base" && verb != "show") {
+      return 64;
+    }
+    std::vector<std::string> retry{args.program, "retry",      "read",
+                                   "--",         args.program, "git"};
+    retry.insert(retry.end(), args.positionals.begin() + 1,
+                 args.positionals.end());
+    cpp_core::automation::process_spec spec;
+    spec.argv = std::move(retry);
     spec.inherit_stdio = true;
     return cpp_core::automation::run(spec).exit_code;
   }
@@ -549,6 +699,246 @@ fi
     spec.inherit_stdio = true;
     return cpp_core::automation::run(spec).exit_code;
   }
+  if (cmd == "remember" && args.positionals.size() >= 2) {
+    std::vector<std::string> docker(args.positionals.begin() + 1,
+                                    args.positionals.end());
+    auto branch =
+        workspace_git(docker, {"rev-parse", "--symbolic-full-name", "HEAD"});
+    if (branch.exit_code != 0) {
+      return 1;
+    }
+    auto ref = cpp_core::automation::env_or("ref", "");
+    auto listing = workspace_git(
+        docker, {"for-each-ref", "--format=%(refname) %(objectname) %(symref)",
+                 "refs/heads/" + ref});
+    if (listing.exit_code != 0) {
+      return 1;
+    }
+    auto tip = target_tip(listing.stdout_str, ref);
+    if (!tip) {
+      return 1;
+    }
+    auto sha = cpp_core::automation::env_or("workspace_sha", "");
+    if (sha.empty()) {
+      auto fetched = workspace_git(
+          docker,
+          {"fetch", "-q", cpp_core::automation::env_or("repo_url", ""), ref});
+      if (fetched.exit_code != 0) {
+        return 1;
+      }
+      auto head = workspace_git(
+          docker, {"rev-parse", "--verify", "FETCH_HEAD^{commit}"});
+      if (head.exit_code != 0) {
+        return 1;
+      }
+      sha = trim(head.stdout_str);
+    }
+    auto status =
+        workspace_git(docker, {"--no-optional-locks", "status", "--porcelain",
+                               "--untracked-files=all"});
+    auto before =
+        workspace_git(docker, {"rev-parse", "--verify", "HEAD^{commit}"});
+    if (status.exit_code != 0 || before.exit_code != 0 ||
+        !std::regex_match(trim(before.stdout_str),
+                          std::regex{"^[0-9a-f]{40}$"})) {
+      return 1;
+    }
+    std::fputs(branch.stdout_str.c_str(), stdout);
+    std::printf("%s\n", tip->c_str());
+    std::fputs(before.stdout_str.c_str(), stdout);
+    std::printf("%s\n", sha.c_str());
+    std::fputs(status.stdout_str.c_str(), stdout);
+    return 0;
+  }
+  if (cmd == "restore" && args.positionals.size() >= 2) {
+    std::vector<std::string> docker(args.positionals.begin() + 1,
+                                    args.positionals.end());
+    auto ref = cpp_core::automation::env_or("ref", "");
+    auto target_ref = "refs/heads/" + ref;
+    auto before = cpp_core::automation::env_or("workspace_before", "");
+    auto branch_before = cpp_core::automation::env_or("workspace_branch", "");
+    auto tip_before =
+        cpp_core::automation::env_or("workspace_target_before", "");
+    auto status_before =
+        cpp_core::automation::env_or("workspace_status_before", "");
+    auto sha = cpp_core::automation::env_or("workspace_sha", "");
+    auto listing = workspace_git(
+        docker, {"for-each-ref", "--format=%(refname) %(objectname) %(symref)",
+                 target_ref});
+    auto head = workspace_git(docker, {"rev-parse", "--verify", "HEAD"});
+    auto branch =
+        workspace_git(docker, {"rev-parse", "--symbolic-full-name", "HEAD"});
+    if (listing.exit_code != 0 || head.exit_code != 0 ||
+        branch.exit_code != 0) {
+      return 1;
+    }
+    auto current = target_tip(listing.stdout_str, ref);
+    if (!current) {
+      return 1;
+    }
+    if (trim(head.stdout_str) == before &&
+        trim(branch.stdout_str) == branch_before && *current == tip_before) {
+      auto dirty =
+          workspace_git(docker, {"--no-optional-locks", "status", "--porcelain",
+                                 "--untracked-files=all"});
+      if (dirty.exit_code != 0) {
+        return 1;
+      }
+      if (trim(dirty.stdout_str) == trim(status_before)) {
+        return 0;
+      }
+    }
+    if (*current != tip_before && *current != sha) {
+      std::fprintf(
+          stderr, "project guest: %s changed unexpectedly; refusing rollback\n",
+          target_ref.c_str());
+      return 1;
+    }
+    if (branch_before != "HEAD" && branch_before != target_ref) {
+      auto original =
+          workspace_git(docker, {"rev-parse", "--verify", branch_before});
+      if (original.exit_code != 0 || trim(original.stdout_str) != before) {
+        return 1;
+      }
+    }
+    if (workspace_git(docker,
+                      {"checkout", "--no-overwrite-ignore", "--detach", before})
+            .exit_code != 0) {
+      return 1;
+    }
+    if (*current != tip_before) {
+      int updated = 0;
+      if (!tip_before.empty()) {
+        updated = workspace_git(docker, {"update-ref", "--no-deref", target_ref,
+                                         tip_before, sha})
+                      .exit_code;
+      } else {
+        updated = workspace_git(docker, {"update-ref", "--no-deref", "-d",
+                                         target_ref, sha})
+                      .exit_code;
+      }
+      if (updated != 0) {
+        return 1;
+      }
+    }
+    if (branch_before != "HEAD") {
+      auto short_branch = branch_before;
+      if (short_branch.starts_with("refs/heads/")) {
+        short_branch = short_branch.substr(11);
+      }
+      if (workspace_git(docker, {"checkout", "--no-overwrite-ignore",
+                                 "--no-guess", short_branch})
+              .exit_code != 0) {
+        return 1;
+      }
+    }
+    auto dirty =
+        workspace_git(docker, {"--no-optional-locks", "status", "--porcelain",
+                               "--untracked-files=all"});
+    if (dirty.exit_code != 0 || trim(dirty.stdout_str) != trim(status_before)) {
+      std::fputs(
+          "project guest: restored workspace status differs; inspect local "
+          "changes\n",
+          stderr);
+      return 1;
+    }
+    return 0;
+  }
+  if (cmd == "require-mounts" && args.positionals.size() >= 6) {
+    auto guest = cpp_core::automation::env_or("guest_id", "");
+    if (guest == "none") {
+      return 0;
+    }
+    auto policy = args.positionals[1];
+    auto keys = args.positionals[2];
+    auto workspace = args.positionals[3];
+    auto desktop = args.positionals[4];
+    std::size_t docker_at = 5;
+    if (args.positionals[docker_at] == "--") {
+      ++docker_at;
+    }
+    std::vector<std::string> docker(
+        args.positionals.begin() + static_cast<std::ptrdiff_t>(docker_at),
+        args.positionals.end());
+    auto inspect = docker_run(docker, {"container", "inspect", "--format",
+                                       "{{json .Mounts}}", guest});
+    if (inspect.exit_code != 0) {
+      return 1;
+    }
+    auto project = cpp_core::automation::env_or("project_repo", "");
+    auto match = [&](std::string const& extras) -> std::optional<std::string> {
+      cpp_core::automation::process_spec spec;
+      spec.argv = {
+          "jq",
+          "-r",
+          "--arg",
+          "name",
+          cpp_core::automation::env_or("name", ""),
+          "--arg",
+          "keys",
+          keys,
+          "--arg",
+          "workspace",
+          workspace,
+          "--argjson",
+          "desktop",
+          desktop,
+          "--argjson",
+          "project",
+          project.empty() ? "false" : "true",
+          "--argjson",
+          "extras",
+          extras,
+          "--argjson",
+          "codex_backed_up",
+          cpp_core::automation::env_or("usage_codex_state_backed_up", "false"),
+          "-f",
+          policy + "/persistent-mounts.jq"};
+      spec.stdin_str = inspect.stdout_str;
+      auto result = cpp_core::automation::run(spec);
+      if (result.exit_code != 0) {
+        return std::nullopt;
+      }
+      return trim(result.stdout_str);
+    };
+    auto extras = cpp_core::automation::env_or("guest_extra_mounts", "[]");
+    auto mounts = match(extras);
+    if (!mounts) {
+      return 1;
+    }
+    if (*mounts != "true") {
+      auto labels = docker_run(docker, {"container", "inspect", "--format",
+                                        "{{json .Config.Labels}}", guest});
+      cpp_core::automation::process_spec binds;
+      binds.argv = {guest_state_bin(args.program), "applied-binds"};
+      binds.stdin_str = labels.stdout_str;
+      auto applied_run = cpp_core::automation::run(binds);
+      auto applied = trim(applied_run.stdout_str);
+      if (labels.exit_code == 0 && applied_run.exit_code == 0 &&
+          !applied.empty() && applied != "[]") {
+        cpp_core::automation::process_spec merge;
+        merge.argv = {"jq",        "-cn", "--argjson", "a",      extras,
+                      "--argjson", "b",   applied,     "$a + $b"};
+        auto merged = cpp_core::automation::run(merge);
+        if (merged.exit_code != 0) {
+          return 1;
+        }
+        mounts = match(trim(merged.stdout_str));
+        if (!mounts) {
+          return 1;
+        }
+      }
+    }
+    if (!mounts || *mounts != "true") {
+      std::fprintf(
+          stderr,
+          "project guest: unexpected persistent mounts on %s; preserve "
+          "its data and migrate it before replacement\n",
+          guest.c_str());
+      return 1;
+    }
+    return 0;
+  }
   if (cmd == "check-checkout" && args.positionals.size() >= 3) {
     auto guest = cpp_core::automation::env_or("guest_id", "");
     auto project = cpp_core::automation::env_or("project_repo", "");
@@ -579,7 +969,8 @@ fi
   std::fputs(
       "usage: cpp-core-project-workspace identity|ssh-dropped|"
       "helper-missing|helper-image|require-volume|start-helper|stop-helper|"
-      "git|sync|require-owner|check-checkout\n",
+      "git|read|retry|sync|remember|restore|require-mounts|require-owner|"
+      "check-checkout\n",
       stderr);
   return 2;
 }
