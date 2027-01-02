@@ -6,9 +6,11 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 extern char** environ;
@@ -160,6 +162,7 @@ auto run(process_spec const& spec) -> process_result {
   }
 
   if (pid == 0) {
+    ::setpgid(0, 0);
     if (spec.stdin_str) {
       ::dup2(in_pipe[0], STDIN_FILENO);
       close_fd(in_pipe[0]);
@@ -198,6 +201,7 @@ auto run(process_spec const& spec) -> process_result {
     std::_Exit(127);
   }
 
+  ::setpgid(pid, pid);
   close_fd(out_pipe[1]);
   close_fd(err_pipe[1]);
   close_fd(in_pipe[0]);
@@ -212,10 +216,54 @@ auto run(process_spec const& spec) -> process_result {
   auto const* stdin_data = spec.stdin_str ? spec.stdin_str->data() : "";
   auto stdin_size = spec.stdin_str ? spec.stdin_str->size() : 0;
 
+  struct sigaction ignore_pipe{};
+  struct sigaction previous_pipe{};
+  ignore_pipe.sa_handler = SIG_IGN;
+  ::sigemptyset(&ignore_pipe.sa_mask);
+  ::sigaction(SIGPIPE, &ignore_pipe, &previous_pipe);
+
+  auto const started = std::chrono::steady_clock::now();
+  auto remaining_ms = [&]() -> int {
+    if (!spec.timeout) {
+      return 200;
+    }
+    auto elapsed = std::chrono::steady_clock::now() - started;
+    auto left = *spec.timeout -
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed);
+    if (left.count() <= 0) {
+      return 0;
+    }
+    return left.count() < 200 ? static_cast<int>(left.count()) : 200;
+  };
+  auto expired = [&]() -> bool { return spec.timeout && remaining_ms() == 0; };
+  auto stop_child = [&]() {
+    ::kill(-pid, SIGTERM);
+    for (int i = 0; i < 10; ++i) {
+      int status = 0;
+      pid_t waited = ::waitpid(pid, &status, WNOHANG);
+      if (waited == pid) {
+        return status;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    ::kill(-pid, SIGKILL);
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+      if (errno != EINTR) {
+        break;
+      }
+    }
+    return status;
+  };
+
   if (capture || in_open) {
     bool out_open = capture && out_pipe[0] >= 0;
     bool err_open = capture && err_pipe[0] >= 0;
     while (out_open || err_open || in_open) {
+      if (expired()) {
+        result.timed_out = true;
+        break;
+      }
       pollfd fds[3];
       int nfds = 0;
       int out_idx = -1;
@@ -233,8 +281,12 @@ auto run(process_spec const& spec) -> process_result {
         in_idx = nfds;
         fds[nfds++] = pollfd{in_pipe[1], POLLOUT, 0};
       }
-      int pr = ::poll(fds, static_cast<nfds_t>(nfds), 200);
+      int pr = ::poll(fds, static_cast<nfds_t>(nfds), remaining_ms());
       if (pr < 0 && errno != EINTR) {
+        break;
+      }
+      if (pr == 0 && expired()) {
+        result.timed_out = true;
         break;
       }
       if (out_open && (fds[out_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
@@ -289,12 +341,32 @@ auto run(process_spec const& spec) -> process_result {
   }
 
   int status = 0;
-  while (::waitpid(pid, &status, 0) < 0) {
-    if (errno != EINTR) {
+  if (result.timed_out) {
+    status = stop_child();
+    ::sigaction(SIGPIPE, &previous_pipe, nullptr);
+    result.exit_code = 124;
+    return result;
+  }
+  while (true) {
+    pid_t waited = ::waitpid(pid, &status, spec.timeout ? WNOHANG : 0);
+    if (waited == pid) {
+      break;
+    }
+    if (waited < 0 && errno != EINTR) {
+      ::sigaction(SIGPIPE, &previous_pipe, nullptr);
       result.exit_code = 127;
       return result;
     }
+    if (expired()) {
+      result.timed_out = true;
+      status = stop_child();
+      ::sigaction(SIGPIPE, &previous_pipe, nullptr);
+      result.exit_code = 124;
+      return result;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
   }
+  ::sigaction(SIGPIPE, &previous_pipe, nullptr);
   result.exit_code = wait_status(status);
   return result;
 }

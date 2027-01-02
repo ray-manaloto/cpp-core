@@ -23,7 +23,11 @@ auto git(std::string const& dir, std::vector<std::string> args,
   if (timeout) {
     spec.set_env.emplace_back("GIT_TERMINAL_PROMPT", "0");
   }
-  return cpp_core::automation::run(spec);
+  auto result = cpp_core::automation::run(spec);
+  if (result.exit_code != 0 && !result.stderr_str.empty()) {
+    std::fputs(result.stderr_str.c_str(), stderr);
+  }
+  return result;
 }
 
 auto trim(std::string text) -> std::string {
@@ -44,7 +48,10 @@ void say(std::string const& text) {
 
 int main(int argc, char** argv) {
   auto args = cpp_core::automation::parse_cli(argc, argv);
-  std::string dir = args.positionals.empty() ? "/project" : args.positionals[0];
+  std::string dir = "/project";
+  if (!args.positionals.empty() && !args.positionals[0].empty()) {
+    dir = args.positionals[0];
+  }
 
   auto before = git(dir, {"rev-parse", "--verify", "-q", "HEAD"});
   if (before.exit_code != 0) {
@@ -123,12 +130,19 @@ int main(int argc, char** argv) {
     return 0;
   }
   auto upstream_id = trim(upstream.stdout_str);
-  auto counts = trim(
-      git(dir, {"rev-list", "--left-right", "--count", "HEAD..." + upstream_id})
-          .stdout_str);
+  auto listed = git(
+      dir, {"rev-list", "--left-right", "--count", "HEAD..." + upstream_id});
+  if (listed.exit_code != 0) {
+    say("skipped: cannot compare HEAD with origin/main");
+    return 0;
+  }
+  auto counts = trim(listed.stdout_str);
   int ahead = 0;
   int behind = 0;
-  std::sscanf(counts.c_str(), "%d %d", &ahead, &behind);
+  if (std::sscanf(counts.c_str(), "%d %d", &ahead, &behind) != 2) {
+    say("skipped: cannot compare HEAD with origin/main");
+    return 0;
+  }
   if (ahead != 0) {
     std::string text = "skipped: " + std::to_string(ahead) + " ahead";
     if (behind != 0) {
@@ -151,9 +165,25 @@ int main(int argc, char** argv) {
         ch = ' ';
       }
     }
-    if (refusal.size() > 200) {
-      refusal.resize(200);
+    std::size_t kept = 0;
+    std::size_t chars = 0;
+    while (kept < refusal.size() && chars < 200) {
+      unsigned char lead = static_cast<unsigned char>(refusal[kept]);
+      std::size_t width = 1;
+      if ((lead & 0xE0) == 0xC0) {
+        width = 2;
+      } else if ((lead & 0xF0) == 0xE0) {
+        width = 3;
+      } else if ((lead & 0xF8) == 0xF0) {
+        width = 4;
+      }
+      if (kept + width > refusal.size()) {
+        break;
+      }
+      kept += width;
+      ++chars;
     }
+    refusal.resize(kept);
     say("skipped: git refused the fast-forward: " + refusal);
     return 0;
   }

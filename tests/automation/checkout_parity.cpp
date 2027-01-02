@@ -91,11 +91,44 @@ int main(int argc, char** argv) {
   }
 
   auto source = orig / "shared-checkout.sh";
-  auto orig_shared = invoke(
-      {"bash", "-c", "source \"$1\"; shared_checkout \"$2\" \"$3\" \"$4\"",
-       "shared", source.string(), repo.string(), "main", first});
-  auto cpp_shared = invoke({shared.string(), repo.string(), "main", first});
+  {
+    std::ofstream out{repo / "file.txt"};
+    out << "two\n";
+  }
+  git(repo, {"add", "file.txt"});
+  git(repo, {"commit", "-q", "-m", "two"});
+  auto second =
+      invoke({"git", "-C", repo.string(), "rev-parse", "HEAD"}).stdout_str;
+  while (!second.empty() && second.back() == '\n') {
+    second.pop_back();
+  }
+  auto orig_shared =
+      invoke({"bash", "-c",
+              "source \"$1\"; shared_checkout \"$2\" \"$3\" \"$4\" \"$5\"",
+              "shared", source.string(), repo.string(), "main", first, second});
+  auto after_orig =
+      invoke({"git", "-C", repo.string(), "rev-parse", "HEAD"}).stdout_str;
+  git(repo, {"checkout", "-q", "main"});
+  auto cpp_shared =
+      invoke({shared.string(), repo.string(), "main", first, second});
+  auto after_cpp =
+      invoke({"git", "-C", repo.string(), "rev-parse", "HEAD"}).stdout_str;
   same("shared-checkout detach", orig_shared, cpp_shared);
+  if (after_orig != first + "\n" || after_cpp != first + "\n") {
+    std::fprintf(stderr,
+                 "PARITY FAIL shared-checkout did not move HEAD\n  orig=%s  "
+                 "cpp=%s  want=%s\n",
+                 after_orig.c_str(), after_cpp.c_str(), first.c_str());
+    ++g_fails;
+  }
+
+  auto orig_missing = invoke(
+      {"bash", "-c", "source \"$1\"; shared_checkout \"$2\" \"$3\" \"$4\"",
+       "shared", source.string(), repo.string(), "main",
+       "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"});
+  auto cpp_missing = invoke({shared.string(), repo.string(), "main",
+                             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"});
+  same("shared-checkout missing revision", orig_missing, cpp_missing);
 
   auto remote = tmp / "remote.git";
   auto work = tmp / "work";
@@ -132,6 +165,10 @@ int main(int argc, char** argv) {
   auto orig_current = invoke({"bash", script.string(), clone.string()});
   auto cpp_current = invoke({project_ff.string(), clone.string()});
   same("project-checkout-ff already current", orig_current, cpp_current);
+
+  auto orig_empty = invoke({"bash", script.string(), ""});
+  auto cpp_empty = invoke({project_ff.string(), ""});
+  same("project-checkout-ff empty directory", orig_empty, cpp_empty);
 
   fs::remove_all(tmp);
   if (g_fails != 0) {

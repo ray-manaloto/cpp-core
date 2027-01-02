@@ -15,7 +15,11 @@ auto git(std::string const& dir, std::vector<std::string> args)
   cpp_core::automation::process_spec spec;
   spec.argv = {"git", "-C", dir};
   spec.argv.insert(spec.argv.end(), args.begin(), args.end());
-  return cpp_core::automation::run(spec);
+  auto result = cpp_core::automation::run(spec);
+  if (result.exit_code != 0 && !result.stderr_str.empty()) {
+    std::fputs(result.stderr_str.c_str(), stderr);
+  }
+  return result;
 }
 
 auto trim(std::string text) -> std::string {
@@ -76,5 +80,9 @@ int main(int argc, char** argv) {
   checkout.argv.emplace_back("--no-overwrite-ignore");
   checkout.argv.push_back(revision);
   auto result = cpp_core::automation::run(checkout);
+  if (result.exit_code != 0) {
+    std::fputs(result.stderr_str.c_str(), stderr);
+    std::fputs(result.stdout_str.c_str(), stderr);
+  }
   return result.exit_code;
 }
