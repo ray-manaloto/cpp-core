@@ -70,7 +70,7 @@ struct sleeper {
   }
 };
 
-// Each case runs in its own process, so it sends one notice.
+// Each case runs in its own process and sends one notice at a time.
 std::chrono::steady_clock::time_point noticed{};
 
 bool lock_woke_in_time() {
