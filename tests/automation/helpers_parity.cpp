@@ -21,9 +21,6 @@ static auto invoke(std::vector<std::string> argv,
   process_spec spec;
   spec.argv = std::move(argv);
   spec.set_env = std::move(env);
-  if (spec.set_env.empty()) {
-    spec.set_env = {{"PATH", "/usr/bin:/bin:/usr/local/bin"}};
-  }
   return run(spec);
 }
 
@@ -147,7 +144,8 @@ int main(int argc, char** argv) {
              "\n";
     }
     std::filesystem::permissions(docker, std::filesystem::perms::owner_all);
-    auto path = dir.string() + ":/usr/bin:/bin";
+    auto path = dir.string() + ":" +
+                cpp_core::automation::env_or("PATH", "/usr/bin:/bin");
     same("pc docker login id",
          invoke({"bash", "-c",
                  "host=pc; source \"$1\"; project_login_id org/demo claude",
