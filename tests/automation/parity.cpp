@@ -279,15 +279,18 @@ int main(int argc, char** argv) {
                     {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
     auto c = invoke({link_patterns.string()},
                     {{"HOME", home.string()}, {"PATH", "/usr/bin:/bin"}});
-    // Expected difference, this case only: both exit 2 and print the same
-    // usage sentence. dash also prefixes that sentence with the script path
-    // and line. No other case treats a stderr prefix as a match.
+    // Expected difference, this case only. The binary exits 2 and prints the
+    // usage sentence. The original script exits 2 under dash and 1 under the
+    // macOS /bin/sh, and that shell prefixes the usage sentence with the
+    // script path and line. No other case treats a stderr prefix as a match.
     auto usage =
         std::string{"usage: link-private-patterns.sh <agent-secrets dir>\n"};
-    bool expected_stderr = c.err == usage && o.err.size() > usage.size() &&
-                           o.err.compare(o.err.size() - usage.size(),
-                                         usage.size(), usage) == 0;
-    if (o.exit_code != c.exit_code || o.out != c.out || !expected_stderr) {
+    bool expected_stderr =
+        c.err == usage && o.err.size() > usage.size() &&
+        o.err.compare(o.err.size() - usage.size(), usage.size(), usage) == 0;
+    bool expected_exit =
+        c.exit_code == 2 && (o.exit_code == 1 || o.exit_code == 2);
+    if (!expected_exit || o.out != c.out || !expected_stderr) {
       std::fprintf(stderr,
                    "PARITY FAIL link-private-patterns missing argument\n"
                    "  orig rc=%d cpp rc=%d\n  orig err=[%s]\n  cpp err=[%s]\n",
