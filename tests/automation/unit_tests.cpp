@@ -107,8 +107,27 @@ int main() {
     std::ifstream in{pidfile};
     int grandchild = 0;
     in >> grandchild;
-    std::this_thread::sleep_for(std::chrono::milliseconds{50});
-    bool alive = grandchild > 0 && ::kill(grandchild, 0) == 0;
+    auto still_running = [](int pid) -> bool {
+      if (pid <= 0 || ::kill(pid, 0) != 0) {
+        return false;
+      }
+      std::ifstream stat{"/proc/" + std::to_string(pid) + "/stat"};
+      if (!stat) {
+        return true;
+      }
+      std::string line;
+      std::getline(stat, line);
+      auto close = line.rfind(')');
+      if (close == std::string::npos || close + 2 >= line.size()) {
+        return true;
+      }
+      return line[close + 2] != 'Z';
+    };
+    bool alive = still_running(grandchild);
+    for (int i = 0; alive && i < 20; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{50});
+      alive = still_running(grandchild);
+    }
     check(!alive, "held pipe timeout stops the process group", __LINE__);
     if (alive) {
       ::kill(grandchild, SIGKILL);
