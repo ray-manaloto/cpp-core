@@ -164,6 +164,8 @@ jobs:
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-address-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-mixed-debug"
           python3 -I -B mise/ci/debug.py --preset "${PRESET%-debug}-automation-debug"
+      - name: Compare the C++ audit checker with the Python checker
+        run: ctest --test-dir "build/${PRESET%-debug}-automation-debug" -R cpp-core-audit-parity --output-on-failure
       - name: Check the includes of the source files in the mixed build
         if: matrix.preset == 'p2996-debug'
         run: |
