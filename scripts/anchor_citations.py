@@ -17,6 +17,7 @@ THE BASELINE IS DERIVED. Like audit-index.json, it is never hand-edited.
 If a line still cited at the same number has changed, `--write` reports the drift and stops.
 Correct misplaced references first. Use `--write --accept-drift` only after checking that the
 remaining citations still describe the changed lines.
+Neither option replaces a damaged baseline or accepts a citation past the end of a file.
 
 THE HASH IS WHITESPACE-INSENSITIVE. A re-indent does not change what a line says. Moving a
 line does: the content at the cited line number is different, and the hash says so.
@@ -55,9 +56,16 @@ def current() -> dict[str, dict[str, str]]:
     for citation in citations.all_citations():
         path = REPO_ROOT / citation.file
         lines = citations.source_lines(path)
+        if citation.start > citation.end:
+            raise ValueError(
+                f"{citation.where} cites a reversed range in {citation.file}"
+            )
         for number in citation.lines:
             if number < 1 or number > len(lines):
-                continue
+                raise ValueError(
+                    f"{citation.where} cites {citation.file}:{number}, "
+                    "which the file no longer has"
+                )
             anchors.setdefault(citation.file, {})[str(number)] = line_hash(
                 lines[number - 1]
             )
@@ -105,11 +113,54 @@ def render(anchors: dict[str, dict[str, str]]) -> str:
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
+def complete(baseline: object) -> bool:
+    """Check the saved claims against their own hashes, before looking at today's code."""
+    if not isinstance(baseline, dict) or baseline.get("schema") != 3:
+        return False
+    for key in ("citation_count", "file_count", "line_count"):
+        if type(baseline.get(key)) is not int:
+            return False
+    files = baseline.get("files")
+    claims = baseline.get("citations")
+    if not isinstance(files, dict) or not isinstance(claims, dict):
+        return False
+    cited: dict[str, set[str]] = {}
+    count = 0
+    for spans in claims.values():
+        if not isinstance(spans, list) or not spans:
+            return False
+        count += len(spans)
+        for span in spans:
+            if not isinstance(span, str):
+                return False
+            match = re.fullmatch(r"(.+):([1-9][0-9]*)(?:-([1-9][0-9]*))?", span)
+            if not match:
+                return False
+            name, first, last = match.groups()
+            start, end = int(first), int(last or first)
+            known = files.get(name)
+            if not isinstance(known, dict) or not 1 <= end - start + 1 <= len(known):
+                return False
+            cited.setdefault(name, set()).update(map(str, range(start, end + 1)))
+    return (
+        baseline.get("citation_count") == count
+        and baseline.get("file_count") == len(files)
+        and baseline.get("line_count") == sum(map(len, cited.values()))
+        and cited.keys() == files.keys()
+        and all(lines == files[name].keys() for name, lines in cited.items())
+        and all(
+            isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+            for lines in files.values()
+            for digest in lines.values()
+        )
+    )
+
+
 def load() -> dict:
-    try:
-        return json.loads(BASELINE.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    if not complete(baseline):
+        raise ValueError("incomplete citation file, restore the saved baseline")
+    return baseline
 
 
 def drift_report(before: dict, after: dict) -> tuple[list[str], bool]:
@@ -133,7 +184,12 @@ def drift_report(before: dict, after: dict) -> tuple[list[str], bool]:
 
 def write(*, accept_drift: bool = False) -> int:
     """Regenerate the baseline without silently accepting changed source lines."""
-    before = load()
+    try:
+        before = load()
+    except FileNotFoundError:
+        if BASELINE.is_symlink():
+            raise
+        before = {}
     anchors = current()
     report, shifted = drift_report(before, anchors)
     if report:
@@ -167,9 +223,6 @@ def check() -> int:
         )
         return 1
     baseline = load()
-    if baseline.get("schema") != 3:
-        print("problem: incomplete citation file - run `mise run audit:anchor`")
-        return 1
     known = baseline.get("files", {})
     all_citations = citations.all_citations()
 
@@ -268,11 +321,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.accept_drift and not args.write:
         parser.error("--accept-drift requires --write")
-    if args.write:
-        return write(accept_drift=args.accept_drift)
-    if args.check:
-        return check()
-    return report()
+    try:
+        if args.write:
+            return write(accept_drift=args.accept_drift)
+        if args.check:
+            return check()
+        return report()
+    except (OSError, ValueError) as exc:
+        print(f"problem: {BASELINE.name}: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

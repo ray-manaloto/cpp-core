@@ -48,7 +48,7 @@ pie title "70 Open Items by Category"
 | **FMT-4** | Can `format.hpp` be `constexpr` wholesale? | compile | 492-line formatter; `message_buffer` is 2KB |
 | **FMT-5** | Does `static_assert` test pattern work? | compile | `format_message` const-eval with constexpr args |
 | **FMT-6** | What does fmt produce for project's float cases? | run | `%g` → shortest round-trip changes output |
-| **FMT-7** | Does `format_to_n` truncate like `snprintf`? | compile | Error code must be checked |
+| **FMT-7** | Does `format_to_n` truncate like `snprintf`? | compile | Truncated when `result.size > n` |
 | **FMT-8** | Can custom `fmt::formatter<T>` interoperate with `fmtquill`? | compile | Two fmt copies — namespace collision risk |
 | **FMT-10** | Does `std::source_location::current()` in default arg return caller's location? | compile | Same as MAC-1; through `logging::log<Env>` template |
 | **FMT-12** | Does `fmt::runtime` exist in 12.2.1 API under that name? | compile | For `format_double` runtime spec |
