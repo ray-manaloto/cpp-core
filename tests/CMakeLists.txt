@@ -243,8 +243,7 @@ if(TARGET cpp-core::automation)
     NAME cpp-core-libexec-parity
     COMMAND
       cpp-core-libexec-parity "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals/libexec"
-      "$<TARGET_FILE:cpp-core-remote-legs-guest>"
-      "$<TARGET_FILE:cpp-core-pr-draft-gh>"
+      "$<TARGET_FILE:cpp-core-remote-legs-guest>" "$<TARGET_FILE:cpp-core-pr-draft-gh>"
       "$<TARGET_FILE:cpp-core-pr-ship-git>"
   )
 endif()
