@@ -208,6 +208,16 @@ if(TARGET cpp-core::automation)
       "$<TARGET_FILE:cpp-core-host-check>" "$<TARGET_FILE:cpp-core-link-private-patterns>"
       "$<TARGET_FILE:cpp-core-retry-download>" "$<TARGET_FILE:cpp-core-link-mise-fallback>"
   )
+
+  add_executable(cpp-core-checkout-parity automation/checkout_parity.cpp)
+  target_compile_features(cpp-core-checkout-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-checkout-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-checkout-parity
+    COMMAND
+      cpp-core-checkout-parity "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals"
+      "$<TARGET_FILE:cpp-core-shared-checkout>" "$<TARGET_FILE:cpp-core-project-checkout-ff>"
+  )
 endif()
 
 if(NOT TARGET cpp-core-logging)

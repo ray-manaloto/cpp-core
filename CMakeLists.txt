@@ -75,6 +75,8 @@ if("automation" IN_LIST CPP_CORE_COMPONENTS)
       cpp-core-link-private-patterns
       cpp-core-retry-download
       cpp-core-link-mise-fallback
+      cpp-core-shared-checkout
+      cpp-core-project-checkout-ff
     EXPORT CoreTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
