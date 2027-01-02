@@ -235,6 +235,17 @@ if(TARGET cpp-core::automation)
       "$<TARGET_FILE:cpp-core-git-hooks-effective>" "$<TARGET_FILE:cpp-core-maintenance>"
       "$<TARGET_FILE:cpp-core-project-workspace>"
   )
+
+  add_executable(cpp-core-libexec-parity automation/libexec_parity.cpp)
+  target_compile_features(cpp-core-libexec-parity PRIVATE cxx_std_26)
+  target_link_libraries(cpp-core-libexec-parity PRIVATE cpp-core::automation)
+  add_test(
+    NAME cpp-core-libexec-parity
+    COMMAND
+      cpp-core-libexec-parity "${CMAKE_CURRENT_SOURCE_DIR}/automation/originals/libexec"
+      "$<TARGET_FILE:cpp-core-remote-legs-guest>" "$<TARGET_FILE:cpp-core-pr-draft-gh>"
+      "$<TARGET_FILE:cpp-core-pr-ship-git>"
+  )
 endif()
 
 if(NOT TARGET cpp-core-logging)
